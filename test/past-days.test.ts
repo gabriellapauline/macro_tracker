@@ -95,6 +95,24 @@ describe("logging a Meal for a past Day", () => {
     }
   });
 
+  it("logs on today when the message compares with an earlier Day or says today", async () => {
+    const messages = [
+      "same as the day before yesterday",
+      "2 eggs, like on yesterday",
+      "leftovers from the day before yesterday",
+      "2 eggs, same breakfast as I had yesterday",
+      "Yesterday was rest day, today 2 eggs",
+      "yesterday I skipped lunch so 2 eggs this morning",
+    ];
+    const bot = await createTestBot(Object.fromEntries(messages.map((text) => [text, twoEggs])));
+    const now = new Date("2026-12-04T06:00:00Z");
+
+    for (const text of messages) {
+      const replies = await bot.handle(privateText(111, text), now);
+      expect(replies[0]!.text, text).toMatch(/^Logged:/);
+    }
+  });
+
   it("takes out every mention of the past Day before asking the model", async () => {
     const bot = await createTestBot({ "2 eggs": twoEggs });
     const now = new Date("2026-12-04T06:00:00Z");

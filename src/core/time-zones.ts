@@ -13,7 +13,8 @@ export function resolveTimeZone(query: string): string | null {
   const trimmed = query.trim();
   if (!trimmed) return null;
 
-  if (trimmed.includes("/") || /^(utc|gmt)$/i.test(trimmed)) return validTimeZone(trimmed);
+  const underscored = trimmed.replace(/\s+/g, "_"); // "America/New York" → "America/New_York"
+  if (trimmed.includes("/") || /^(utc|gmt)$/i.test(trimmed)) return validTimeZone(underscored);
 
   const wanted = normalise(trimmed);
   const listed = Intl.supportedValuesOf("timeZone").find((zone) => normalise(zone.split("/").at(-1)!) === wanted);
@@ -21,9 +22,8 @@ export function resolveTimeZone(query: string): string | null {
 
   // The runtime's list can lag the IANA database (it has Asia/Calcutta, not
   // Asia/Kolkata), but the runtime still knows the newer names.
-  const city = trimmed.replace(/\s+/g, "_");
   for (const area of AREAS) {
-    const zone = validTimeZone(`${area}/${city}`);
+    const zone = validTimeZone(`${area}/${underscored}`);
     if (zone) return zone;
   }
   return null;
@@ -61,7 +61,7 @@ function runtimeName(name: string): string | null {
   }
 }
 
-/** "Kuala Lumpur", "kuala_lumpur" and "KUALA-LUMPUR" all become "kualalumpur". */
+/** "Kuala Lumpur", "kuala_lumpur" and "KUALA-LUMPUR" all become "kualalumpur"; "St. John's" becomes "stjohns". */
 function normalise(name: string): string {
-  return name.toLowerCase().replace(/[\s_-]+/g, "");
+  return name.toLowerCase().replace(/[\s_.'’-]+/g, "");
 }

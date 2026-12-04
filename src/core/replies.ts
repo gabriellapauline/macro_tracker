@@ -45,11 +45,17 @@ function formatMacros(m: Macros): string {
 const TIME_ZONE_HOW_TO = 'send /timezone with a city, e.g. "/timezone London", or share your location.';
 
 export function timeZoneSet(timeZone: string, now: Date): string {
-  return `Your time zone is now ${timeZone}. ${localTime(timeZone, now)}`;
+  return `Your time zone is now ${timeZoneName(timeZone)}. ${localTime(timeZone, now)}`;
 }
 
 export function currentTimeZone(timeZone: string, now: Date): string {
-  return `Your time zone is ${timeZone}. ${localTime(timeZone, now)}\nTo change it, ${TIME_ZONE_HOW_TO}`;
+  return `Your time zone is ${timeZoneName(timeZone)}. ${localTime(timeZone, now)}\nTo change it, ${TIME_ZONE_HOW_TO}`;
+}
+
+/** Etc/GMT zones (set from a location at sea) read backwards: Etc/GMT-9 is UTC+9, so show that. */
+function timeZoneName(timeZone: string): string {
+  const offset = /^Etc\/GMT([+-])(\d+)$/.exec(timeZone);
+  return offset ? `UTC${offset[1] === "+" ? "-" : "+"}${offset[2]}` : timeZone;
 }
 
 export function unknownTimeZone(query: string): string {

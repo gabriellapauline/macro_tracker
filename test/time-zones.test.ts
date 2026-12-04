@@ -127,7 +127,19 @@ describe("setting a time zone", () => {
 
     const replies = await bot.handle(privateLocation(111, 0, -140), new Date("2026-12-04T14:05:00Z"));
 
-    expect(replies[0]!.text).toBe("Your time zone is now Etc/GMT+9. It's 05:05 on Fri 4 Dec there.");
+    // Etc/GMT+9 is UTC-9, so it's shown as UTC-9.
+    expect(replies[0]!.text).toBe("Your time zone is now UTC-9. It's 05:05 on Fri 4 Dec there.");
+  });
+
+  it("takes an IANA name typed with spaces, and city names with dots and apostrophes", async () => {
+    const bot = await createTestBot({});
+    const now = new Date("2026-12-04T14:05:00Z");
+
+    const spaced = await bot.handle(privateText(111, "/timezone America/New York"), now);
+    const dotted = await bot.handle(privateText(111, "/timezone St. John's"), now);
+
+    expect(spaced[0]!.text).toMatch(/^Your time zone is now America\/New_York\./);
+    expect(dotted[0]!.text).toMatch(/^Your time zone is now America\/St_Johns\./);
   });
 
   it("ignores locations shared in group chats", async () => {
