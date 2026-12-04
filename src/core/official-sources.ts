@@ -1,5 +1,5 @@
 import type { Db } from "../db/db.ts";
-import { isSameFood } from "./food-names.ts";
+import { isSameFood, nameWords } from "./food-names.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
@@ -20,33 +20,34 @@ const SEARCH_TIMEOUT_MS = 45_000;
 export async function resolveFoodEntries(
   deps: { db: Db; model: ModelPort },
   estimates: FoodEntryEstimate[],
-  now: Date,
 ): Promise<FoodEntry[]> {
   const { db, model } = deps;
+  // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
-  const toSearch = new Set<string>();
+  const toSearch = new Map<string, string>();
   for (const estimate of estimates) {
-    if (!canHaveOfficialSource(estimate) || sources.has(estimate.name)) continue;
-    const stored = await findOfficialSource(db, estimate.name);
-    sources.set(estimate.name, stored);
-    if (!stored) toSearch.add(estimate.name);
+    const key = keyOf(estimate.name);
+    if (!canHaveOfficialSource(estimate) || sources.has(key)) continue;
+    const stored = await lookUp(db, estimate.name);
+    sources.set(key, stored);
+    if (!stored) toSearch.set(key, estimate.name);
   }
 
   // Searches are slow and paid, so a Meal's searches run together and are capped.
   await Promise.all(
-    [...toSearch].slice(0, MAX_SEARCHES_PER_MEAL).map(async (name) => {
+    [...toSearch].slice(0, MAX_SEARCHES_PER_MEAL).map(async ([key, name]) => {
       const facts = await search(model, name);
       if (!facts) return;
       // Stored either way, since they are a brand's own facts; but a search can
       // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
       // stand in for the one eaten.
-      const source = await save(db, facts, now);
-      if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(name, source);
+      const source = await save(db, facts);
+      if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(key, source);
     }),
   );
 
   return estimates.map((estimate) => {
-    const source = canHaveOfficialSource(estimate) ? sources.get(estimate.name) : null;
+    const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     return source ? fromOfficialSource(source, estimate) : fromEstimate(estimate);
   });
 }
@@ -85,20 +86,48 @@ async function search(model: ModelPort, name: string): Promise<OfficialFacts | n
   return facts && isPlausible(facts) ? facts : null;
 }
 
-/** A failed save leaves the Food Entry as an Estimate rather than failing the Meal. */
-async function save(db: Db, facts: OfficialFacts, now: Date): Promise<OfficialSource | null> {
-  const { brand, product, ...rest } = facts;
+function keyOf(name: string): string {
+  return nameWords(name).join(" ");
+}
+
+/** A failed lookup leaves the Food Entry to a search rather than failing the Meal. */
+async function lookUp(db: Db, name: string): Promise<OfficialSource | null> {
   try {
-    return await saveOfficialSource(db, { ...rest, foodName: fullName(brand, product), product, retrievedAt: now });
+    return await findOfficialSource(db, name);
   } catch (error) {
-    console.error(`Saving the Official Source for ${fullName(brand, product)} failed`, error);
+    console.error(`Looking up the Official Source for ${name} failed`, error);
     return null;
   }
 }
 
-/** Brand first, e.g. "McDonald's Big Mac", unless the product name already starts with the brand. */
-function fullName(brand: string, product: string): string {
-  return product.toLowerCase().startsWith(brand.toLowerCase()) ? product : `${brand} ${product}`.trim();
+/**
+ * A failed save leaves the Food Entry as an Estimate rather than failing the
+ * Meal. Dated when the facts were retrieved, which after a backlog can be well
+ * after the Meal's message was sent.
+ */
+async function save(db: Db, facts: OfficialFacts): Promise<OfficialSource | null> {
+  const { brand, product, ...rest } = facts;
+  const names = foodNames(brand, product);
+  try {
+    return await saveOfficialSource(db, { ...rest, ...names, retrievedAt: new Date() });
+  } catch (error) {
+    console.error(`Saving the Official Source for ${names.foodName} failed`, error);
+    return null;
+  }
+}
+
+/**
+ * The full name, brand first (e.g. "McDonald's Big Mac"), and the name without
+ * the brand (e.g. "Big Mac"), also when the source's product name already
+ * starts with the brand, however it's spelled.
+ */
+function foodNames(brand: string, product: string): { foodName: string; product: string } {
+  const brandWords = nameWords(brand);
+  const productWords = nameWords(product);
+  const startsWithBrand =
+    brandWords.length > 0 && brandWords.every((word, i) => productWords[i] === word);
+  if (!startsWithBrand) return { foodName: brandWords.length > 0 ? `${brand} ${product}` : product, product };
+  return { foodName: product, product: productWords.slice(brandWords.length).join(" ") || product };
 }
 
 function isPlausible(facts: OfficialFacts): boolean {

@@ -27,15 +27,12 @@ export function isSameFood(name: string, food: { fullName: string; product: stri
   return [food.fullName, food.product].some((candidate) => wordsPair(words, nameWords(candidate)));
 }
 
+/** Whether every word of `a` pairs with its own word of `b`, trying every pairing (names are only a few words long). */
 function wordsPair(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
-  const unused = [...b];
-  for (const word of a) {
-    const i = unused.findIndex((other) => isSameWord(word, other));
-    if (i === -1) return false;
-    unused.splice(i, 1);
-  }
-  return true;
+  if (a.length === 0) return true;
+  const [word, ...rest] = a;
+  return b.some((other, i) => isSameWord(word!, other) && wordsPair(rest, b.toSpliced(i, 1)));
 }
 
 /** Words with digits must match exactly ("6" vs "9" pieces); others may differ by one typo, or two in long words. */

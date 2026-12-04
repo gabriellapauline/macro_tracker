@@ -25,7 +25,7 @@ export async function logTextMeal(
   const { db, model } = deps;
   const estimates = await model.splitMeal({ text: meal.text });
   if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
-  const foodEntries = await resolveFoodEntries(deps, estimates, meal.now);
+  const foodEntries = await resolveFoodEntries(deps, estimates);
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const logged = loggedFoodEntries(foodEntries);

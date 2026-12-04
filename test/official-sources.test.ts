@@ -135,6 +135,42 @@ describe("Official Sources from web search", () => {
     expect(burger[0]!.text).toContain(`• McDonald's Big Mac (1 burger): 26p 45c 28f · 563 kcal (source: ${BIG_MAC_URL})`);
   });
 
+  it("matches when typo'd words could pair up more than one way", async () => {
+    const search = fakeOfficialFacts({ "Acme Cake Cart": { ...bigMacFacts, brand: "Acme", product: "Cake Cart" } });
+    const bot = await createTestBot(
+      { first: [bigMac("Acme Cake Cart")], second: [bigMac("Acme Care Cake")] },
+      { officialFacts: search },
+    );
+
+    await bot.handle(privateText(111, "first"), now);
+    const replies = await bot.handle(privateText(111, "second"), now);
+
+    expect(search.searches).toEqual(["Acme Cake Cart"]);
+    expect(replies[0]!.text).toContain("• Acme Cake Cart (1 burger)");
+  });
+
+  it("doesn't repeat the brand when the source's product name already starts with it", async () => {
+    const search = fakeOfficialFacts({ "Big Mac": { ...bigMacFacts, product: "McDonalds Big Mac" } });
+    const bot = await createTestBot({ "a big mac": [bigMac("Big Mac")] }, { officialFacts: search });
+
+    const replies = await bot.handle(privateText(111, "a big mac"), now);
+
+    expect(replies[0]!.text).toContain("• McDonalds Big Mac (1 burger): 26p 45c 28f · 563 kcal (source:");
+  });
+
+  it("searches once for two spellings of the same Food in one Meal", async () => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts });
+    const bot = await createTestBot(
+      { "two big macs": [bigMac("McDonald's Big Mac"), bigMac("Mcdonalds Big Mac")] },
+      { officialFacts: search },
+    );
+
+    const replies = await bot.handle(privateText(111, "two big macs"), now);
+
+    expect(search.searches).toEqual(["McDonald's Big Mac"]);
+    expect(replies[0]!.text).toContain("Day total: 52p 90c 56f · 1126 kcal");
+  });
+
   it("doesn't match a brand's other variant when only the brand is named", async () => {
     const zeroSugar: OfficialFacts = {
       brand: "Coca-Cola",
