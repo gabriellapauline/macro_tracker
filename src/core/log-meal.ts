@@ -25,9 +25,9 @@ export async function logTextMeal(
   const { db, model } = deps;
   const estimates = await model.splitMeal({ text: meal.text });
   if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
-  if (!estimates.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
-
   const foodEntries = estimates.map(toFoodEntry);
+  if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
+
   const logged = loggedFoodEntries(foodEntries);
   if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
 
@@ -39,9 +39,13 @@ export async function logTextMeal(
   return [{ text: `${logged}\n\n${dayTotalLine(total)}` }];
 }
 
-/** Rejects impossible model output: Macros and Calories can't be negative. */
-function isPlausible(estimate: FoodEntryEstimate): boolean {
-  const values = [estimate.protein, estimate.carbohydrate, estimate.fat, estimate.calories ?? 0];
+/**
+ * Rejects impossible model output: Macros and Calories must be real,
+ * non-negative numbers. Checked after Calories are worked out, so 4/4/9 on
+ * absurd Macros is caught too.
+ */
+function isPlausible(entry: FoodEntry): boolean {
+  const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
   return values.every((v) => Number.isFinite(v) && v >= 0);
 }
 

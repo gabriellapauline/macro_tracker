@@ -23,4 +23,8 @@ Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
 
 ## Adding a migration
 
-Add a file to `src/db/migrations/` named `<UTC timestamp YYYYMMDDHHMMSS>_<what>.sql`, for example `20261205093000_targets.sql`. Migrations run on startup, in version order, each in its own transaction. Never edit a migration that has been merged; add a new one.
+Add a file to `src/db/migrations/` named `<14-digit UTC timestamp YYYYMMDDHHMMSS>_<what>.sql`, for example `20261205093000_targets.sql`. `npm test` rejects other names and duplicate versions.
+
+- Migrations run on startup, in version order, each in its own transaction and under a lock, so two instances starting together are safe. A file can hold several statements, comments and `DO` blocks.
+- Never edit a migration that has been merged; add a new one.
+- A migration must not depend on another branch's unmerged migration. Production applies parallel migrations in merge order, while a fresh database applies them in version order.

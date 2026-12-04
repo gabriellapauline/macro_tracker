@@ -125,6 +125,18 @@ describe("logging a text Meal", () => {
     expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 
+  it("logs nothing when Calories worked out from the Macros aren't a real number", async () => {
+    const bot = await createTestBot({
+      "absurd food": [{ name: "Absurd food", quantity: "1", protein: 1e308, carbohydrate: 1e308, fat: 0, calories: null }],
+    });
+
+    const replies = await bot.handle(privateText(111, "absurd food"), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies).toEqual([
+      { text: "I couldn't work out the nutrition for that, so I didn't log it. Please try describing it differently." },
+    ]);
+  });
+
   it("keeps each User's Day separate", async () => {
     const bot = await createTestBot({
       egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],

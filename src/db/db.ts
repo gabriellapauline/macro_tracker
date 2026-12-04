@@ -3,6 +3,8 @@ import type pg from "pg";
 
 export interface Queryable {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
+  /** Runs a whole SQL script (several statements, no parameters), e.g. a migration file. */
+  exec(sql: string): Promise<void>;
 }
 
 /**
@@ -18,26 +20,34 @@ export interface Db extends Queryable {
 export function fromPGlite(pglite: PGlite): Db {
   return {
     query: (sql, params) => pglite.query(sql, params),
-    transaction: (fn) => pglite.transaction((tx) => fn({ query: (sql, params) => tx.query(sql, params) })),
+    exec: async (sql) => void (await pglite.exec(sql)),
+    transaction: (fn) =>
+      pglite.transaction((tx) =>
+        fn({ query: (sql, params) => tx.query(sql, params), exec: async (sql) => void (await tx.exec(sql)) }),
+      ),
     close: () => pglite.close(),
   };
 }
 
-function pgQuery(client: pg.Pool | pg.PoolClient): Queryable["query"] {
-  return async <T>(sql: string, params?: unknown[]) => ({ rows: (await client.query(sql, params)).rows as T[] });
+function pgQueryable(client: pg.Pool | pg.PoolClient): Queryable {
+  return {
+    query: async <T>(sql: string, params?: unknown[]) => ({ rows: (await client.query(sql, params)).rows as T[] }),
+    // Without parameters, pg uses the simple query protocol, which accepts several statements.
+    exec: async (sql) => void (await client.query(sql)),
+  };
 }
 
 export function fromPool(pool: pg.Pool): Db {
   // An idle client losing its connection makes the pool emit 'error'; unhandled, that kills the process.
   pool.on("error", (error) => console.error("Postgres pool error", error));
   return {
-    query: pgQuery(pool),
+    ...pgQueryable(pool),
     async transaction(fn) {
       const client = await pool.connect();
       let broken: Error | undefined;
       try {
         await client.query("BEGIN");
-        const result = await fn({ query: pgQuery(client) });
+        const result = await fn(pgQueryable(client));
         await client.query("COMMIT");
         return result;
       } catch (error) {
