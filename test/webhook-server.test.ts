@@ -37,7 +37,7 @@ function fakeTelegramBot(core: BotCore) {
 
 async function startServer(
   core: BotCore,
-  options: { timeoutMilliseconds?: number; updateTimeoutMilliseconds?: number } = {},
+  options: { timeoutMilliseconds?: number } = {},
 ) {
   const { bot, calls } = fakeTelegramBot(core);
   const server = await startWebhookServer(bot, { port: 0, path: PATH, secretToken: SECRET, ...options });
@@ -182,19 +182,72 @@ describe("webhook server", () => {
 
   it("handles updates one at a time, in the order they arrive", async () => {
     const events: string[] = [];
+    let slowStarted!: () => void;
+    const started = new Promise<void>((resolve) => (slowStarted = resolve));
     const { base } = await startServer({
       handle: async (incoming) => {
         events.push(`start ${incoming.text}`);
-        if (incoming.text === "slow") await sleep(100);
+        if (incoming.text === "slow") {
+          slowStarted();
+          await sleep(100);
+        }
         events.push(`end ${incoming.text}`);
         return [];
       },
     });
     const slow = post(base, JSON.stringify(textUpdate("slow")), withSecret);
-    await sleep(20);
+    await started;
     const fast = post(base, JSON.stringify(textUpdate("fast")), withSecret);
     await Promise.all([slow, fast]);
     expect(events).toEqual(["start slow", "end slow", "start fast", "end fast"]);
+  });
+
+  it("answers a request only once its update is handled, so a backlog stays at Telegram", async () => {
+    // Each update gets the full time limit from when it starts, not from when
+    // its request arrived, so one queued behind another isn't answered unhandled.
+    const finished = new Map<string, number>();
+    const { base } = await startServer(
+      {
+        handle: async (incoming) => {
+          await sleep(60);
+          finished.set(incoming.text, Date.now());
+          return [];
+        },
+      },
+      { timeoutMilliseconds: 100 },
+    );
+    const first = post(base, JSON.stringify(textUpdate("first")), withSecret);
+    const second = post(base, JSON.stringify(textUpdate("second")), withSecret).then(() => Date.now());
+    await first;
+    const secondAnsweredAt = await second;
+    expect(finished.get("second")).toBeDefined();
+    expect(secondAnsweredAt).toBeGreaterThanOrEqual(finished.get("second")!);
+  });
+
+  it("keeps handling updates after a body that is JSON but not an update", async () => {
+    const { base, sent } = await startServer(echoCore);
+    await post(base, "null", withSecret);
+    const response = await post(base, JSON.stringify(textUpdate("chicken rice")), withSecret);
+    expect(response.status).toBe(200);
+    expect(sent()).toEqual([expect.objectContaining({ text: "got: chicken rice" })]);
+  });
+
+  it("waits on close for an update still running past the time limit", async () => {
+    let finished = false;
+    const { base, server } = await startServer(
+      {
+        handle: async () => {
+          await sleep(150);
+          finished = true;
+          return [];
+        },
+      },
+      { timeoutMilliseconds: 100 },
+    );
+    expect((await post(base, JSON.stringify(textUpdate("slow")), withSecret)).status).toBe(200);
+    expect(finished).toBe(false);
+    await server.close();
+    expect(finished).toBe(true);
   });
 
   it("moves on to the next update when one hangs, and still closes", async () => {
@@ -207,9 +260,9 @@ describe("webhook server", () => {
           return [];
         },
       },
-      { timeoutMilliseconds: 20, updateTimeoutMilliseconds: 100 },
+      { timeoutMilliseconds: 100 },
     );
-    await post(base, JSON.stringify(textUpdate("hang")), withSecret);
+    expect((await post(base, JSON.stringify(textUpdate("hang")), withSecret)).status).toBe(200);
     await post(base, JSON.stringify(textUpdate("next")), withSecret);
     await sleep(200);
     expect(handled).toEqual(["next"]);

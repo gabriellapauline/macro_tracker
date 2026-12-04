@@ -33,7 +33,7 @@ Add a file to `src/db/migrations/` named `<14-digit UTC timestamp YYYYMMDDHHMMSS
 
 Deployed, the bot receives Telegram updates by webhook: with `WEBHOOK_URL` set it listens on `PORT`, registers `<WEBHOOK_URL>/telegram` with Telegram, and rejects any request without the `X-Telegram-Bot-Api-Secret-Token` header matching `WEBHOOK_SECRET`. `GET /health` answers 200. With `NODE_ENV=production` (set by the `Dockerfile`) it refuses to start without `WEBHOOK_URL` and `DATABASE_URL`, so it never long-polls or keeps data in a PGlite file on the host. Migrations run on every start, before it takes updates. Secrets live in the host's variables, never in the repo.
 
-Telegram delivers one update at a time, and the bot handles them in order, as with long polling. A failed update gets the bot's apology and a 200, so Telegram doesn't send it again. An update still running after 10 seconds is answered 200 and finished in the background. During a redeploy the old and new instance can briefly overlap, so order is only kept within one instance.
+Telegram delivers one update at a time and waits for the bot's answer before sending the next, so the bot handles them in order, as with long polling, and any backlog waits at Telegram. A failed update gets the bot's apology and a 200, so Telegram doesn't send it again. An update still running after 25 seconds is answered 200 and finished in the background while the next one starts. During a redeploy the old and new instance can briefly overlap, so order is only kept within one instance.
 
 Railway is the primary target: it builds the `Dockerfile`, uses `/health` as the deploy health check, and gives a stopping deploy 60 seconds (`drainingSeconds`) to finish the update it is handling before it is killed (see `railway.json`).
 
@@ -61,4 +61,4 @@ Check it's working:
 
 Use a different bot (token) for `npm run dev`: long polling deletes the registered webhook, which stops the deployed bot receiving updates until it restarts.
 
-Other container hosts work the same way. On Fly.io, for example, `fly launch` builds the `Dockerfile`; attach Postgres for `DATABASE_URL`, and set the other variables with `fly secrets set`.
+Other container hosts work the same way, given the same settings: Postgres for `DATABASE_URL`, the variables above as secrets, a health check on `GET /health`, and at least 60 seconds between the stop signal and the kill. On Fly.io, for example, `fly launch` builds the `Dockerfile`. Set the variables with `fly secrets set`, and in `fly.toml` set `kill_timeout = 60`, `internal_port = 8080`, and an `[[http_service.checks]]` entry with `path = "/health"`. Fly's default 5 seconds before the kill would cut off an update being handled.

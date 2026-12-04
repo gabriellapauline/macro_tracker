@@ -15,12 +15,16 @@ const config = runConfigFromEnv(process.env);
 // Handlers go in first: in a container, node runs as PID 1, which ignores a
 // SIGTERM nothing handles. Until the bot is running a stop signal just exits,
 // which is safe because each migration runs in its own transaction. After
-// that, `stop` runs once, however many signals arrive.
+// that, the first signal runs `stop`, and a second one forces the exit.
 let stop: (() => Promise<void>) | undefined;
 let stopping: Promise<void> | undefined;
 function onStopSignal() {
   if (!stop) process.exit(0);
-  stopping ??= stop().catch((error: unknown) => {
+  if (stopping) {
+    console.error("Stopping now, without waiting for updates being handled");
+    process.exit(1);
+  }
+  stopping = stop().catch((error: unknown) => {
     console.error("Error shutting down", error);
     process.exitCode = 1;
   });
@@ -72,14 +76,19 @@ if (config.transport.kind === "webhook") {
   await registerWebhook(bot, { url, secretToken });
   console.log(`Receiving updates by webhook at ${url}`);
 } else {
+  // Long polling for local runs. bot.start() removes any registered webhook,
+  // so use a separate bot token from the deployed one. It resolves once the
+  // polling loop has finished the updates it was handling.
+  const polling = bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
+
   // Stop cleanly so Telegram learns which updates were handled; otherwise it
-  // sends them again on restart and Meals get logged twice.
+  // sends them again on restart and Meals get logged twice. bot.stop() doesn't
+  // wait for the update in flight, so wait for the loop before closing the database.
   stop = async () => {
     await bot.stop();
+    await polling;
     await db.close();
   };
 
-  // Long polling for local runs. bot.start() removes any registered webhook,
-  // so use a separate bot token from the deployed one.
-  await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
+  await polling;
 }

@@ -1,12 +1,19 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type Bot, BotError, webhookCallback } from "grammy";
+import type { Update } from "grammy/types";
 
 export interface WebhookServer {
   address(): AddressInfo | string | null;
   /** Stops taking requests, then waits for updates already being handled. */
   close(): Promise<void>;
 }
+
+/**
+ * Kept well below the (undocumented) time Telegram waits for an answer
+ * before it sends the update again, and below Railway's 60s drainingSeconds.
+ */
+const DEFAULT_TIMEOUT_MS = 25_000;
 
 /**
  * Serves Telegram's webhook on `path` and a health check on GET /health.
@@ -19,23 +26,23 @@ export async function startWebhookServer(
     port: number;
     path: string;
     secretToken: string;
-    /** How long a request waits for its update before it's answered anyway; default 10s. */
+    /**
+     * How long an update may run before its request is answered anyway and the
+     * next update starts; default 25s. It goes on running in the background.
+     */
     timeoutMilliseconds?: number;
-    /** How long one update may hold up the ones behind it; default 60s. */
-    updateTimeoutMilliseconds?: number;
   },
 ): Promise<WebhookServer> {
-  const handled = handleUpdatesInOrder(bot, options.updateTimeoutMilliseconds ?? 60_000);
+  const timeoutMs = options.timeoutMilliseconds ?? DEFAULT_TIMEOUT_MS;
+  const updates = handleUpdatesInOrder(bot, timeoutMs);
   // Fetch the bot's info now, so a bad token fails startup and a request is
   // checked for the secret token before anything calls Telegram.
   await bot.init();
   const handleWebhook = webhookCallback(bot, "http", {
     secretToken: options.secretToken,
-    // A slow Meal (the model can take a while) is answered 200 after the
-    // timeout and finished in the background. Failing the request instead
-    // would make Telegram send the update again, and the Meal would be logged twice.
-    onTimeout: "return",
-    timeoutMilliseconds: options.timeoutMilliseconds,
+    // Each request is answered when its update is handled or reaches the time
+    // limit, which handleUpdatesInOrder applies from when the update starts.
+    timeoutMilliseconds: Infinity,
   });
 
   // Requests still being answered, so shutdown can drop their keep-alive
@@ -77,7 +84,7 @@ export async function startWebhookServer(
       closing ??= (async () => {
         for (const res of open) if (!res.headersSent) res.shouldKeepAlive = false;
         await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-        await handled();
+        await updates.settled(timeoutMs);
       })();
       return closing;
     },
@@ -96,33 +103,27 @@ export async function registerWebhook(bot: Bot, webhook: { url: string; secretTo
 /**
  * Makes webhook mode handle updates the way long polling does: one at a time,
  * in the order they arrive, with errors going to the bot's error handler
- * (bot.catch), which grammY only calls when polling. An update answered early
- * after the request timeout waits here for the one before it, but no update
- * holds up the rest for longer than `updateTimeoutMs`. Returns a function that
- * resolves once every update queued so far is handled (or timed out), so
- * shutdown can wait for them.
+ * (bot.catch), which grammY only calls when polling. An update that runs past
+ * `timeoutMs` stops holding up the next one but goes on in the background.
  */
-function handleUpdatesInOrder(bot: Bot, updateTimeoutMs: number): () => Promise<void> {
+function handleUpdatesInOrder(bot: Bot, timeoutMs: number) {
   let queue = Promise.resolve();
+  /** Every update not yet finished, including ones past the time limit. */
+  const running = new Set<Promise<void>>();
   const handleUpdate = bot.handleUpdate.bind(bot);
-  bot.handleUpdate = (...args) => {
-    const handling = queue.then(() => withTimeLimit(handleUpdate(...args).catch(handleError), args[0].update_id));
-    queue = handling;
-    return handling;
-  };
 
   // Never rejects: a failed update is answered 200 like any other, so
   // Telegram doesn't send it again and the Meal isn't logged twice.
-  function withTimeLimit(handling: Promise<void>, updateId: number): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
-    const timeLimit = new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
-        console.error(`Update ${updateId} still running after ${updateTimeoutMs}ms; handling the next one`);
-        resolve();
-      }, updateTimeoutMs);
+  bot.handleUpdate = (update, webhookReplyEnvelope) => {
+    const turn = queue.then(() => {
+      const handling = handleUpdate(update, webhookReplyEnvelope).catch(handleError);
+      running.add(handling);
+      void handling.finally(() => running.delete(handling));
+      return withTimeLimit(handling, update);
     });
-    return Promise.race([handling, timeLimit]).finally(() => clearTimeout(timer));
-  }
+    queue = turn;
+    return turn;
+  };
 
   async function handleError(error: unknown): Promise<void> {
     try {
@@ -133,5 +134,24 @@ function handleUpdatesInOrder(bot: Bot, updateTimeoutMs: number): () => Promise<
     }
   }
 
-  return () => queue;
+  function withTimeLimit(handling: Promise<void>, update: Update | null): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeLimit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        console.error(`Update ${update?.update_id} still running after ${timeoutMs}ms; handling the next one`);
+        resolve();
+      }, timeoutMs);
+    });
+    return Promise.race([handling, timeLimit]).finally(() => clearTimeout(timer));
+  }
+
+  return {
+    /** Resolves once every update is finished, or `limitMs` after the queue empties. */
+    async settled(limitMs: number): Promise<void> {
+      await queue;
+      let timer: NodeJS.Timeout | undefined;
+      const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, limitMs)));
+      await Promise.race([Promise.allSettled(running), limit]).finally(() => clearTimeout(timer));
+    },
+  };
 }
