@@ -13,7 +13,10 @@ export interface ModelPort {
   splitMeal(input: { text: string; image?: MealImage }): Promise<FoodEntryEstimate[]>;
 }
 
-/** A photo of food. Only passed to the model; never stored (ADR-0001). */
+/**
+ * A photo of food. The bot only passes it to the model and never stores it
+ * (ADR-0001); what the model provider keeps is up to its own terms.
+ */
 export type MealImage = { data: Uint8Array; mimeType: "image/jpeg" | "image/png" | "image/gif" | "image/webp" };
 
 /** One Food Entry as the model estimates it, before it is logged. */
