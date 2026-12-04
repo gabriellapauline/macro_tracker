@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
@@ -7,24 +6,29 @@ import { migrate } from "./db/migrate.ts";
 import type { ModelPort } from "./core/model-port.ts";
 import { createAnthropicModel } from "./model/anthropic-model.ts";
 import { createGeminiModel } from "./model/gemini-model.ts";
+import { runConfigFromEnv } from "./run-config.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
+import { startWebhookServer } from "./telegram/webhook-server.ts";
 
-const token = process.env.TELEGRAM_BOT_TOKEN;
-if (!token) throw new Error("Set TELEGRAM_BOT_TOKEN");
+const config = runConfigFromEnv(process.env);
 
 // DATABASE_URL points at Postgres in production. Without it, a local PGlite
 // database in ./.data is used, which needs no install.
-const db: Db = process.env.DATABASE_URL
-  ? fromPool(new pg.Pool({ connectionString: process.env.DATABASE_URL }))
-  : localDb();
+const db: Db = config.databaseUrl
+  ? fromPool(new pg.Pool({ connectionString: config.databaseUrl }))
+  : await localDb();
 
-function localDb(): Db {
+async function localDb(): Promise<Db> {
+  // Imported only here: PGlite is a dev dependency, absent from the production image.
+  const { PGlite } = await import("@electric-sql/pglite");
   mkdirSync("./.data", { recursive: true });
   return fromPGlite(new PGlite("./.data/pglite"));
 }
+// Runs on every start, so a deploy migrates before it takes updates; the lock
+// makes two instances starting together safe.
 await migrate(db);
 
-const bot = createTelegramBot(token, createBotCore({ db, model: modelFromEnv() }));
+const bot = createTelegramBot(config.telegramBotToken, createBotCore({ db, model: modelFromEnv() }));
 
 /** MODEL_PROVIDER picks the model: "gemini" (default, free tier) or "anthropic". */
 function modelFromEnv(): ModelPort {
@@ -36,14 +40,34 @@ function modelFromEnv(): ModelPort {
   return createGeminiModel(apiKey);
 }
 
-// Stop cleanly so Telegram learns which updates were handled; otherwise it
-// sends them again on restart and Meals get logged twice.
-async function shutdown() {
-  await bot.stop();
-  await db.close();
-}
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
+if (config.transport.kind === "webhook") {
+  const { url, path, secretToken, port } = config.transport;
+  const server = await startWebhookServer(bot, { port, path, secretToken });
+  console.log(`Listening on port ${port}`);
 
-// Long polling for local runs. Webhooks come with the deploy ticket.
-await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
+  // Finish the updates being handled before closing the database. The webhook
+  // stays registered, so Telegram queues updates for the next instance.
+  const shutdown = async () => {
+    await server.close();
+    await db.close();
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+
+  // Registered after the server is up, so the first update finds it listening.
+  await bot.api.setWebhook(url, { secret_token: secretToken });
+  console.log(`Receiving updates by webhook at ${url}`);
+} else {
+  // Stop cleanly so Telegram learns which updates were handled; otherwise it
+  // sends them again on restart and Meals get logged twice.
+  const shutdown = async () => {
+    await bot.stop();
+    await db.close();
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+
+  // Long polling for local runs. bot.start() removes any registered webhook,
+  // so use a separate bot token from the deployed one.
+  await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
+}

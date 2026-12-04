@@ -1,0 +1,136 @@
+import type { AddressInfo } from "node:net";
+import type { Update } from "grammy/types";
+import { describe, expect, it, onTestFinished } from "vitest";
+import type { BotCore } from "../src/core/bot.ts";
+import { createTelegramBot } from "../src/telegram/adapter.ts";
+import { startWebhookServer } from "../src/telegram/webhook-server.ts";
+
+const SECRET = "test_secret-123";
+const PATH = "/telegram";
+
+// Only the fields grammY reads; the result is cast for the fake API anyway.
+const ME = {
+  id: 123,
+  is_bot: true,
+  first_name: "Test",
+  username: "test_bot",
+  can_join_groups: true,
+  can_read_all_group_messages: false,
+  supports_inline_queries: false,
+  can_connect_to_business: false,
+  has_main_web_app: false,
+};
+
+/**
+ * A real grammY bot behind the real HTTP server, with its Telegram API calls
+ * captured instead of sent, so nothing leaves the machine.
+ */
+async function startServer(core: BotCore) {
+  const bot = createTelegramBot("123:fake", core);
+  const calls: { method: string; payload: Record<string, unknown> }[] = [];
+  bot.api.config.use(async (_prev, method, payload) => {
+    calls.push({ method, payload: payload as Record<string, unknown> });
+    return { ok: true, result: method === "getMe" ? ME : true } as never;
+  });
+  const server = await startWebhookServer(bot, { port: 0, path: PATH, secretToken: SECRET });
+  onTestFinished(() => server.close());
+  const { port } = server.address() as AddressInfo;
+  const sent = () => calls.filter((c) => c.method === "sendMessage").map((c) => c.payload);
+  return { base: `http://127.0.0.1:${port}`, sent, server };
+}
+
+const echoCore: BotCore = {
+  handle: async (incoming) => [{ text: `got: ${incoming.text}` }],
+};
+
+function countingCore() {
+  const core = { handled: 0, handle: async () => (core.handled++, []) };
+  return core;
+}
+
+function textUpdate(text: string): Update {
+  return {
+    update_id: 1,
+    message: {
+      message_id: 1,
+      date: 1_700_000_000,
+      chat: { id: 42, type: "private", first_name: "U" },
+      from: { id: 42, is_bot: false, first_name: "U" },
+      text,
+    },
+  };
+}
+
+function post(base: string, body: string, headers: Record<string, string> = {}) {
+  return fetch(`${base}${PATH}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+}
+
+const withSecret = { "X-Telegram-Bot-Api-Secret-Token": SECRET };
+
+describe("webhook server", () => {
+  it("answers GET /health with 200", async () => {
+    const { base } = await startServer(echoCore);
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("rejects an update without the secret-token header, and doesn't handle it", async () => {
+    const core = countingCore();
+    const { base, sent } = await startServer(core);
+    const response = await post(base, JSON.stringify(textUpdate("chicken rice")));
+    expect(response.status).toBe(401);
+    expect(core.handled).toBe(0);
+    expect(sent()).toEqual([]);
+  });
+
+  it("rejects an update with the wrong secret token", async () => {
+    const core = countingCore();
+    const { base } = await startServer(core);
+    const response = await post(base, JSON.stringify(textUpdate("chicken rice")), {
+      "X-Telegram-Bot-Api-Secret-Token": "wrong_secret-123",
+    });
+    expect(response.status).toBe(401);
+    expect(core.handled).toBe(0);
+  });
+
+  it("hands an update with the right secret token to the bot, which replies", async () => {
+    const { base, sent } = await startServer(echoCore);
+    const response = await post(base, JSON.stringify(textUpdate("chicken rice")), withSecret);
+    expect(response.status).toBe(200);
+    expect(sent()).toEqual([expect.objectContaining({ chat_id: 42, text: "got: chicken rice" })]);
+  });
+
+  it("answers 404 to other paths and methods", async () => {
+    const { base } = await startServer(echoCore);
+    expect((await fetch(`${base}/`)).status).toBe(404);
+    expect((await fetch(`${base}${PATH}`)).status).toBe(404);
+  });
+
+  it("answers 400 to a body that isn't JSON, and keeps serving", async () => {
+    const { base } = await startServer(echoCore);
+    expect((await post(base, "not json", withSecret)).status).toBe(400);
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("finishes an update already in flight before close() resolves, without waiting on keep-alive", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let finished = false;
+    const { base, server } = await startServer({
+      handle: async () => {
+        await gate;
+        finished = true;
+        return [];
+      },
+    });
+    const response = post(base, JSON.stringify(textUpdate("slow")), withSecret);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const closeStarted = Date.now();
+    const closed = server.close();
+    setTimeout(release, 50);
+    await closed;
+    expect(finished).toBe(true);
+    // Not held open by the client's keep-alive connection.
+    expect(Date.now() - closeStarted).toBeLessThan(1000);
+    expect((await response).status).toBe(200);
+  });
+});

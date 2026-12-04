@@ -1,0 +1,75 @@
+/** Where Telegram sends updates in webhook mode, under the public WEBHOOK_URL. */
+export const WEBHOOK_PATH = "/telegram";
+
+export type Transport =
+  | { kind: "polling" }
+  | {
+      kind: "webhook";
+      /** The full URL registered with Telegram. */
+      url: string;
+      /** The path the HTTP server accepts updates on. */
+      path: string;
+      /** Telegram sends it in X-Telegram-Bot-Api-Secret-Token; requests without it are rejected. */
+      secretToken: string;
+      port: number;
+    };
+
+export interface RunConfig {
+  telegramBotToken: string;
+  /** Unset means a local PGlite database, which is only allowed for local development. */
+  databaseUrl: string | undefined;
+  transport: Transport;
+}
+
+/** Telegram's rule for setWebhook's secret_token. */
+const SECRET_TOKEN = /^[A-Za-z0-9_-]{1,256}$/;
+
+/**
+ * Reads how the bot runs from the environment. With WEBHOOK_URL set it
+ * receives updates by webhook (a deployed host); without it, it long-polls
+ * (local development). Throws on any setting that would run the bot unsafely.
+ */
+export function runConfigFromEnv(env: Record<string, string | undefined>): RunConfig {
+  // .env.example leaves unused settings empty, so empty means unset.
+  const get = (name: string) => env[name] || undefined;
+
+  const telegramBotToken = get("TELEGRAM_BOT_TOKEN");
+  if (!telegramBotToken) throw new Error("Set TELEGRAM_BOT_TOKEN");
+
+  const databaseUrl = get("DATABASE_URL");
+  const webhookUrl = get("WEBHOOK_URL");
+  const transport: Transport = webhookUrl
+    ? webhookTransport(webhookUrl, get("WEBHOOK_SECRET"), get("PORT"))
+    : { kind: "polling" };
+
+  // A deployed bot must never fall back to a PGlite file on the host's disk,
+  // which a redeploy would wipe.
+  if (!databaseUrl && (transport.kind === "webhook" || get("NODE_ENV") === "production")) {
+    throw new Error("Set DATABASE_URL: a deployed bot needs Postgres, not a local PGlite file");
+  }
+
+  return { telegramBotToken, databaseUrl, transport };
+}
+
+function webhookTransport(webhookUrl: string, secretToken: string | undefined, portSetting: string | undefined): Transport {
+  let base: URL;
+  try {
+    base = new URL(webhookUrl);
+  } catch {
+    throw new Error(`WEBHOOK_URL must be a URL like https://your-app.up.railway.app, not ${webhookUrl}`);
+  }
+  if (base.protocol !== "https:") throw new Error("WEBHOOK_URL must use https: Telegram only sends webhooks over https");
+  if (base.pathname !== "/" || base.search || base.hash) {
+    throw new Error(`WEBHOOK_URL must be the bare public URL, with no path: the bot adds ${WEBHOOK_PATH} itself`);
+  }
+
+  if (!secretToken) throw new Error("Set WEBHOOK_SECRET so only Telegram can post updates to the webhook");
+  if (!SECRET_TOKEN.test(secretToken)) {
+    throw new Error("WEBHOOK_SECRET must be 1-256 characters of A-Z, a-z, 0-9, _ and -");
+  }
+
+  const port = portSetting === undefined ? 8080 : Number(portSetting);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a port number, not ${portSetting}`);
+
+  return { kind: "webhook", url: `${base.origin}${WEBHOOK_PATH}`, path: WEBHOOK_PATH, secretToken, port };
+}
