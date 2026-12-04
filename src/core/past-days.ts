@@ -29,8 +29,9 @@ const AT_END = new RegExp(
   "i",
 );
 // Anywhere in the message, these mean the Meal was eaten today
-// ("Yesterday was rest day, today 2 eggs").
-const SAYS_TODAY = /\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b/i;
+// ("Yesterday was rest day, today 2 eggs"). Next to a past Day, they make it
+// unclear which food belongs to which Day.
+const SAYS_TODAY = /\b(?:today|tonight|now|this\s+(?:morning|afternoon|evening))\b/i;
 // Before a "yesterday" at the end, these usually compare with it
 // ("2 eggs, same breakfast as I had yesterday"). "Yesterday: leftovers pizza" is still yesterday.
 const COMPARES = /\b(?:same|leftovers?)\b/i;
@@ -38,14 +39,14 @@ const COMPARES = /\b(?:same|leftovers?)\b/i;
 /**
  * Finds "yesterday" (or "the day before yesterday") in a Meal description,
  * deterministically, so the Day never depends on the model. When in doubt the
- * Meal stays on today.
+ * Meal stays on today; when it names today too, it is refused (severalDays).
  */
 export function readPastDay(description: string): PastDayMention {
   const today = { text: description, daysAgo: 0 };
-  if (SAYS_TODAY.test(description)) return today;
   const start = AT_START.exec(description);
   const end = start || !COMPARES.test(description) ? AT_END.exec(description) : null;
   if (!start && !end) return today;
+  if (SAYS_TODAY.test(description)) return { severalDays: true };
 
   const [startDaysAgo, endDaysAgo] = [start, end].map((match) => match && daysAgoOf(match[1]!));
   if (startDaysAgo && endDaysAgo && startDaysAgo !== endDaysAgo) return { severalDays: true };

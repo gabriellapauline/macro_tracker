@@ -15,25 +15,47 @@ export function resolveTimeZone(query: string): string | null {
   if (!trimmed) return null;
 
   const underscored = trimmed.replace(/\s+/g, "_"); // "America/New York" → "America/New_York"
-  if (trimmed.includes("/") || /^(utc|gmt)$/i.test(trimmed)) return placeTimeZone(underscored);
+  if (trimmed.includes("/") || /^(utc|gmt)$/i.test(trimmed)) return currentName(placeTimeZone(underscored));
 
   const wanted = normalise(trimmed);
   const bigCity = BIG_CITIES[wanted];
   if (bigCity) return bigCity;
 
-  // The runtime's list can lag the IANA database (it has Asia/Calcutta, not
-  // Asia/Kolkata), but the runtime still knows the current names, so try
-  // those first to store and show the name the User expects.
-  const capitalised = underscored.replace(/(^|_)(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
-  for (const area of AREAS) {
-    const candidate = `${area}/${capitalised}`;
-    const zone = placeTimeZone(candidate);
-    // Same name: take the runtime's spelling ("Port_of_Spain", not "Port_Of_Spain").
-    // Different: the runtime only knows an older alias, so keep the current name.
-    if (zone) return zone.toLowerCase() === candidate.toLowerCase() ? zone : candidate;
-  }
+  const listed = Intl.supportedValuesOf("timeZone").find((zone) => normalise(zone.split("/").at(-1)!) === wanted);
+  if (listed) return currentName(listed);
 
-  return Intl.supportedValuesOf("timeZone").find((zone) => normalise(zone.split("/").at(-1)!) === wanted) ?? null;
+  // The runtime's list can lag the IANA database (it has Asia/Calcutta, not
+  // Asia/Kolkata), but the runtime still knows the current names.
+  for (const area of AREAS) {
+    const zone = placeTimeZone(`${area}/${underscored}`);
+    if (zone) return currentName(zone);
+  }
+  return null;
+}
+
+/**
+ * The runtime (ICU) names some zones by an old spelling, even when given the
+ * current one: Asia/Kolkata comes back as Asia/Calcutta. Store and show the current IANA name.
+ */
+const CURRENT_NAMES: Record<string, string> = {
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Godthab": "America/Nuuk",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
+};
+
+function currentName(zone: string | null): string | null {
+  return zone && (CURRENT_NAMES[zone] ?? zone);
 }
 
 /**
@@ -101,7 +123,7 @@ const BIG_CITIES: Record<string, string> = {
  */
 export function timeZoneAt(latitude: number, longitude: number): string | null {
   try {
-    return runtimeName(tzLookup(latitude, longitude));
+    return currentName(runtimeName(tzLookup(latitude, longitude)));
   } catch {
     return null; // tz-lookup throws on coordinates outside the globe
   }

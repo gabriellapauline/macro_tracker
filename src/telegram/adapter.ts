@@ -24,13 +24,13 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   bot.on("message:location", async (ctx) => {
-    // Only a one-time share of where the User is. Venues and forwarded pins carry
-    // a location too, and a live location is usually shared to show someone else.
-    if (ctx.message.venue || ctx.message.forward_origin || ctx.message.location.live_period) return;
-    const { latitude, longitude } = ctx.message.location;
+    const { message } = ctx;
+    const { latitude, longitude } = message.location;
+    // Venues and forwarded pins carry a location too; the bot core decides what counts.
+    const shared = message.venue ? "venue" : message.forward_origin ? "forwarded" : message.location.live_period ? "live" : "once";
     const replies = await core.handle(
-      { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude },
-      new Date(ctx.message.date * 1000),
+      { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude, shared },
+      new Date(message.date * 1000),
     );
     for (const reply of replies) await ctx.reply(reply.text);
   });

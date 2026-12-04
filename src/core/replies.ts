@@ -67,6 +67,9 @@ export function unknownTimeZone(query: string): string {
   return `I couldn't find a time zone for "${shown}". Try the nearest big city, e.g. "/timezone London", or share your location.`;
 }
 
+export const LOCATION_NOT_SHARED_ONCE =
+  'To set your time zone from a location, share your current location once (not live), or send /timezone with a city, e.g. "/timezone London".';
+
 export const LOCATION_WITHOUT_TIME_ZONE =
   'I couldn\'t work out a time zone from that location. Send /timezone with a city instead, e.g. "/timezone London".';
 

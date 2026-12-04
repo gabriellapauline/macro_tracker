@@ -18,6 +18,8 @@ export type LocationShare = {
   from: { id: number };
   latitude: number;
   longitude: number;
+  /** Only a one-time share says where the User is; a live location, venue or forwarded pin may not. */
+  shared: "once" | "live" | "venue" | "forwarded";
 };
 
 export type Reply = { text: string };
@@ -35,8 +37,8 @@ export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
     async handle(incoming, now) {
       if (incoming.chat.type !== "private") return [];
       if (incoming.kind === "location") {
-        const { latitude, longitude } = incoming;
-        return setTimeZoneByLocation(deps.db, { userId: incoming.from.id, latitude, longitude, now });
+        const { latitude, longitude, shared } = incoming;
+        return setTimeZoneByLocation(deps.db, { userId: incoming.from.id, latitude, longitude, shared, now });
       }
       const timeZoneQuery = timeZoneCommand(incoming.text);
       if (timeZoneQuery !== null) {

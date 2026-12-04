@@ -1,6 +1,12 @@
 import type { Db } from "../db/db.ts";
-import type { Reply } from "./bot.ts";
-import { currentTimeZone, LOCATION_WITHOUT_TIME_ZONE, timeZoneSet, unknownTimeZone } from "./replies.ts";
+import type { LocationShare, Reply } from "./bot.ts";
+import {
+  currentTimeZone,
+  LOCATION_NOT_SHARED_ONCE,
+  LOCATION_WITHOUT_TIME_ZONE,
+  timeZoneSet,
+  unknownTimeZone,
+} from "./replies.ts";
 import { resolveTimeZone, timeZoneAt } from "./time-zones.ts";
 import { ensureUser, setTimeZone } from "./users.ts";
 
@@ -31,8 +37,9 @@ export async function setTimeZoneByName(
 /** A one-time location share: sets the User's time zone from where they are. */
 export async function setTimeZoneByLocation(
   db: Db,
-  share: { userId: number; latitude: number; longitude: number; now: Date },
+  share: { userId: number; latitude: number; longitude: number; shared: LocationShare["shared"]; now: Date },
 ): Promise<Reply[]> {
+  if (share.shared !== "once") return [{ text: LOCATION_NOT_SHARED_ONCE }];
   const timeZone = timeZoneAt(share.latitude, share.longitude);
   if (!timeZone) return [{ text: LOCATION_WITHOUT_TIME_ZONE }];
   await setTimeZone(db, share.userId, timeZone);

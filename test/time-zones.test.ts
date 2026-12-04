@@ -60,6 +60,17 @@ describe("setting a time zone", () => {
     expect(replies[0]!.text).toBe("Your time zone is now Europe/Kyiv. It's 16:05 on Fri 4 Dec there.");
   });
 
+  it("uses the current name when given an IANA name or an old city spelling", async () => {
+    const bot = await createTestBot({});
+    const now = new Date("2026-12-04T14:05:00Z");
+
+    const iana = await bot.handle(privateText(111, "/timezone Asia/Kolkata"), now);
+    const oldSpelling = await bot.handle(privateText(111, "/timezone Saigon"), now);
+
+    expect(iana[0]!.text).toMatch(/^Your time zone is now Asia\/Kolkata\./);
+    expect(oldSpelling[0]!.text).toMatch(/^Your time zone is now Asia\/Ho_Chi_Minh\./);
+  });
+
   it("works when Telegram adds the bot's username to the command", async () => {
     const bot = await createTestBot({});
 
@@ -186,11 +197,31 @@ describe("setting a time zone", () => {
     const bot = await createTestBot({});
 
     const replies = await bot.handle(
-      { kind: "location", chat: { type: "group" }, from: { id: 111 }, latitude: 51.5, longitude: -0.12 },
+      { kind: "location", chat: { type: "group" }, from: { id: 111 }, latitude: 51.5, longitude: -0.12, shared: "once" },
       new Date("2026-12-04T14:05:00Z"),
     );
 
     expect(replies).toEqual([]);
+  });
+
+  it("keeps the time zone, and says how to set it, for a live location, a venue or a forwarded pin", async () => {
+    const bot = await createTestBot({ egg });
+    const now = new Date("2026-12-04T14:05:00Z");
+
+    for (const shared of ["live", "venue", "forwarded"] as const) {
+      const replies = await bot.handle(privateLocation(111, 51.5072, -0.1276, shared), now);
+      expect(replies, shared).toEqual([
+        {
+          text:
+            "To set your time zone from a location, share your current location once (not live), " +
+            'or send /timezone with a city, e.g. "/timezone London".',
+        },
+      ]);
+    }
+    // Still UTC+8: 00:30 on 5 Dec there starts a new Day (in London it would still be 4 Dec).
+    await bot.handle(privateText(111, "egg"), new Date("2026-12-04T15:00:00Z"));
+    const meal = await bot.handle(privateText(111, "egg"), new Date("2026-12-04T16:30:00Z"));
+    expect(meal[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 });
 
