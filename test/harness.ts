@@ -43,7 +43,8 @@ function recording(model: ModelPort, calls: { method: string; args: unknown[] }[
   return new Proxy({} as ModelPort, {
     get(_, property) {
       const value: unknown = Reflect.get(model, property, model);
-      if (typeof value !== "function") return value;
+      // Like the bot's counting, plain-object methods (toString, ...) aren't model calls.
+      if (typeof value !== "function" || property in Object.prototype) return value;
       return (...args: unknown[]) => {
         calls.push({ method: String(property), args });
         return value.apply(model, args);
