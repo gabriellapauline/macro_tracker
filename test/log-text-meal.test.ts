@@ -101,6 +101,30 @@ describe("logging a text Meal", () => {
     expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 
+  it("refuses a Meal with more Food Entries than one reply can carry Edit buttons for, and logs nothing", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({
+      name: `F${i}`,
+      quantity: "1",
+      protein: 1,
+      carbohydrate: 1,
+      fat: 1,
+      calories: 17,
+    }));
+    const bot = await createTestBot({
+      "a long list": many,
+      egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],
+    });
+    const now = new Date("2026-12-04T05:00:00Z");
+
+    const replies = await bot.handle(privateText(111, "a long list"), now);
+    const next = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies).toEqual([
+      { text: "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages." },
+    ]);
+    expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
+  });
+
   it("doesn't treat commands like /start as a Meal", async () => {
     const bot = await createTestBot({}); // the scripted model throws if it is asked anything
 

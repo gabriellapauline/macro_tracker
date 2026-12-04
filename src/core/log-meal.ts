@@ -18,6 +18,13 @@ import { ensureUser } from "./users.ts";
 /** Room kept for the Day total line, which is only known after saving. */
 const DAY_TOTAL_RESERVE = 100;
 
+/**
+ * Each Food Entry gets an Edit button, and Telegram rejects a reply with too
+ * many (about 100). Refusing before saving means a rejected reply can't leave
+ * a Meal logged that the User then sends again.
+ */
+const MAX_FOOD_ENTRIES = 50;
+
 /** Turns a Meal described in text into logged Food Entries and a reply. */
 export async function logTextMeal(
   deps: { db: Db; model: ModelPort },
@@ -30,7 +37,9 @@ export async function logTextMeal(
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const logged = loggedFoodEntries(foodEntries);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
+  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE || foodEntries.length > MAX_FOOD_ENTRIES) {
+    return [{ text: TOO_MANY_FOODS }];
+  }
 
   const user = await ensureUser(db, meal.userId);
   const day = dayOf(meal.now, user.timeZone);

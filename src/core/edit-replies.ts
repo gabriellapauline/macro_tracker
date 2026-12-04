@@ -27,16 +27,47 @@ export function readDelete(reply: string): DeleteRequest | null {
   const match = /^(?:delete|remove)\b(.*)$/.exec(normalise(reply));
   if (!match) return null;
   const rest = match[1]!.trim();
-  if (/\b(meal|whole|entire|everything)\b/.test(rest)) return { target: "meal" };
-  const name = rest.replace(/^(?:the|a|an|my)\s+/, "").trim();
+  // Only a reply that is wholly about the Meal deletes it: "remove the egg from my meal" names the egg.
+  if (/^(?:(?:the|this|my) )?(?:(?:whole|entire) )?meal$|^everything$|^it all$|^all of it$/.test(rest)) {
+    return { target: "meal" };
+  }
+  const name = rest
+    .replace(/ from (?:the|this|that|my) meal$/, "")
+    .replace(/^(?:the|a|an|my)\s+/, "")
+    .trim();
   if (/^(?:|it|this|that|this one|that one|entry|this entry|this food)$/.test(name)) return { target: "foodEntry" };
   return { target: "named", name };
 }
 
-/** Whether a Food Entry's name matches a name in a reply, e.g. "coke" and "Coke Zero". */
-export function namesMatch(foodEntryName: string, named: string): boolean {
-  const entry = foodEntryName.toLowerCase();
-  return entry.includes(named) || named.includes(entry);
+/**
+ * The Food Entries a name in a reply refers to, e.g. "coke" for "Coke Zero",
+ * matched by whole words. An exact name match wins over partial ones.
+ */
+export function entriesNamed<T extends { name: string }>(entries: T[], named: string): T[] {
+  const exact = entries.filter((e) => e.name.toLowerCase() === named);
+  if (exact.length > 0) return exact;
+  const namedWords = words(named);
+  return entries.filter((e) => {
+    const entryWords = words(e.name.toLowerCase());
+    return containsAll(entryWords, namedWords) || containsAll(namedWords, entryWords);
+  });
+}
+
+function words(text: string): string[] {
+  return text.split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function containsAll(haystack: string[], needles: string[]): boolean {
+  return needles.length > 0 && needles.every((w) => haystack.includes(w) || haystack.includes(singular(w)));
+}
+
+/**
+ * Whether a reply can only be meant as an edit (a deletion, "cancel", or a
+ * ratio like "half"), so it mustn't be logged as a Meal even when no edit is pending.
+ */
+export function isClearlyAnEdit(reply: string): boolean {
+  const text = normalise(reply);
+  return isCancel(text) || readDelete(text) !== null || RATIO_WORDS[text] !== undefined || multiplier(text) !== undefined;
 }
 
 const RATIO_WORDS: Record<string, number> = {
@@ -83,9 +114,12 @@ function singular(unit: string): string {
   return unit.length > 2 && unit.endsWith("s") ? unit.slice(0, -1) : unit;
 }
 
-/** "1 plate" × 0.5 is "0.5 plate"; a quantity without a leading number becomes "0.5 × a bowl". */
+/**
+ * "1 plate" × 0.5 is "0.5 plate". A quantity that doesn't start with a plain
+ * number ("a bowl", "1/2 plate", "1-2 pieces") becomes "0.5 × a bowl".
+ */
 function scaleQuantity(quantity: string, scale: number): string {
-  const match = /^(\d+(?:\.\d+)?)(\s*)(.*)$/.exec(quantity.trim());
+  const match = /^(\d+(?:\.\d+)?)(?![\d./\-–])(\s*)(.*)$/.exec(quantity.trim());
   if (!match) return `${formatNumber(scale)} × ${quantity}`;
   return `${formatNumber(Number(match[1]) * scale)}${match[2]}${match[3]}`;
 }

@@ -50,6 +50,7 @@ export function editPrompt(entry: { name: string; quantity: string }): string {
 
 export const FOOD_ENTRY_NOT_FOUND = "I couldn't find that food. It may have been deleted already.";
 export const EDIT_CANCELLED = "OK, nothing changed.";
+export const EDIT_EXPIRED = "That edit has expired, so nothing changed. Tap Edit again to change the food.";
 
 export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {
   return `Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;

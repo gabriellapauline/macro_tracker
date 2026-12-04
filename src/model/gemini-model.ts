@@ -38,10 +38,14 @@ export function createGeminiModel(apiKey: string): ModelPort {
           responseJsonSchema: portionOutputJsonSchema,
         },
       });
-      const output = response.text;
-      // Changing nothing is the safe answer when the model won't or can't say.
-      if (!output) return { kind: "unclear" };
-      return toPortionReading(PortionOutput.parse(JSON.parse(output)));
+      // Changing nothing is the safe answer when the model won't say, or says something malformed.
+      let parsed;
+      try {
+        parsed = PortionOutput.safeParse(JSON.parse(response.text ?? ""));
+      } catch {
+        return { kind: "unclear" };
+      }
+      return parsed.success ? toPortionReading(parsed.data) : { kind: "unclear" };
     },
   };
 }

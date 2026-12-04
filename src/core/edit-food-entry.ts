@@ -1,6 +1,13 @@
 import type { Db } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
-import { type DeleteRequest, isCancel, namesMatch, readDelete, readSimplePortion } from "./edit-replies.ts";
+import {
+  type DeleteRequest,
+  entriesNamed,
+  isCancel,
+  isClearlyAnEdit,
+  readDelete,
+  readSimplePortion,
+} from "./edit-replies.ts";
 import {
   deleteFoodEntry,
   deleteMeal,
@@ -17,6 +24,7 @@ import type { Nutrition } from "./nutrition.ts";
 import {
   dayTotalLine,
   EDIT_CANCELLED,
+  EDIT_EXPIRED,
   editButtonLabel,
   editPrompt,
   FOOD_ENTRY_NOT_FOUND,
@@ -37,7 +45,9 @@ import {
  * A pending edit is used up by the next text message, whatever it says, so an
  * edit that isn't understood never traps later Meals. It is cancelled by any
  * command or "cancel", replaced by tapping another Edit, and expires after
- * EDIT_WINDOW_MS, so a forgotten tap can't swallow a Meal sent later.
+ * EDIT_WINDOW_MS, so a forgotten tap can't swallow a Meal sent later. A late
+ * reply that can only be an edit ("half", "delete") gets told the edit expired
+ * instead of being logged as a Meal.
  */
 
 /** How long after tapping Edit the next message still counts as the edit. */
@@ -75,11 +85,12 @@ export async function continueEdit(
   const pending = await takePendingEdit(db, message.userId);
   if (!pending) return null;
   if (message.text.startsWith("/")) return null;
-  if (message.now.getTime() - pending.startedAt.getTime() > EDIT_WINDOW_MS) return null;
-  const entry = await findFoodEntry(db, message.userId, pending.foodEntryId);
-  if (!entry) return null;
-
   const text = message.text.trim();
+  const expired = message.now.getTime() - pending.startedAt.getTime() > EDIT_WINDOW_MS;
+  const entry = expired ? null : await findFoodEntry(db, message.userId, pending.foodEntryId);
+  // A late "half" or "delete" is still meant as the edit; never log it as a Meal.
+  if (!entry) return isClearlyAnEdit(text) ? [{ text: EDIT_EXPIRED }] : null;
+
   if (isCancel(text)) return [{ text: EDIT_CANCELLED }];
   const deletion = readDelete(text);
   if (deletion) return deleteFor(db, message.userId, entry, deletion);
@@ -100,7 +111,7 @@ async function deleteFor(
 
   let target = tapped;
   if (request.target === "named") {
-    const matches = (await mealFoodEntries(db, userId, tapped.mealId)).filter((e) => namesMatch(e.name, request.name));
+    const matches = entriesNamed(await mealFoodEntries(db, userId, tapped.mealId), request.name);
     if (matches.length === 0) return [{ text: foodNotInMeal(request.name) }];
     if (matches.length > 1 && !matches.some((e) => e.id === tapped.id)) return [{ text: severalFoodsMatch(request.name) }];
     target = matches.length === 1 ? matches[0]! : tapped;

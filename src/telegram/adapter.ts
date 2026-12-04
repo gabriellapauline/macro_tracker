@@ -24,8 +24,10 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   bot.on("callback_query:data", async (ctx) => {
-    // Answer straight away so Telegram stops showing the button as loading.
-    await ctx.answerCallbackQuery();
+    // Answer straight away so Telegram stops showing the button as loading. Best effort:
+    // Telegram rejects answers to taps that waited too long (e.g. while the bot was down),
+    // and the tap should still be handled.
+    await ctx.answerCallbackQuery().catch(() => {});
     // Buttons on inline-mode messages have no chat; the bot never sends those.
     if (!ctx.chat) return;
     const replies = await core.handle(

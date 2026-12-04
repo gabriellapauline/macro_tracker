@@ -96,6 +96,20 @@ describe("a Portion Correction", () => {
     expect(replies[0]!.text).toContain(`Updated the portion of Coke Zero to ${quantity}: 0p 0c 0f · 4 kcal`);
   });
 
+  it("doesn't mangle a fractional quantity when scaling it", async () => {
+    const bot = await createTestBot({
+      "half a plate of chicken rice": [
+        { name: "Chicken rice", quantity: "1/2 plate", protein: 15, carbohydrate: 40, fat: 10, calories: 300 },
+      ],
+    });
+    const [meal] = await bot.handle(privateText(111, "half a plate of chicken rice"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "double"), later(2));
+
+    expect(replies[0]!.text).toContain("Updated the portion of Chicken rice to 2 × 1/2 plate: 30p 80c 20f · 600 kcal");
+  });
+
   it("works out the ratio of the same unit, e.g. 2 plates after 1 plate", async () => {
     const { bot, meal } = await logLunch();
 
@@ -174,6 +188,39 @@ describe("deleting", () => {
     ]);
   });
 
+  it('deletes only the named Food Entry on "remove the coke from my meal"', async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "remove the coke from my meal"), later(2));
+
+    expect(replies).toEqual([{ text: "Deleted Coke Zero (330 ml).\n\nDay total: 30p 80c 20f · 600 kcal" }]);
+  });
+
+  it("prefers the Food Entry whose name matches exactly over the tapped one", async () => {
+    const bot = await createTestBot({
+      "chicken rice and extra rice": [
+        { name: "Chicken Rice", quantity: "1 plate", protein: 30, carbohydrate: 80, fat: 20, calories: 600 },
+        { name: "Rice", quantity: "1 bowl", protein: 4, carbohydrate: 45, fat: 0, calories: 200 },
+      ],
+    });
+    const [meal] = await bot.handle(privateText(111, "chicken rice and extra rice"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "remove the rice"), later(2));
+
+    expect(replies[0]!.text).toContain("Deleted Rice (1 bowl).");
+  });
+
+  it("matches names by whole words, so a stray letter deletes nothing", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "delete c"), later(2));
+
+    expect(replies[0]!.text).toContain('couldn\'t find "c"');
+  });
+
   it("can't edit a deleted Food Entry again", async () => {
     const { bot, meal } = await logLunch();
     await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
@@ -225,6 +272,17 @@ describe("the pending edit", () => {
     const next = await bot.handle(privateText(111, "egg"), later(17));
 
     expect(next[0]!.text).toContain("Logged:");
+  });
+
+  it("says the edit expired, rather than logging a Meal, when a late reply is clearly an edit", async () => {
+    const { bot, meal } = await logLunch(); // the scripted model throws if asked to split "half"
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "half"), later(17));
+    const next = await bot.handle(privateText(111, "egg"), later(18));
+
+    expect(replies[0]!.text).toContain("Tap Edit again");
+    expect(next[0]!.text).toContain("Day total: 36p 80c 25f · 672 kcal");
   });
 
   it("is replaced by tapping another Edit button", async () => {
