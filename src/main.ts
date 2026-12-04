@@ -4,7 +4,9 @@ import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
+import type { ModelPort } from "./core/model-port.ts";
 import { createAnthropicModel } from "./model/anthropic-model.ts";
+import { createGeminiModel } from "./model/gemini-model.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -22,7 +24,17 @@ function localDb(): Db {
 }
 await migrate(db);
 
-const bot = createTelegramBot(token, createBotCore({ db, model: createAnthropicModel() }));
+const bot = createTelegramBot(token, createBotCore({ db, model: modelFromEnv() }));
+
+/** MODEL_PROVIDER picks the model: "gemini" (default, free tier) or "anthropic". */
+function modelFromEnv(): ModelPort {
+  const provider = process.env.MODEL_PROVIDER || "gemini";
+  if (provider === "anthropic") return createAnthropicModel();
+  if (provider !== "gemini") throw new Error(`Unknown MODEL_PROVIDER: ${provider}`);
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("Set GEMINI_API_KEY (free at https://aistudio.google.com/apikey)");
+  return createGeminiModel(apiKey);
+}
 
 // Long polling for local runs. Webhooks come with the deploy ticket.
 await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
