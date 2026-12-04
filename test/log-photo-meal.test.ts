@@ -101,33 +101,30 @@ describe("logging a food photo", () => {
     expect(model.calls).toHaveLength(1);
   });
 
-  it("tries an album's next photo when the model fails on the first", async () => {
-    const bot = await createTestBot({
-      "": [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70, assumption: "assumed 1 large egg" }],
-    }); // "unscripted" makes the scripted model throw
-
-    await expect(bot.handle({ ...privatePhoto(111, photo, "unscripted"), albumId: "album-1" }, now)).rejects.toThrow();
-    const next = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
-
-    expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
-  });
-
-  it("tries an album's next photo when the first shows no food, and only mentions the album once a Meal is logged", async () => {
-    const bot = await createTestBot({
-      "the menu": [],
-      "": [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70, assumption: "assumed 1 large egg" }],
-    });
+  it("logs nothing from an album whose first photo shows no food, and says only the first was looked at", async () => {
+    const model = scriptedModel({ "the menu": [] });
+    const bot = await createTestBot({}, model);
 
     const first = await bot.handle({ ...privatePhoto(111, photo, "the menu"), albumId: "album-1" }, now);
     const second = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
-    const third = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
 
     expect(first).toEqual([
       { text: "I couldn't see any food in that photo. Send a photo of your food, or tell me what you ate, e.g. \"2 eggs and toast\"." },
+      { text: "I only looked at the first photo of that album. To log more food, send it in its own message." },
     ]);
-    expect(second[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
-    expect(second[1]).toEqual({ text: "I only looked at the first photo of that album. To log more food, send it in its own message." });
-    expect(third).toEqual([]);
+    expect(second).toEqual([]);
+    expect(model.calls).toHaveLength(1);
+  });
+
+  it("skips an album's other photos when the first fails (the User is told to try again)", async () => {
+    const model = scriptedModel({}); // throws on every Meal
+    const bot = await createTestBot({}, model);
+
+    await expect(bot.handle({ ...privatePhoto(111, photo, "lunch"), albumId: "album-1" }, now)).rejects.toThrow();
+    const second = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
+
+    expect(second).toEqual([]);
+    expect(model.calls).toHaveLength(1);
   });
 
   it("doesn't log a photo captioned with a command", async () => {
@@ -136,6 +133,25 @@ describe("logging a food photo", () => {
     const replies = await bot.handle(privatePhoto(111, photo, "/start"), now);
 
     expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+  });
+
+  it("doesn't log any photo of an album captioned with a command", async () => {
+    const bot = await createTestBot({}); // the scripted model throws if it is asked anything
+
+    const first = await bot.handle({ ...privatePhoto(111, photo, "/start"), albumId: "album-1" }, now);
+    const second = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
+
+    expect(first).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+    expect(second).toEqual([]);
+  });
+
+  it("treats a caption of only spaces as no caption", async () => {
+    const model = scriptedModel({ "": [] });
+    const bot = await createTestBot({}, model);
+
+    await bot.handle(privatePhoto(111, photo, "   "), now);
+
+    expect(model.calls).toEqual([{ text: "", image: photo }]);
   });
 
   it("logs each album separately", async () => {

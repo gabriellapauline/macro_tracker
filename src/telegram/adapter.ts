@@ -27,7 +27,9 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   // Private chats only: the core ignores the rest anyway, so don't download them.
   bot.chatType("private").on("message:photo", async (ctx) => {
     const size = largestPhotoSize(ctx.message.photo);
-    const file = await ctx.api.getFile(size.file_id);
+    // grammY types its signal with an AbortSignal polyfill; Node's own works at runtime.
+    const getFileSignal = AbortSignal.timeout(30_000) as unknown as Parameters<typeof ctx.api.getFile>[1];
+    const file = await ctx.api.getFile(size.file_id, getFileSignal);
     if (!file.file_path) throw new Error("Telegram gave no file path for the photo");
     // This URL embeds the bot token: never log it or put it in an error.
     const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, {

@@ -39,7 +39,6 @@ export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
       if (incoming.chat.type !== "private") return [];
       if (incoming.kind === "photo") {
         const { caption, albumId } = incoming;
-        if (caption?.startsWith("/")) return [{ text: COMMAND_HINT }];
         return logPhotoMeal({ userId: incoming.from.id, image: incoming.image, caption, albumId, now });
       }
       // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
