@@ -8,6 +8,10 @@ export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 
 export const COMMAND_HINT = 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.';
 export const NO_FOOD_FOUND = 'I couldn\'t find any food in that. Tell me what you ate, e.g. "2 eggs and toast".';
+export const NO_FOOD_IN_PHOTO =
+  'I couldn\'t see any food in that photo. Send a photo of your food, or tell me what you ate, e.g. "2 eggs and toast".';
+export const ALBUM_FIRST_PHOTO_ONLY =
+  "I only looked at the first photo of that album. To log more food, send it in its own message.";
 export const IMPLAUSIBLE_NUTRITION =
   "I couldn't work out the nutrition for that, so I didn't log it. Please try describing it differently.";
 export const TOO_MANY_FOODS =
@@ -17,7 +21,10 @@ export const TOO_MANY_FOODS =
 export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
   return [
     "Logged:",
-    ...foodEntries.map((entry) => `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate)`),
+    ...foodEntries.map(
+      (entry) =>
+        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate${entry.assumption ? `, ${entry.assumption}` : ""})`,
+    ),
   ].join("\n");
 }
 

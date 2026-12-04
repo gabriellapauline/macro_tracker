@@ -2,13 +2,14 @@ import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
-import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
+import type { FoodEntryEstimate, MealImage, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
 import {
   dayTotalLine,
   IMPLAUSIBLE_NUTRITION,
   loggedFoodEntries,
   NO_FOOD_FOUND,
+  NO_FOOD_IN_PHOTO,
   TELEGRAM_MAX_MESSAGE_LENGTH,
   TOO_MANY_FOODS,
 } from "./replies.ts";
@@ -17,15 +18,16 @@ import { ensureUser } from "./users.ts";
 /** Room kept for the Day total line, which is only known after saving. */
 const DAY_TOTAL_RESERVE = 100;
 
-/** Turns a Meal described in text into logged Food Entries and a reply. */
-export async function logTextMeal(
+/** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
+export async function logMeal(
   deps: { db: Db; model: ModelPort },
-  meal: { userId: number; text: string; now: Date },
+  meal: { userId: number; text: string; image?: MealImage; now: Date },
 ): Promise<Reply[]> {
   const { db, model } = deps;
-  const estimates = await model.splitMeal({ text: meal.text });
-  if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
-  const foodEntries = estimates.map(toFoodEntry);
+  const estimates = await model.splitMeal(meal.image ? { text: meal.text, image: meal.image } : { text: meal.text });
+  if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  // Assumptions are only asked for on photos; a text Meal says what was eaten.
+  const foodEntries = estimates.map((e) => toFoodEntry(meal.image ? e : { ...e, assumption: null }));
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const logged = loggedFoodEntries(foodEntries);
