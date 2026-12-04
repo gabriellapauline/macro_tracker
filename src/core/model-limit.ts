@@ -4,7 +4,7 @@ import { dayOf } from "./days.ts";
 import type { ModelPort } from "./model-port.ts";
 import { claimModelCall } from "./model-usage-store.ts";
 import { modelLimitReached } from "./replies.ts";
-import { ensureUser } from "./users.ts";
+import { ensureUser, type User } from "./users.ts";
 
 /** Model-port calls each User may make per Day, unless configured otherwise. */
 export const DEFAULT_MODEL_CALLS_PER_DAY = 50;
@@ -28,7 +28,9 @@ class ModelLimitReached extends Error {
  *
  * Nothing is rolled back when the limit is hit, so a flow that makes several
  * model calls must make them all before it saves anything; otherwise the User
- * is told their message wasn't handled while part of it was saved.
+ * is told their message wasn't handled while part of it was saved. The limit
+ * is signalled by an exception, so a flow that catches model errors must let
+ * it through.
  */
 export async function withModelLimit(
   deps: { db: Db; model: ModelPort; modelCallsPerDay?: number },
@@ -36,6 +38,9 @@ export async function withModelLimit(
   flow: (deps: { db: Db; model: ModelPort }) => Promise<Reply[]>,
 ): Promise<Reply[]> {
   const limit = deps.modelCallsPerDay ?? DEFAULT_MODEL_CALLS_PER_DAY;
+  if (!Number.isSafeInteger(limit) || limit < 0 || limit > 2_147_483_647) {
+    throw new Error(`modelCallsPerDay must be a whole number of 0 or more, got: ${limit}`);
+  }
   const model = countingModel(deps.db, deps.model, { ...sender, limit });
   try {
     return await flow({ db: deps.db, model });
@@ -62,16 +67,19 @@ function countingModel(
   model: ModelPort,
   sender: { userId: number; now: Date; limit: number },
 ): ModelPort {
+  // Loaded on the first model call only, and once per message however many calls it makes.
+  let user: Promise<User> | undefined;
   return new Proxy(model, {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
       // Plain-object methods (toString, valueOf, ...) aren't model operations.
       if (typeof value !== "function" || property in Object.prototype) return value;
       return async (...args: unknown[]) => {
-        const user = await ensureUser(db, sender.userId);
-        const day = dayOf(sender.now, user.timeZone);
-        if (!(await claimModelCall(db, { userId: user.id, day, limit: sender.limit }))) {
-          throw new ModelLimitReached(sender.limit, user.timeZone);
+        user ??= ensureUser(db, sender.userId);
+        const { id, timeZone } = await user;
+        const day = dayOf(sender.now, timeZone);
+        if (!(await claimModelCall(db, { userId: id, day, limit: sender.limit }))) {
+          throw new ModelLimitReached(sender.limit, timeZone);
         }
         return value.apply(target, args);
       };

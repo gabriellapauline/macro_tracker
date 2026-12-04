@@ -11,6 +11,8 @@ import { createTelegramBot } from "./telegram/adapter.ts";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 if (!token) throw new Error("Set TELEGRAM_BOT_TOKEN");
+// Checked before touching the database, so a typo fails startup before migrations run.
+const modelCallsPerDay = modelCallsPerDayFromEnv();
 
 // DATABASE_URL points at Postgres in production. Without it, a local PGlite
 // database in ./.data is used, which needs no install.
@@ -26,7 +28,7 @@ await migrate(db);
 
 const bot = createTelegramBot(
   token,
-  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay: modelCallsPerDayFromEnv() }),
+  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay }),
 );
 
 /** MODEL_CALLS_PER_DAY caps each User's model calls per Day; unset means the default (50). */
