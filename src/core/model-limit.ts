@@ -1,0 +1,73 @@
+import type { Db } from "../db/db.ts";
+import type { Reply } from "./bot.ts";
+import { dayOf } from "./days.ts";
+import type { ModelPort } from "./model-port.ts";
+import { claimModelCall } from "./model-usage-store.ts";
+import { modelLimitReached } from "./replies.ts";
+import { ensureUser } from "./users.ts";
+
+/** Model-port calls each User may make per Day, unless configured otherwise. */
+export const DEFAULT_MODEL_CALLS_PER_DAY = 50;
+
+/** Thrown instead of calling the model once the User has used today's calls. */
+class ModelLimitReached extends Error {
+  readonly limit: number;
+  readonly timeZone: string;
+
+  constructor(limit: number, timeZone: string) {
+    super(`Daily limit of ${limit} model calls reached`);
+    this.limit = limit;
+    this.timeZone = timeZone;
+  }
+}
+
+/**
+ * Runs one message's flow with a model port that counts every call against the
+ * sender's daily limit. If the flow hits the limit, its replies are replaced by
+ * the limit message. Flows that never call the model never touch the count.
+ */
+export async function withModelLimit(
+  deps: { db: Db; model: ModelPort; modelCallsPerDay?: number },
+  sender: { userId: number; now: Date },
+  flow: (deps: { db: Db; model: ModelPort }) => Promise<Reply[]>,
+): Promise<Reply[]> {
+  const limit = deps.modelCallsPerDay ?? DEFAULT_MODEL_CALLS_PER_DAY;
+  const model = countingModel(deps.db, deps.model, { ...sender, limit });
+  try {
+    return await flow({ db: deps.db, model });
+  } catch (error) {
+    if (error instanceof ModelLimitReached) return [{ text: modelLimitReached(error.limit, error.timeZone) }];
+    throw error;
+  }
+}
+
+/**
+ * Wraps every method of the port, whatever methods it has, so new model
+ * operations are counted without touching this file. A Proxy (rather than
+ * copying own properties) also covers methods a provider defines on a class
+ * prototype. Calls the provider makes internally through `this` hit the real
+ * provider and are not counted twice.
+ *
+ * The call is counted before it is made, so a failed call still counts: the
+ * provider may have charged for it, and a User can't retry for free in a loop.
+ */
+function countingModel(
+  db: Db,
+  model: ModelPort,
+  sender: { userId: number; now: Date; limit: number },
+): ModelPort {
+  return new Proxy(model, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        const user = await ensureUser(db, sender.userId);
+        const day = dayOf(sender.now, user.timeZone);
+        if (!(await claimModelCall(db, { userId: user.id, day, limit: sender.limit }))) {
+          throw new ModelLimitReached(sender.limit, user.timeZone);
+        }
+        return value.apply(target, args);
+      };
+    },
+  });
+}

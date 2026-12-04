@@ -57,7 +57,10 @@ async function localDb(): Promise<Db> {
 // makes two instances starting together safe.
 await migrate(db);
 
-const bot = createTelegramBot(config.telegramBotToken, createBotCore({ db, model: modelFromEnv() }));
+const bot = createTelegramBot(
+  config.telegramBotToken,
+  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay: modelCallsPerDayFromEnv() }),
+);
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.
 // Claims live in Postgres, so an update Telegram sends again is skipped even by a restarted instance.
@@ -65,6 +68,16 @@ await forgetOldUpdates(db);
 const updates = queueUpdatesPerChat(bot, { claim: (updateId) => claimUpdate(db, updateId) });
 /** How long shutdown waits for queued updates; within Railway's drainingSeconds (180). */
 const DRAIN_MS = 170_000;
+
+/** MODEL_CALLS_PER_DAY caps each User's model calls per Day; unset means the default (50). */
+function modelCallsPerDayFromEnv(): number | undefined {
+  const value = process.env.MODEL_CALLS_PER_DAY?.trim();
+  if (!value) return undefined;
+  if (!/^\d+$/.test(value) || Number(value) > 2_147_483_647) {
+    throw new Error(`MODEL_CALLS_PER_DAY must be a whole number of 0 or more, got: ${value}`);
+  }
+  return Number(value);
+}
 
 /** MODEL_PROVIDER picks the model: "gemini" (default, free tier) or "anthropic". */
 function modelFromEnv(): ModelPort {

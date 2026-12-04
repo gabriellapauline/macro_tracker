@@ -10,6 +10,8 @@ A Telegram bot that turns what you eat, described in text or photos, into macros
 
 Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
 
+Each User may make 50 model calls per Day, reset at midnight in their time zone. Set `MODEL_CALLS_PER_DAY` to change it (0 turns the model off).
+
 ## Test
 
 `npm test` runs the bot-core tests against an in-process Postgres (PGlite) and a scripted fake model. `npm run typecheck` runs the type checker.
