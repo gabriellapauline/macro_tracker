@@ -28,7 +28,7 @@ export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
       const message = { userId: incoming.from.id, text: incoming.text, now };
       if (isTargetRequest(incoming.text)) return setTarget(deps, message);
       // Other commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
-      if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];
+      if (incoming.text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
       return logTextMeal(deps, message);
     },
   };

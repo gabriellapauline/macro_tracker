@@ -32,23 +32,34 @@ export async function setTarget(
   return [{ text: targetSet(day, target) }];
 }
 
-const TARGET_COMMAND = /^\/target(@\w+)?(?=\s|$)/i;
+const TARGET_COMMAND = /^\s*\/target(@\w+)?(?=\s|$)/i;
 
 /**
  * The whole of what comes before the amounts in a plain-language Target
  * request: "set my target to", "Set a target of", "change my daily target to",
- * "my macro target is", "set my target for today to", "new targets:", "target".
- * Anything else, such as "Lunch was", "to hit my target I had" or
- * "a protein bar from Target, which is", makes the message a Meal.
+ * "my macro target is", "set my target for today to", "new targets:".
+ * "Target" needs a verb or "my", "the" or "new" before it, so a snack from the
+ * Target store ("Target 30p 5c 2f") is a Meal. Anything else, such as
+ * "Lunch was" or "to hit my target I had", makes the message a Meal too.
  */
 const REQUEST_LEAD =
-  /^\s*(?:please\s+)?(?:(?:set|change|update|make)\s+)?(?:(?:my|a|the)\s+)?(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?(?:\s+for\s+(?:today|every\s+day|each\s+day))?\s*(?:(?:to|of|is|are|as)\s+|[:=]\s*)?$/i;
+  /^\s*(?:please\s+)?(?:(?:set|change|update|make)\s+(?:(?:my|a|the)\s+)?|(?:my|the)\s+|(?=new\s))(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?(?:\s+for\s+(?:today|every\s+day|each\s+day))?\s*(?:(?:to|of|is|are|as)\s+|[:=]\s*)?$/i;
 
-/** The amounts of a plain-language Target request, from the first amount on; null when the message isn't one. */
+/** The whole of what comes after the amounts when they come first: "is my new target", "are my targets." */
+const REQUEST_TAIL = /^\s*(?:is|are|as)\s+(?:my|the)\s+(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?\s*[.!]*\s*$/i;
+
+/** The amounts of a plain-language Target request; null when the message isn't one. */
 function plainLanguageAmounts(text: string): string | null {
-  const first = new RegExp(AMOUNT.source, "i").exec(text);
-  if (!first || !REQUEST_LEAD.test(text.slice(0, first.index))) return null;
-  return text.slice(first.index);
+  const amounts = [...text.matchAll(AMOUNT)];
+  const first = amounts[0];
+  const last = amounts.at(-1);
+  if (!first || !last) return null;
+  if (REQUEST_LEAD.test(text.slice(0, first.index))) return text.slice(first.index);
+  const lastEnd = last.index + last[0].length;
+  if (text.slice(0, first.index).trim() === "" && REQUEST_TAIL.test(text.slice(lastEnd))) {
+    return text.slice(0, lastEnd);
+  }
+  return null;
 }
 
 type Part = keyof Target;
@@ -65,6 +76,7 @@ const UNITS: Record<string, Part> = {
   fat: "fat",
   fats: "fat",
   kcal: "calories",
+  kcals: "calories",
   cal: "calories",
   cals: "calories",
   calorie: "calories",
@@ -78,7 +90,7 @@ const MAX: Record<Part, number> = { protein: 1000, carbohydrate: 1000, fat: 1000
 const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)`;
 const MACRO_WORD = String.raw`(protein|carbs?|carbohydrates?|fats?)`;
 const MACRO_LETTER_OR_WORD = String.raw`(p|c|f|protein|carbs?|carbohydrates?|fats?)`;
-const CALORIE_WORD = String.raw`(kcal|cals?|calories|calorie)`;
+const CALORIE_WORD = String.raw`(kcals?|cals?|calories|calorie)`;
 /**
  * One amount: "160p", "160 g protein", "2200 kcal", "protein 160", "protein: 160g"
  * or "calories 2200". Grams go only with a Macro, and kcal only with Calories.
@@ -88,7 +100,7 @@ const AMOUNT = new RegExp(
     String.raw`\b${NUMBER}\s*(?:g\s*)?${MACRO_LETTER_OR_WORD}\b`,
     String.raw`\b${NUMBER}\s*${CALORIE_WORD}\b`,
     String.raw`\b${MACRO_WORD}\s*[:=]?\s*${NUMBER}(?:\s*g)?\b`,
-    String.raw`\b${CALORIE_WORD}\s*[:=]?\s*${NUMBER}(?:\s*(?:kcal|cals?))?\b`,
+    String.raw`\b${CALORIE_WORD}\s*[:=]?\s*${NUMBER}(?:\s*(?:kcals?|cals?))?\b`,
   ].join("|"),
   "gi",
 );
@@ -115,7 +127,8 @@ function readAmounts(text: string): Amount[] {
 /**
  * Reads a Target from text, deterministically. Protein, carbohydrate and fat
  * must each be given once; Calories are optional and default to 4/4/9, and a
- * Target of 0 Calories is refused. Nothing but amounts and separators may appear.
+ * Target under 1 kcal (shown as 0 kcal) is refused. Nothing but amounts and
+ * separators may appear.
  */
 function parseTarget(text: string): Target | null {
   if (!SEPARATORS.test(text.replace(AMOUNT, " "))) return null;
@@ -128,5 +141,5 @@ function parseTarget(text: string): Target | null {
   if (protein === undefined || carbohydrate === undefined || fat === undefined) return null;
   const macros = { protein, carbohydrate, fat };
   const target = { ...macros, calories: calories ?? caloriesFromMacros(macros) };
-  return target.calories > 0 ? target : null;
+  return target.calories >= 1 ? target : null;
 }

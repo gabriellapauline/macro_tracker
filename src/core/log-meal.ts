@@ -15,8 +15,11 @@ import {
 } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
-/** Room kept for the Day total and Budget lines, which are only known after saving. */
-const DAY_TOTAL_RESERVE = 200;
+/**
+ * Room kept for the Day total and Budget lines, which are only known after
+ * saving. With 7-digit amounts both lines and their line breaks take about 110 characters.
+ */
+const DAY_TOTAL_RESERVE = 150;
 
 /** Turns a Meal described in text into logged Food Entries and a reply. */
 export async function logTextMeal(

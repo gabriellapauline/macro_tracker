@@ -35,8 +35,12 @@ describe("setting a Target", () => {
     ["/target@macro_tracker_bot 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["my new target: protein 160g, carbohydrate 250g and fat 70g", "160p 250c 70f · 2270 kcal"],
     ["Change my daily target to 160p/250c/70f", "160p 250c 70f · 2270 kcal"],
-    ["target 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["My target is 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["new target: 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["160p 250c 70f is my new target", "160p 250c 70f · 2270 kcal"],
+    ["160p 250c 70f 2200 kcals is my target.", "160p 250c 70f · 2200 kcal"],
+    ["/target 160p 250c 70f 2200 kcals", "160p 250c 70f · 2200 kcal"],
+    [" /target 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["Set a target of 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["set my targets to 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["my macro target is 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
@@ -64,6 +68,7 @@ describe("setting a Target", () => {
     "/target 160p 250c 70f 0 kcal",
     "/target 0p 0c 0f",
     "/target 160p 250c 70f 2.200 kcal",
+    "/target 160p 250c 70f 0.01 kcal",
   ])("explains how to set a Target when it can't read %j, and keeps the Target it had", async (message) => {
     const bot = await createTestBot(chickenRice);
     const now = new Date("2026-12-04T05:00:00Z");
@@ -107,6 +112,10 @@ describe("setting a Target", () => {
     "Target's protein bar of 20g protein",
     "Hit my target! Snack of 1 c yogurt",
     "under my target, lunch is 40g protein and rice",
+    // A snack from the Target store, named by its Macros.
+    "Target 30p 5c 2f",
+    "Target: protein 20g",
+    "Target 40g protein bar",
   ])("logs %j as a Meal and leaves the Target alone", async (message) => {
     const bot = await createTestBot({
       [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],
@@ -120,7 +129,7 @@ describe("setting a Target", () => {
     expect(replies[0]!.text).toContain("Budget: 120p 190c 55f · 1735 kcal");
   });
 
-  it.each(["/targets", "/start my target is 160p 250c 70f", "/help target 2000 kcal"])(
+  it.each(["/targets", "/start my target is 160p 250c 70f", "/help target 2000 kcal", " /start"])(
     "keeps the hint for other commands, such as %j",
     async (message) => {
       const bot = await createTestBot({});
