@@ -28,18 +28,22 @@ export function dayTotalLine(total: Nutrition): string {
   return `Day total: ${formatNutrition(total)}`;
 }
 
-/** What is left of the Day's Target; negative once the User has eaten more than it. */
+/**
+ * What is left of the Day's Target; negative once the User has eaten more than it.
+ * Worked out from the rounded figures, so the Day total and Budget shown add up to the Target.
+ */
 export function budgetLine(target: Nutrition, total: Nutrition): string {
+  const left = (key: keyof Nutrition) => Math.round(target[key]) - Math.round(total[key]);
   return `Budget: ${formatNutrition({
-    protein: target.protein - total.protein,
-    carbohydrate: target.carbohydrate - total.carbohydrate,
-    fat: target.fat - total.fat,
-    calories: target.calories - total.calories,
+    protein: left("protein"),
+    carbohydrate: left("carbohydrate"),
+    fat: left("fat"),
+    calories: left("calories"),
   })}`;
 }
 
 export function targetSet(day: string, target: Nutrition): string {
-  return `Target set from today (${day}): ${formatNutrition(target)}. Earlier Days keep their Target.`;
+  return `Target set from today (${day}): ${formatNutrition(target)}. Earlier Days are unchanged.`;
 }
 
 /** e.g. "30p 80c 20f · 620 kcal" */

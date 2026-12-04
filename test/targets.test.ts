@@ -12,7 +12,7 @@ describe("setting a Target", () => {
 
     // 160×4 + 250×4 + 70×9 = 2270
     expect(replies).toEqual([
-      { text: "Target set from today (2026-12-04): 160p 250c 70f · 2270 kcal. Earlier Days keep their Target." },
+      { text: "Target set from today (2026-12-04): 160p 250c 70f · 2270 kcal. Earlier Days are unchanged." },
     ]);
   });
 
@@ -37,6 +37,12 @@ describe("setting a Target", () => {
     ["Change my daily target to 160p/250c/70f", "160p 250c 70f · 2270 kcal"],
     ["target 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["My target is 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["Set a target of 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["set my targets to 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["my macro target is 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["set my target for today to 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["Set my target to 160p 250c 70f.", "160p 250c 70f · 2270 kcal"],
+    ["My target is 160p, 250c, 70f!", "160p 250c 70f · 2270 kcal"],
   ])("reads %j", async (message, expected) => {
     const bot = await createTestBot({});
 
@@ -53,6 +59,10 @@ describe("setting a Target", () => {
     "/target 1600p 250c 70f",
     "set my target to 160p 250c",
     "set my target to 160p 250c -10f",
+    "/target protein 160kcal carbs 250 fat 70",
+    "/target 160p 250c 70f calories 2200g",
+    "/target 160p 250c 70f 0 kcal",
+    "/target 0p 0c 0f",
   ])("explains how to set a Target when it can't read %j, and keeps the Target it had", async (message) => {
     const bot = await createTestBot(chickenRice);
     const now = new Date("2026-12-04T05:00:00Z");
@@ -89,6 +99,9 @@ describe("setting a Target", () => {
     "Lunch was 40g protein, 60g carbs, 15g fat, still under target",
     "Target granola bar, 40g protein",
     "my target was too high so just a salad",
+    "Target 2 granola bars, 40g protein",
+    "my target is to eat cleaner, had oatmeal",
+    "to hit my target I had 40g protein, 60g carbs, 15g fat",
   ])("logs %j as a Meal and leaves the Target alone", async (message) => {
     const bot = await createTestBot({
       [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],
@@ -122,7 +135,7 @@ describe("setting a Target", () => {
     );
 
     expect(replies).toEqual([
-      { text: "Target set from today (2026-12-04): 160p 250c 70f · 2270 kcal. Earlier Days keep their Target." },
+      { text: "Target set from today (2026-12-04): 160p 250c 70f · 2270 kcal. Earlier Days are unchanged." },
     ]);
   });
 });
@@ -148,6 +161,18 @@ describe("the Budget in Meal replies", () => {
         "Budget: 130p 170c 50f · 1650 kcal",
       ].join("\n"),
     );
+  });
+
+  it("works out the Budget from the Day total as shown, so the two add up to the Target", async () => {
+    const bot = await createTestBot({
+      yoghurt: [{ name: "Yoghurt", quantity: "1 cup", protein: 30.5, carbohydrate: 10.5, fat: 2.5, calories: 186.5 }],
+    });
+    const now = new Date("2026-12-04T05:00:00Z");
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), now); // 2270 kcal
+
+    const replies = await bot.handle(privateText(111, "yoghurt"), now);
+
+    expect(replies[0]!.text).toContain("Day total: 31p 11c 3f · 187 kcal\nBudget: 129p 239c 67f · 2083 kcal");
   });
 
   it("shows a negative Budget once the Day's total is over the Target", async () => {

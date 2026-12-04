@@ -8,12 +8,11 @@ import { ensureUser } from "./users.ts";
 
 /**
  * Whether a message asks to set a Target: the /target command, or plain
- * language that starts by saying so, e.g. "set my target to 160p 250c 70f" or
- * "my target is 160p 250c 70f". A message that only mentions a Target in
- * passing, or only lists Macros, is a Meal.
+ * language such as "set my target to 160p 250c 70f" or "my target is …".
+ * A message that only mentions a Target in passing, or only lists Macros, is a Meal.
  */
 export function isTargetRequest(text: string): boolean {
-  return TARGET_COMMAND.test(text) || SET_TARGET_PHRASE.test(text);
+  return TARGET_COMMAND.test(text) || plainLanguageAmounts(text) !== null;
 }
 
 /** Sets the User's Target from today on, or explains how to when the message can't be read. */
@@ -21,7 +20,10 @@ export async function setTarget(
   deps: { db: Db },
   request: { userId: number; text: string; now: Date },
 ): Promise<Reply[]> {
-  const target = parseTarget(request.text.replace(TARGET_COMMAND, "").replace(SET_TARGET_PHRASE, ""));
+  const amounts = TARGET_COMMAND.test(request.text)
+    ? request.text.replace(TARGET_COMMAND, "")
+    : plainLanguageAmounts(request.text);
+  const target = amounts === null ? null : parseTarget(amounts);
   if (!target) return [{ text: TARGET_HOW_TO }];
 
   const user = await ensureUser(deps.db, request.userId);
@@ -31,14 +33,30 @@ export async function setTarget(
 }
 
 const TARGET_COMMAND = /^\/target(@\w+)?(?=\s|$)/i;
+
 /**
- * At the start of a message: a verb and the Target ("set my target to",
- * "change my daily target to"), or the Target followed by "is", "=", ":" or a
- * number ("my new target is", "target:", "target 160p"). "Target granola bar"
- * and "my target was…" don't match.
+ * The words before the amounts in a plain-language Target request name the
+ * Target and end like a request: "set my target to", "set a target of",
+ * "my macro target is", "new targets:", "target". Anything else, such as
+ * "Lunch was" or "to hit my target I had", is a Meal.
  */
-const SET_TARGET_PHRASE =
-  /^\s*(?:(?:please\s+)?(?:set|change|update|make)\s+(?:my\s+)?(?:new\s+)?(?:daily\s+)?target\b\s*(?:to\b|=|:|as\b)?|(?:my\s+)?(?:new\s+)?(?:daily\s+)?target\s*(?:is\b|=|:|(?=\d)))/i;
+const REQUEST_LEAD = /\btargets?\b/i;
+const REQUEST_END = /(?:\btargets?|\bto|\bof|\bis|\bare|\bas|[:=])\s*$/i;
+
+/**
+ * The amounts of a plain-language Target request, from the first amount on;
+ * null when the message isn't one. The words before the amounts must name
+ * the Target, end like a request, and hold no number of their own (so
+ * "Target 2 granola bars, 40g protein" is a Meal).
+ */
+function plainLanguageAmounts(text: string): string | null {
+  const first = new RegExp(AMOUNT.source, "i").exec(text);
+  if (!first) return null;
+  const lead = text.slice(0, first.index);
+  if (lead.trimStart().startsWith("/") || /\d/.test(lead)) return null;
+  if (!REQUEST_LEAD.test(lead) || !REQUEST_END.test(lead)) return null;
+  return text.slice(first.index);
+}
 
 type Part = keyof Target;
 
@@ -64,29 +82,46 @@ const UNITS: Record<string, Part> = {
 const MAX: Record<Part, number> = { protein: 1000, carbohydrate: 1000, fat: 1000, calories: 20000 };
 
 const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)`;
-const WORD = String.raw`(protein|carbs?|carbohydrates?|fats?|kcal|cals?|calories|calorie)`;
-const LETTER_OR_WORD = String.raw`(p|c|f|protein|carbs?|carbohydrates?|fats?|kcal|cals?|calories|calorie)`;
-/** "160p", "160 g protein", "2200 kcal", or "protein 160", "protein: 160g", "calories 2200". */
+const MACRO_WORD = String.raw`(protein|carbs?|carbohydrates?|fats?)`;
+const MACRO_LETTER_OR_WORD = String.raw`(p|c|f|protein|carbs?|carbohydrates?|fats?)`;
+const CALORIE_WORD = String.raw`(kcal|cals?|calories|calorie)`;
+/**
+ * One amount: "160p", "160 g protein", "2200 kcal", "protein 160", "protein: 160g"
+ * or "calories 2200". Grams go only with a Macro, and kcal only with Calories.
+ */
 const AMOUNT = new RegExp(
-  String.raw`\b${NUMBER}\s*(?:g\s*)?${LETTER_OR_WORD}\b|\b${WORD}\s*[:=]?\s*${NUMBER}\s*(?:g|kcal)?\b`,
+  [
+    String.raw`\b${NUMBER}\s*(?:g\s*)?${MACRO_LETTER_OR_WORD}\b`,
+    String.raw`\b${NUMBER}\s*${CALORIE_WORD}\b`,
+    String.raw`\b${MACRO_WORD}\s*[:=]?\s*${NUMBER}(?:\s*g)?\b`,
+    String.raw`\b${CALORIE_WORD}\s*[:=]?\s*${NUMBER}(?:\s*(?:kcal|cals?))?\b`,
+  ].join("|"),
   "gi",
 );
-/** All that may sit between amounts. Anything else, such as a minus sign, makes the Target unreadable. */
-const SEPARATORS = /^(?:[\s,;/+&]|\band\b)*$/i;
+/**
+ * All that may sit between amounts, plus closing punctuation. Anything else,
+ * such as a minus sign or another word, makes the Target unreadable.
+ */
+const SEPARATORS = /^(?:[\s,;/+&.!]|\band\b)*$/i;
 
 type Amount = { part: Part; value: number };
 
 function readAmounts(text: string): Amount[] {
   return [...text.matchAll(AMOUNT)].map((m) => {
-    const [number, unit] = m[1] !== undefined ? [m[1], m[2]!] : [m[4]!, m[3]!];
+    // Each alternative of AMOUNT captures a number and a unit; group order differs between them.
+    const [number, unit] =
+      m[1] !== undefined ? [m[1], m[2]!]
+      : m[3] !== undefined ? [m[3], m[4]!]
+      : m[5] !== undefined ? [m[6]!, m[5]]
+      : [m[8]!, m[7]!];
     return { part: UNITS[unit.toLowerCase()]!, value: Number(number.replaceAll(",", "")) };
   });
 }
 
 /**
  * Reads a Target from text, deterministically. Protein, carbohydrate and fat
- * must each be given once; Calories are optional and default to 4/4/9.
- * Nothing but amounts and separators may appear.
+ * must each be given once; Calories are optional and default to 4/4/9, and a
+ * Target of 0 Calories is refused. Nothing but amounts and separators may appear.
  */
 function parseTarget(text: string): Target | null {
   if (!SEPARATORS.test(text.replace(AMOUNT, " "))) return null;
@@ -98,5 +133,6 @@ function parseTarget(text: string): Target | null {
   const { protein, carbohydrate, fat, calories } = found;
   if (protein === undefined || carbohydrate === undefined || fat === undefined) return null;
   const macros = { protein, carbohydrate, fat };
-  return { ...macros, calories: calories ?? caloriesFromMacros(macros) };
+  const target = { ...macros, calories: calories ?? caloriesFromMacros(macros) };
+  return target.calories > 0 ? target : null;
 }
