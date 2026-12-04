@@ -6,7 +6,8 @@ import type { OfficialFacts } from "../core/model-port.ts";
 export const OfficialFactsAnswer = z.object({
   facts: z
     .object({
-      foodName: z.string().describe("The Food's name as the source gives it, brand first, e.g. \"McDonald's Big Mac\""),
+      brand: z.string().describe("The brand or restaurant, e.g. \"McDonald's\", \"Coca-Cola\""),
+      product: z.string().describe("The Food's name without the brand, as the source gives it, e.g. 'Big Mac', 'Zero Sugar'"),
       serving: z.string().describe("The serving the facts are for: one item as sold, e.g. '1 burger (219 g)', '1 can (320 ml)'"),
       protein: z.number().describe("Grams of protein per serving"),
       carbohydrate: z.number().describe("Grams of carbohydrate per serving"),
@@ -17,6 +18,30 @@ export const OfficialFactsAnswer = z.object({
     .nullable()
     .describe("Null if the brand's or restaurant's own published Nutrition Facts weren't found"),
 });
+
+/**
+ * Third-party nutrition sites: calorie counters, user-entered databases and
+ * diet blogs. Never an Official Source, even when the search returns them.
+ */
+export const THIRD_PARTY_NUTRITION_SITES = [
+  "myfitnesspal.com",
+  "fatsecret.com",
+  "fatsecret.com.sg",
+  "nutritionix.com",
+  "eatthismuch.com",
+  "calorieking.com",
+  "carbmanager.com",
+  "cronometer.com",
+  "nutritionvalue.org",
+  "fastfoodnutrition.org",
+  "fastfoodcalories.com",
+  "menuwithprice.com",
+  "healthline.com",
+  "verywellfit.com",
+  "lose-weight-with-me.com",
+  "openfoodfacts.org",
+  "wikipedia.org",
+];
 
 export function findOfficialFactsPrompt(name: string): string {
   return `Find the official published Nutrition Facts for this Food: ${name}
@@ -29,8 +54,9 @@ If you can't find the brand's or restaurant's own published Nutrition Facts for 
 
 /**
  * Turns the model's answer into Official Facts, but only if its URL is one
- * the search actually returned: a URL the model wrote itself is never trusted.
- * Returns the URL as the search gave it.
+ * the search actually returned (a URL the model wrote itself is never
+ * trusted) and isn't a third-party nutrition site. Returns the URL as the
+ * search gave it.
  */
 export function toOfficialFacts(
   answer: z.infer<typeof OfficialFactsAnswer>,
@@ -38,7 +64,7 @@ export function toOfficialFacts(
 ): OfficialFacts | null {
   if (!answer.facts) return null;
   const url = matchSearchedUrl(answer.facts.url, searchedUrls);
-  return url ? { ...answer.facts, url } : null;
+  return url && !isThirdPartyNutritionSite(url) ? { ...answer.facts, url } : null;
 }
 
 /** The searched URL that `claimed` names, ignoring only trivial differences (case of the host, a trailing slash, a #fragment). */
@@ -47,6 +73,11 @@ export function matchSearchedUrl(claimed: string, searchedUrls: Iterable<string>
   if (!key) return null;
   for (const searched of searchedUrls) if (urlKey(searched) === key) return searched;
   return null;
+}
+
+function isThirdPartyNutritionSite(raw: string): boolean {
+  const host = new URL(raw).hostname.toLowerCase();
+  return THIRD_PARTY_NUTRITION_SITES.some((site) => host === site || host.endsWith(`.${site}`));
 }
 
 function urlKey(raw: string): string | null {

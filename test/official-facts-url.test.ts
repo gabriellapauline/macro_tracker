@@ -4,7 +4,8 @@ import { toOfficialFacts } from "../src/model/official-facts.ts";
 /** The model providers share this check: an Official Source's URL must come from the search results. */
 describe("accepting an Official Source's URL", () => {
   const facts = {
-    foodName: "McDonald's Big Mac",
+    brand: "McDonald's",
+    product: "Big Mac",
     serving: "1 burger",
     protein: 26,
     carbohydrate: 45,
@@ -23,6 +24,13 @@ describe("accepting an Official Source's URL", () => {
     expect(toOfficialFacts({ facts: { ...facts, url: "https://www.mcdonalds.com.sg/nutrition" } }, searched)).toBeNull();
     expect(toOfficialFacts({ facts: { ...facts, url: "not a url" } }, searched)).toBeNull();
     expect(toOfficialFacts({ facts: { ...facts, url: "javascript:alert(1)" } }, ["javascript:alert(1)"])).toBeNull();
+  });
+
+  it("rejects third-party nutrition sites even when the search returned them", () => {
+    const url = "https://www.myfitnesspal.com/food/calories/big-mac-123";
+
+    expect(toOfficialFacts({ facts: { ...facts, url } }, [url])).toBeNull();
+    expect(toOfficialFacts({ facts: { ...facts, url: "https://fatsecret.com.sg/x" } }, ["https://fatsecret.com.sg/x"])).toBeNull();
   });
 
   it("returns nothing when the model found nothing", () => {

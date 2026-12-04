@@ -32,8 +32,10 @@ export type FoodKind = "generic" | "branded" | "restaurant";
 
 /** A brand's or restaurant's published Nutrition Facts for one serving as sold. */
 export type OfficialFacts = Macros & {
-  /** The Food's name as the source gives it, e.g. "McDonald's Big Mac". */
-  foodName: string;
+  /** The brand or restaurant, e.g. "McDonald's". */
+  brand: string;
+  /** The Food's name without the brand, as the source gives it, e.g. "Big Mac". */
+  product: string;
   /** The serving the facts are for, e.g. "1 burger (219 g)". */
   serving: string;
   /** Calories per serving, or null when the source doesn't give them; then 4/4/9 applies. */

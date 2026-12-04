@@ -1,7 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "../core/model-port.ts";
-import { findOfficialFactsPrompt, OfficialFactsAnswer, toOfficialFacts } from "./official-facts.ts";
+import {
+  findOfficialFactsPrompt,
+  OfficialFactsAnswer,
+  THIRD_PARTY_NUTRITION_SITES,
+  toOfficialFacts,
+} from "./official-facts.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
 
 const MODEL = "claude-haiku-5-5";
@@ -45,7 +50,14 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           model: MODEL,
           max_tokens: 4096,
           messages,
-          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }],
+          tools: [
+            {
+              type: "web_search_20250305",
+              name: "web_search",
+              max_uses: 3,
+              blocked_domains: THIRD_PARTY_NUTRITION_SITES,
+            },
+          ],
         });
         for (const block of response.content) {
           if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {

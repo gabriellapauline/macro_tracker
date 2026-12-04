@@ -11,7 +11,10 @@ import type { Macros } from "./nutrition.ts";
 /** Nutrition Facts for one stated serving of a Food, from an Official Source. */
 export type OfficialSource = Macros & {
   id: string;
+  /** The full name, brand first, e.g. "McDonald's Big Mac". */
   foodName: string;
+  /** The name without the brand, e.g. "Big Mac". */
+  product: string;
   serving: string;
   /** Null when the source gives no Calories. */
   calories: number | null;
@@ -20,16 +23,17 @@ export type OfficialSource = Macros & {
 };
 
 /**
- * Below this trigram similarity, a stored name only matches when it contains
- * every word of the name looked up. 0.6 lets typos through ("Mcdonald's Big
- * Mak" is 0.8) but keeps siblings apart ("McDonald's Big Breakfast" vs "Big
- * Mac" is 0.56, a footlong vs a 6-inch sub is 0.56).
+ * How alike two names with the same number of words must be (trigram
+ * similarity) to count as one Food. Typos pass ("Mcdonald's Big Mak" is 0.79,
+ * "Big Mak" vs "Big Mac" 0.6); a sibling with as many words doesn't
+ * ("McDonald's Big Breakfast" vs "McDonald's Big Mac" is 0.54).
  */
-const TYPO_SIMILARITY = 0.6;
+const SAME_FOOD_SIMILARITY = 0.58;
 
 type Row = {
   id: string;
   food_name: string;
+  product: string;
   serving: string;
   protein: string;
   carbohydrate: string;
@@ -39,40 +43,56 @@ type Row = {
   retrieved_at: Date | string;
 };
 
-const COLUMNS = `id, food_name, serving, protein, carbohydrate, fat, calories, url, retrieved_at`;
+const COLUMNS = `id, food_name, product, serving, protein, carbohydrate, fat, calories, url, retrieved_at`;
 
 /**
- * The stored brand or restaurant Official Source whose Food name best matches
- * `name`: a close spelling (tolerating typos), or a name containing every word
- * of `name` (a partial name such as "Big Mac" for "McDonald's Big Mac"). The
- * closest match wins, then the newest.
+ * The stored brand or restaurant Official Source for the Food called `name`,
+ * matched against its full name or its name without the brand ("Big Mac" for
+ * "McDonald's Big Mac"), tolerating typos. Only names with the same number of
+ * words match, so a name with an extra word is a different Food ("Big Mac
+ * Meal", "Double Big Mac", "Coca-Cola" vs "Coca-Cola Zero Sugar").
  */
 export async function findOfficialSource(db: Queryable, name: string): Promise<OfficialSource | null> {
   const { rows } = await db.query<Row>(
-    `SELECT ${COLUMNS}
-       FROM official_sources
-      WHERE kind = 'brand'
-        AND ((food_name % $1 AND similarity(food_name, $1) >= $2)
-             OR to_tsvector('simple', food_name) @@ plainto_tsquery('simple', $1))
-      ORDER BY similarity(food_name, $1) DESC, retrieved_at DESC, id DESC
+    `WITH query AS (SELECT food_name_key($1) AS key),
+          scored AS (
+            SELECT s.*,
+                   greatest(
+                     CASE WHEN food_name_words(s.name_key) = food_name_words(q.key) THEN similarity(s.name_key, q.key) ELSE 0 END,
+                     CASE WHEN food_name_words(s.product_key) = food_name_words(q.key) THEN similarity(s.product_key, q.key) ELSE 0 END
+                   ) AS score
+              FROM official_sources s, query q
+             WHERE s.kind = 'brand' AND (s.name_key % q.key OR s.product_key % q.key)
+          )
+     SELECT ${COLUMNS} FROM scored
+      WHERE score >= $2
+      ORDER BY score DESC, retrieved_at DESC, id DESC
       LIMIT 1`,
-    [name, TYPO_SIMILARITY],
+    [name, SAME_FOOD_SIMILARITY],
   );
   return rows[0] ? fromRow(rows[0]) : null;
 }
 
-/** Stores a brand's or restaurant's published Nutrition Facts as a shared Official Source. */
+/**
+ * Stores a brand's or restaurant's published Nutrition Facts as a shared
+ * Official Source. A newer source for the same Food replaces the older one.
+ */
 export async function saveOfficialSource(
   db: Queryable,
   source: Omit<OfficialSource, "id">,
 ): Promise<OfficialSource> {
   const { rows } = await db.query<Row>(
     `INSERT INTO official_sources
-       (food_name, kind, serving, protein, carbohydrate, fat, calories, url, retrieved_at)
-     VALUES ($1, 'brand', $2, $3, $4, $5, $6, $7, $8)
+       (kind, food_name, product, serving, protein, carbohydrate, fat, calories, url, retrieved_at)
+     VALUES ('brand', $1, $2, $3, $4, $5, $6, $7, $8, $9)
+     ON CONFLICT (kind, name_key) DO UPDATE
+       SET food_name = EXCLUDED.food_name, product = EXCLUDED.product, serving = EXCLUDED.serving,
+           protein = EXCLUDED.protein, carbohydrate = EXCLUDED.carbohydrate, fat = EXCLUDED.fat,
+           calories = EXCLUDED.calories, url = EXCLUDED.url, retrieved_at = EXCLUDED.retrieved_at
      RETURNING ${COLUMNS}`,
     [
       source.foodName,
+      source.product,
       source.serving,
       source.protein,
       source.carbohydrate,
@@ -89,6 +109,7 @@ function fromRow(row: Row): OfficialSource {
   return {
     id: String(row.id),
     foodName: row.food_name,
+    product: row.product,
     serving: row.serving,
     protein: Number(row.protein),
     carbohydrate: Number(row.carbohydrate),

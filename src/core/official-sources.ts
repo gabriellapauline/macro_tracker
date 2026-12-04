@@ -4,6 +4,11 @@ import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
 
+/** At most this many web searches per Meal; further unknown Foods stay Estimates. */
+const MAX_SEARCHES_PER_MEAL = 3;
+/** A search taking longer than this is abandoned, and its Food Entry stays an Estimate. */
+const SEARCH_TIMEOUT_MS = 45_000;
+
 /**
  * Backs each branded or restaurant Food Entry with an Official Source: a
  * stored one if its name matches, otherwise the brand's or restaurant's own
@@ -26,11 +31,11 @@ export async function resolveFoodEntries(
     if (!stored) toSearch.add(estimate.name);
   }
 
-  // Searches are slow, so a Meal's searches run together.
+  // Searches are slow and paid, so a Meal's searches run together and are capped.
   await Promise.all(
-    [...toSearch].map(async (name) => {
+    [...toSearch].slice(0, MAX_SEARCHES_PER_MEAL).map(async (name) => {
       const facts = await search(model, name);
-      if (facts) sources.set(name, await saveOfficialSource(db, { ...facts, retrievedAt: now }));
+      if (facts) sources.set(name, await save(db, facts, now));
     }),
   );
 
@@ -51,16 +56,38 @@ function servingsOf(estimate: FoodEntryEstimate): number | null {
   return Number.isFinite(servings) && servings > 0 ? servings : null;
 }
 
-/** A failed or implausible search leaves the Food Entry as an Estimate rather than failing the Meal. */
+/** A failed, slow or implausible search leaves the Food Entry as an Estimate rather than failing the Meal. */
 async function search(model: ModelPort, name: string): Promise<OfficialFacts | null> {
   let facts: OfficialFacts | null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    facts = await model.findOfficialFacts({ name });
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`timed out after ${SEARCH_TIMEOUT_MS} ms`)), SEARCH_TIMEOUT_MS);
+    });
+    facts = await Promise.race([model.findOfficialFacts({ name }), timeout]);
   } catch (error) {
     console.error(`Official Source search failed for ${name}`, error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
   return facts && isPlausible(facts) ? facts : null;
+}
+
+/** A failed save leaves the Food Entry as an Estimate rather than failing the Meal. */
+async function save(db: Db, facts: OfficialFacts, now: Date): Promise<OfficialSource | null> {
+  const { brand, product, ...rest } = facts;
+  try {
+    return await saveOfficialSource(db, { ...rest, foodName: fullName(brand, product), product, retrievedAt: now });
+  } catch (error) {
+    console.error(`Saving the Official Source for ${fullName(brand, product)} failed`, error);
+    return null;
+  }
+}
+
+/** Brand first, e.g. "McDonald's Big Mac", unless the product name already starts with the brand. */
+function fullName(brand: string, product: string): string {
+  return product.toLowerCase().startsWith(brand.toLowerCase()) ? product : `${brand} ${product}`.trim();
 }
 
 function isPlausible(facts: OfficialFacts): boolean {

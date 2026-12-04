@@ -6,7 +6,8 @@ const now = new Date("2026-12-04T05:00:00Z");
 
 const BIG_MAC_URL = "https://www.mcdonalds.com.sg/nutrition/big-mac";
 const bigMacFacts: OfficialFacts = {
-  foodName: "McDonald's Big Mac",
+  brand: "McDonald's",
+  product: "Big Mac",
   serving: "1 burger (219 g)",
   protein: 26,
   carbohydrate: 45,
@@ -60,6 +61,7 @@ describe("Official Sources from web search", () => {
 
   it.each([
     ["a typo", "Mcdonald's Big Mak"],
+    ["a typo without the brand", "Big Mak"],
     ["a missing apostrophe", "McDonalds Big Mac"],
     ["a partial name", "Big Mac"],
     ["different capitalisation", "big mac"],
@@ -77,23 +79,72 @@ describe("Official Sources from web search", () => {
     expect(replies[0]!.text).toContain(`26p 45c 28f · 563 kcal (source: ${BIG_MAC_URL})`);
   });
 
-  it("doesn't match a different item from the same restaurant", async () => {
-    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts, "McDonald's Big Breakfast": null });
+  it.each([
+    "McDonald's Big Breakfast",
+    "McDonald's Big Mac Meal",
+    "McDonald's Double Big Mac",
+    "Double Big Mac",
+    "Big Mac Sauce",
+  ])("doesn't match a different item from the same restaurant: %s", async (name) => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts, [name]: null });
     const bot = await createTestBot(
-      {
-        "a big mac": [bigMac("McDonald's Big Mac")],
-        "big breakfast": [
-          { ...bigMac("McDonald's Big Breakfast"), quantity: "1 set", protein: 25, carbohydrate: 50, fat: 30 },
-        ],
-      },
+      { "a big mac": [bigMac("McDonald's Big Mac")], "something else": [{ ...bigMac(name), quantity: "1 set" }] },
       { officialFacts: search },
     );
 
     await bot.handle(privateText(111, "a big mac"), now);
-    const replies = await bot.handle(privateText(111, "big breakfast"), now);
+    const replies = await bot.handle(privateText(111, "something else"), now);
 
-    expect(search.searches).toEqual(["McDonald's Big Mac", "McDonald's Big Breakfast"]);
-    expect(replies[0]!.text).toContain("• McDonald's Big Breakfast (1 set): 25p 50c 30f · 500 kcal (estimate)");
+    expect(search.searches).toEqual(["McDonald's Big Mac", name]);
+    expect(replies[0]!.text).toContain(`• ${name} (1 set): 20p 40c 20f · 500 kcal (estimate)`);
+  });
+
+  it("doesn't match a brand's other variant when only the brand is named", async () => {
+    const zeroSugar: OfficialFacts = {
+      brand: "Coca-Cola",
+      product: "Zero Sugar",
+      serving: "1 can (320 ml)",
+      protein: 0,
+      carbohydrate: 0,
+      fat: 0,
+      calories: 1,
+      url: "https://www.coca-cola.com/sg/en/brands/coca-cola/zero-sugar",
+    };
+    const drink = (name: string): FoodEntryEstimate => ({
+      name,
+      quantity: "1 can",
+      protein: 0,
+      carbohydrate: 35,
+      fat: 0,
+      calories: 140,
+      kind: "branded",
+      servings: 1,
+    });
+    const search = fakeOfficialFacts({ "Coca-Cola Zero Sugar": zeroSugar, "Coca-Cola": null });
+    const bot = await createTestBot(
+      { "a coke zero": [drink("Coca-Cola Zero Sugar")], "a coke": [drink("Coca-Cola")] },
+      { officialFacts: search },
+    );
+
+    await bot.handle(privateText(111, "a coke zero"), now);
+    const replies = await bot.handle(privateText(111, "a coke"), now);
+
+    expect(search.searches).toEqual(["Coca-Cola Zero Sugar", "Coca-Cola"]);
+    expect(replies[0]!.text).toContain("• Coca-Cola (1 can): 0p 35c 0f · 140 kcal (estimate)");
+  });
+
+  it("searches for at most 3 Foods per Meal, logging the rest as Estimates", async () => {
+    const names = ["Brand A Bar", "Brand B Bar", "Brand C Bar", "Brand D Bar"];
+    const search = fakeOfficialFacts(Object.fromEntries(names.map((n) => [n, null])));
+    const bot = await createTestBot(
+      { "four bars": names.map((name) => ({ ...bigMac(name), quantity: "1 bar", kind: "branded" as const })) },
+      { officialFacts: search },
+    );
+
+    const replies = await bot.handle(privateText(111, "four bars"), now);
+
+    expect(search.searches).toHaveLength(3);
+    expect(replies[0]!.text).toContain("• Brand D Bar (1 bar): 20p 40c 20f · 500 kcal (estimate)");
   });
 
   it("never stores an Estimate: with no Official Source found, the next User's Meal searches again", async () => {
