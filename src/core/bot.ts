@@ -5,6 +5,11 @@ import { caloriesFromMacros, type Macros, type Nutrition } from "./nutrition.ts"
 /** Until a User sets a time zone, Days are UTC+8. */
 const DEFAULT_TIME_ZONE = "Asia/Singapore";
 
+/** Telegram rejects messages longer than this. */
+const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
+/** Room kept for the Day total line, which is only known after saving. */
+const DAY_TOTAL_RESERVE = 100;
+
 export type Incoming = {
   kind: "text";
   chat: { type: "private" | "group" | "supergroup" | "channel" };
@@ -26,29 +31,46 @@ export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
   return {
     async handle(incoming, now) {
       if (incoming.chat.type !== "private") return [];
+      // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
+      if (incoming.text.startsWith("/")) {
+        return [{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }];
+      }
       const userId = incoming.from.id;
       const estimates = await model.splitMeal({ text: incoming.text });
       if (estimates.length === 0) {
         return [{ text: 'I couldn\'t find any food in that. Tell me what you ate, e.g. "2 eggs and toast".' }];
       }
 
+      if (!estimates.every(isPlausible)) {
+        return [
+          { text: "I couldn't work out the nutrition for that, so I didn't log it. Please try describing it differently." },
+        ];
+      }
+      const foodEntries = estimates.map(toFoodEntry);
+      const logged = [
+        "Logged:",
+        ...foodEntries.map((entry) => `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate)`),
+      ].join("\n");
+      if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) {
+        return [
+          { text: "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages." },
+        ];
+      }
+
       const timeZone = await ensureUser(db, userId);
       const day = localDate(now, timeZone);
-      const foodEntries = estimates.map(toFoodEntry);
       await saveMeal(db, userId, day, now, foodEntries);
       const total = await dayTotal(db, userId, day);
 
-      const lines = [
-        "Logged:",
-        ...foodEntries.map(
-          (entry) => `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate)`,
-        ),
-        "",
-        `Day total: ${formatNutrition(total)}`,
-      ];
-      return [{ text: lines.join("\n") }];
+      return [{ text: `${logged}\n\nDay total: ${formatNutrition(total)}` }];
     },
   };
+}
+
+/** Rejects impossible model output: Macros and Calories can't be negative. */
+function isPlausible(estimate: FoodEntryEstimate): boolean {
+  const values = [estimate.protein, estimate.carbohydrate, estimate.fat, estimate.calories ?? 0];
+  return values.every((v) => Number.isFinite(v) && v >= 0);
 }
 
 function toFoodEntry(estimate: FoodEntryEstimate): FoodEntry {

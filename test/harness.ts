@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming } from "../src/core/bot.ts";
 import type { FoodEntryEstimate, ModelPort } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
@@ -18,6 +19,7 @@ export function scriptedModel(script: Record<string, FoodEntryEstimate[]>): Mode
 /** A bot core backed by a fresh, real (in-process) Postgres and a scripted model. */
 export async function createTestBot(script: Record<string, FoodEntryEstimate[]>) {
   const db = fromPGlite(new PGlite());
+  onTestFinished(() => db.close());
   await migrate(db);
   return createBotCore({ db, model: scriptedModel(script) });
 }

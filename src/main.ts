@@ -36,5 +36,14 @@ function modelFromEnv(): ModelPort {
   return createGeminiModel(apiKey);
 }
 
+// Stop cleanly so Telegram learns which updates were handled; otherwise it
+// sends them again on restart and Meals get logged twice.
+async function shutdown() {
+  await bot.stop();
+  await db.close();
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+
 // Long polling for local runs. Webhooks come with the deploy ticket.
 await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });

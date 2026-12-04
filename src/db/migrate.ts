@@ -30,6 +30,10 @@ const migrations: string[] = [
     provenance   text NOT NULL CHECK (provenance IN ('estimate', 'official', 'nutrition_correction', 'imported'))
   );
   `,
+  `
+  ALTER TABLE food_entries ADD CONSTRAINT food_entries_nutrition_non_negative
+    CHECK (protein >= 0 AND carbohydrate >= 0 AND fat >= 0 AND calories >= 0);
+  `,
 ];
 
 export async function migrate(db: Db): Promise<void> {

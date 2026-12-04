@@ -77,6 +77,54 @@ describe("logging a text Meal", () => {
     expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 
+  it("refuses a Meal whose reply would be too long for Telegram, and logs nothing", async () => {
+    const many = Array.from({ length: 120 }, (_, i) => ({
+      name: `Very long hawker stall dish name number ${i}`,
+      quantity: "1 plate",
+      protein: 1,
+      carbohydrate: 1,
+      fat: 1,
+      calories: 17,
+    }));
+    const bot = await createTestBot({
+      "everything I ate": many,
+      egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],
+    });
+    const now = new Date("2026-12-04T05:00:00Z");
+
+    const replies = await bot.handle(privateText(111, "everything I ate"), now);
+    const next = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies).toEqual([
+      { text: "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages." },
+    ]);
+    expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
+  });
+
+  it("doesn't treat commands like /start as a Meal", async () => {
+    const bot = await createTestBot({}); // the scripted model throws if it is asked anything
+
+    const replies = await bot.handle(privateText(111, "/start"), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+  });
+
+  it("logs nothing when the model returns negative Macros or Calories", async () => {
+    const bot = await createTestBot({
+      "weird food": [{ name: "Weird food", quantity: "1", protein: 6, carbohydrate: 0, fat: -5, calories: -200 }],
+      egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],
+    });
+    const now = new Date("2026-12-04T05:00:00Z");
+
+    const replies = await bot.handle(privateText(111, "weird food"), now);
+    const next = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies).toEqual([
+      { text: "I couldn't work out the nutrition for that, so I didn't log it. Please try describing it differently." },
+    ]);
+    expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
+  });
+
   it("keeps each User's Day separate", async () => {
     const bot = await createTestBot({
       egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],

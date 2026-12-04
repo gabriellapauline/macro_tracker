@@ -16,7 +16,9 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
         from: { id: ctx.from.id },
         text: ctx.message.text,
       },
-      new Date(),
+      // When the User sent it, not when we got to it: a backlog after downtime
+      // must still land on the Day it was sent.
+      new Date(ctx.message.date * 1000),
     );
     for (const reply of replies) await ctx.reply(reply.text);
   });
