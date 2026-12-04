@@ -41,6 +41,7 @@ export async function createRecordingTestBot(
 function recording(model: ModelPort, calls: { method: string; args: unknown[] }[]): ModelPort {
   // An empty target, so a frozen model still works (a Proxy must return read-only properties unchanged).
   return new Proxy({} as ModelPort, {
+    has: (_, property) => property in model,
     get(_, property) {
       const value: unknown = Reflect.get(model, property, model);
       // Like the bot's counting, plain-object methods (toString, ...) aren't model calls.

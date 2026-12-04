@@ -70,7 +70,8 @@ export function createModelLimit(deps: { db: Db; model: ModelPort; modelCallsPer
  *
  * The proxy's target is an empty object, not the port itself, because a Proxy
  * must return a read-only property's own value: proxying a frozen port
- * directly would throw on every call.
+ * directly would throw on every call. Only `get` and `in` reach the real port,
+ * so flows should call the port's methods, not copy or spread it.
  *
  * The call is counted before it is made, so a failed call still counts: the
  * provider may have charged for it, and a User can't retry for free in a loop.
