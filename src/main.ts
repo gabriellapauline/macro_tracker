@@ -8,6 +8,7 @@ import { createAnthropicModel } from "./model/anthropic-model.ts";
 import { createGeminiModel } from "./model/gemini-model.ts";
 import { runConfigFromEnv } from "./run-config.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
+import { queueUpdatesPerChat } from "./telegram/update-queue.ts";
 import { registerWebhook, startWebhookServer } from "./telegram/webhook-server.ts";
 
 const config = runConfigFromEnv(process.env);
@@ -56,6 +57,11 @@ async function localDb(): Promise<Db> {
 await migrate(db);
 
 const bot = createTelegramBot(config.telegramBotToken, createBotCore({ db, model: modelFromEnv() }));
+// Each update is taken at once and handled in the background, per chat, so a
+// slow Meal neither makes other Users wait nor gets a webhook resent.
+const updates = queueUpdatesPerChat(bot);
+/** How long shutdown waits for queued updates; within Railway's drainingSeconds (180). */
+const DRAIN_MS = 170_000;
 
 /** MODEL_PROVIDER picks the model: "gemini" (default, free tier) or "anthropic". */
 function modelFromEnv(): ModelPort {
@@ -72,10 +78,11 @@ if (config.transport.kind === "webhook") {
   const server = await startWebhookServer(bot, { port, path, secretToken });
   console.log(`Listening on port ${port}`);
 
-  // Finish the updates being handled before closing the database. The webhook
-  // stays registered, so Telegram queues updates for the next instance.
+  // Finish the updates already taken before closing the database. The webhook
+  // stays registered, so Telegram keeps new updates for the next instance.
   stop = async () => {
     await server.close();
+    await updates.settled(DRAIN_MS);
     await db.close();
   };
 
@@ -84,18 +91,17 @@ if (config.transport.kind === "webhook") {
   console.log(`Receiving updates by webhook at ${url}`);
 } else {
   // Long polling for local runs. bot.start() removes any registered webhook,
-  // so use a separate bot token from the deployed one. It resolves once the
-  // polling loop has finished the updates it was handling.
+  // so use a separate bot token from the deployed one.
   const polling = bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
 
-  // Stop cleanly so Telegram learns which updates were handled; otherwise it
-  // sends them again on restart and Meals get logged twice. bot.stop() doesn't
-  // wait for the update in flight, so wait for the loop before closing the database.
+  // Stop cleanly so Telegram learns which updates were taken; otherwise it
+  // sends them again on restart. Then finish them before closing the database.
   stop = async () => {
     try {
       await bot.stop();
       // Rejects if the stop came before polling began, which is fine here.
       await polling.catch(() => {});
+      await updates.settled(DRAIN_MS);
     } finally {
       await db.close();
     }
