@@ -15,6 +15,7 @@ export const TOO_MANY_FOODS =
 
 /** The User has made all of today's model calls; they come back at their midnight. */
 export function modelLimitReached(limit: number, timeZone: string): string {
+  if (limit === 0) return "AI requests are turned off, so I couldn't handle that message.";
   return (
     `You've used all ${limit} of today's AI requests, so I couldn't handle that message. ` +
     `They reset at midnight (00:00 ${timeZone} time).`

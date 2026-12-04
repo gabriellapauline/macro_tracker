@@ -25,6 +25,10 @@ class ModelLimitReached extends Error {
  * Runs one message's flow with a model port that counts every call against the
  * sender's daily limit. If the flow hits the limit, its replies are replaced by
  * the limit message. Flows that never call the model never touch the count.
+ *
+ * Nothing is rolled back when the limit is hit, so a flow that makes several
+ * model calls must make them all before it saves anything; otherwise the User
+ * is told their message wasn't handled while part of it was saved.
  */
 export async function withModelLimit(
   deps: { db: Db; model: ModelPort; modelCallsPerDay?: number },
@@ -46,7 +50,9 @@ export async function withModelLimit(
  * operations are counted without touching this file. A Proxy (rather than
  * copying own properties) also covers methods a provider defines on a class
  * prototype. Calls the provider makes internally through `this` hit the real
- * provider and are not counted twice.
+ * provider and are not counted twice. This relies on the ModelPort contract
+ * that every method is an async model operation: a helper method added to the
+ * port would also be counted.
  *
  * The call is counted before it is made, so a failed call still counts: the
  * provider may have charged for it, and a User can't retry for free in a loop.
@@ -59,7 +65,8 @@ function countingModel(
   return new Proxy(model, {
     get(target, property, receiver) {
       const value: unknown = Reflect.get(target, property, receiver);
-      if (typeof value !== "function") return value;
+      // Plain-object methods (toString, valueOf, ...) aren't model operations.
+      if (typeof value !== "function" || property in Object.prototype) return value;
       return async (...args: unknown[]) => {
         const user = await ensureUser(db, sender.userId);
         const day = dayOf(sender.now, user.timeZone);

@@ -85,7 +85,7 @@ describe("the daily model-call limit", () => {
 
     const replies = await bot.handle(privateText(111, "egg"), new Date("2026-12-04T05:00:00Z"));
 
-    expect(replies).toEqual([{ text: limitReached(0) }]);
+    expect(replies).toEqual([{ text: "AI requests are turned off, so I couldn't handle that message." }]);
     expect(modelCalls).toHaveLength(0);
   });
 
