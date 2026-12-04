@@ -82,9 +82,11 @@ describe("logging a food photo", () => {
     const bot = await createTestBot({}, model);
 
     const first = await bot.handle({ ...privatePhoto(111, photo, "lunch"), albumId: "album-1" }, now);
-    const second = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
+    const secondPhoto = { ...privatePhoto(111, photo), albumId: "album-1" };
+    const second = await bot.handle(secondPhoto, now);
     const third = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
 
+    expect(secondPhoto.loads()).toBe(0); // skipped photos are never downloaded
     expect(first).toEqual([
       {
         text: [
@@ -127,12 +129,29 @@ describe("logging a food photo", () => {
     expect(model.calls).toHaveLength(1);
   });
 
+  it("skips an album's other photos when downloading the first fails", async () => {
+    const bot = await createTestBot({ "": [] });
+    const failing = {
+      ...privatePhoto(111, photo, "half portion"),
+      albumId: "album-1",
+      loadImage: () => Promise.reject(new Error("download failed")),
+    };
+
+    await expect(bot.handle(failing, now)).rejects.toThrow("download failed");
+    const second = { ...privatePhoto(111, photo), albumId: "album-1" };
+
+    expect(await bot.handle(second, now)).toEqual([]);
+    expect(second.loads()).toBe(0);
+  });
+
   it("doesn't log a photo captioned with a command", async () => {
     const bot = await createTestBot({}); // the scripted model throws if it is asked anything
+    const command = privatePhoto(111, photo, "/start");
 
-    const replies = await bot.handle(privatePhoto(111, photo, "/start"), now);
+    const replies = await bot.handle(command, now);
 
     expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+    expect(command.loads()).toBe(0);
   });
 
   it("doesn't log any photo of an album captioned with a command", async () => {

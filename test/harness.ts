@@ -36,6 +36,22 @@ export function privateText(userId: number, text: string): Incoming {
   return { kind: "text", chat: { type: "private" }, from: { id: userId }, text };
 }
 
-export function privatePhoto(userId: number, image: MealImage, caption?: string): Extract<Incoming, { kind: "photo" }> {
-  return { kind: "photo", chat: { type: "private" }, from: { id: userId }, image, ...(caption === undefined ? {} : { caption }) };
+/** A photo in a private chat. `loads` counts how often the bot core downloaded it. */
+export function privatePhoto(
+  userId: number,
+  image: MealImage,
+  caption?: string,
+): Extract<Incoming, { kind: "photo" }> & { loads: () => number } {
+  let loads = 0;
+  return {
+    kind: "photo",
+    chat: { type: "private" },
+    from: { id: userId },
+    loadImage: async () => {
+      loads++;
+      return image;
+    },
+    ...(caption === undefined ? {} : { caption }),
+    loads: () => loads,
+  };
 }

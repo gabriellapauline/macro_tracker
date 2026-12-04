@@ -7,14 +7,21 @@ import { ALBUM_FIRST_PHOTO_ONLY, COMMAND_HINT } from "./replies.ts";
 /** Telegram delivers an album's photos within moments; after this we forget the album. */
 const ALBUM_MEMORY_MS = 10 * 60 * 1000;
 
-export type PhotoMeal = { userId: number; image: MealImage; caption?: string; albumId?: string; now: Date };
+export type PhotoMeal = {
+  userId: number;
+  loadImage: () => Promise<MealImage>;
+  caption?: string;
+  albumId?: string;
+  now: Date;
+};
 
 /**
  * Logs a Meal shown in a photo, using its caption too.
  *
  * Telegram sends each photo of an album as its own message, with the caption
  * on the first. Only an album's first photo is handled, whatever comes of it
- * (logged, no food, a command, or an error that tells the User to try again);
+ * (logged, no food, a command, or a failed download or model call, which
+ * tells the User to try again);
  * the rest of the album is skipped, so the same food is never counted twice.
  */
 export function createPhotoMealLogger(deps: { db: Db; model: ModelPort }) {
@@ -31,7 +38,9 @@ export function createPhotoMealLogger(deps: { db: Db; model: ModelPort }) {
     // Commands arrive with their own tickets; never log them as a Meal.
     if (caption.startsWith("/")) return [{ text: COMMAND_HINT }];
 
-    const replies = await logMeal(deps, { userId: photo.userId, text: caption, image: photo.image, now: photo.now });
+    // Downloaded only now, after the album is claimed: a failed download skips the album too.
+    const image = await photo.loadImage();
+    const replies = await logMeal(deps, { userId: photo.userId, text: caption, image, now: photo.now });
     return photo.albumId === undefined ? replies : [...replies, { text: ALBUM_FIRST_PHOTO_ONLY }];
   };
 }
