@@ -35,6 +35,7 @@ import {
   portionNotUnderstood,
   portionUpdated,
   severalFoodsMatch,
+  TAP_EDIT_FIRST,
 } from "./replies.ts";
 
 /**
@@ -82,10 +83,14 @@ export async function continueEdit(
   message: { userId: number; text: string; now: Date },
 ): Promise<Reply[] | null> {
   const { db } = deps;
-  const pending = await takePendingEdit(db, message.userId);
-  if (!pending) return null;
-  if (message.text.startsWith("/")) return null;
+  if (message.text.startsWith("/")) {
+    await takePendingEdit(db, message.userId);
+    return null;
+  }
   const text = message.text.trim();
+  const pending = await takePendingEdit(db, message.userId);
+  // "half" or "remove the coke" without a tap is still an edit; never log it as a Meal.
+  if (!pending) return isClearlyAnEdit(text) ? [{ text: TAP_EDIT_FIRST }] : null;
   const expired = message.now.getTime() - pending.startedAt.getTime() > EDIT_WINDOW_MS;
   const entry = expired ? null : await findFoodEntry(db, message.userId, pending.foodEntryId);
   // A late "half" or "delete" is still meant as the edit; never log it as a Meal.

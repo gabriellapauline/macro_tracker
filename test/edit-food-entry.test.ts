@@ -110,6 +110,31 @@ describe("a Portion Correction", () => {
     expect(replies[0]!.text).toContain("Updated the portion of Chicken rice to 2 × 1/2 plate: 30p 80c 20f · 600 kcal");
   });
 
+  it("scales a quantity with a thousands separator as a whole", async () => {
+    const bot = await createTestBot({
+      "a litre of milk": [{ name: "Milk", quantity: "1,000 ml", protein: 34, carbohydrate: 50, fat: 36, calories: 640 }],
+    });
+    const [meal] = await bot.handle(privateText(111, "a litre of milk"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "half"), later(2));
+
+    expect(replies[0]!.text).toContain("Updated the portion of Milk to 0.5 × 1,000 ml:");
+  });
+
+  it("treats an ordinary word as needing the model, not as a ratio", async () => {
+    const bot = await createTestBot(
+      { laksa: [{ name: "Laksa", quantity: "a bowl", protein: 20, carbohydrate: 60, fat: 30, calories: 590 }] },
+      { constructor: { kind: "unclear" as const } },
+    );
+    const [meal] = await bot.handle(privateText(111, "laksa"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "constructor"), later(2));
+
+    expect(replies[0]!.text).toContain("left Laksa as it was");
+  });
+
   it("works out the ratio of the same unit, e.g. 2 plates after 1 plate", async () => {
     const { bot, meal } = await logLunch();
 
@@ -212,6 +237,39 @@ describe("deleting", () => {
     expect(replies[0]!.text).toContain("Deleted Rice (1 bowl).");
   });
 
+  it('matches a singular name to a plural Food Entry, e.g. "remove the egg" for Fried Eggs', async () => {
+    const bot = await createTestBot({
+      "fried eggs and toast": [
+        { name: "Fried Eggs", quantity: "2", protein: 12, carbohydrate: 0, fat: 14, calories: 180 },
+        { name: "Toast", quantity: "1 slice", protein: 3, carbohydrate: 15, fat: 1, calories: 80 },
+      ],
+    });
+    const [meal] = await bot.handle(privateText(111, "fried eggs and toast"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 1)), later(1));
+    const replies = await bot.handle(privateText(111, "remove the egg"), later(2));
+
+    expect(replies[0]!.text).toContain("Deleted Fried Eggs (2).");
+  });
+
+  it('understands "delete it, please"', async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "Please delete it, please!"), later(2));
+
+    expect(replies[0]!.text).toContain("Deleted Chicken rice (1 plate).");
+  });
+
+  it("keeps a reply about a long unknown name within Telegram's limit", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, `remove ${"x".repeat(4090)}`), later(2));
+
+    expect(replies[0]!.text.length).toBeLessThan(200);
+  });
+
   it("matches names by whole words, so a stray letter deletes nothing", async () => {
     const { bot, meal } = await logLunch();
 
@@ -283,6 +341,18 @@ describe("the pending edit", () => {
 
     expect(replies[0]!.text).toContain("Tap Edit again");
     expect(next[0]!.text).toContain("Day total: 36p 80c 25f · 672 kcal");
+  });
+
+  it("asks for an Edit tap, rather than logging a Meal, when a reply is clearly an edit but none is pending", async () => {
+    const { bot } = await logLunch(); // the scripted model throws if asked to split these
+
+    const remove = await bot.handle(privateText(111, "remove the coke"), later(1));
+    const half = await bot.handle(privateText(111, "half"), later(2));
+    const constructor = await bot.handle(privateText(111, "constructor"), later(3)).catch(() => null);
+
+    expect(remove[0]!.text).toContain("tap Edit");
+    expect(half[0]!.text).toContain("tap Edit");
+    expect(constructor).toBeNull(); // an ordinary word goes on to be logged, and the fake model has no answer
   });
 
   it("is replaced by tapping another Edit button", async () => {

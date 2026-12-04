@@ -51,13 +51,14 @@ export function editPrompt(entry: { name: string; quantity: string }): string {
 export const FOOD_ENTRY_NOT_FOUND = "I couldn't find that food. It may have been deleted already.";
 export const EDIT_CANCELLED = "OK, nothing changed.";
 export const EDIT_EXPIRED = "That edit has expired, so nothing changed. Tap Edit again to change the food.";
+export const TAP_EDIT_FIRST = "To change or delete a logged food, tap Edit under it first.";
 
 export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {
   return `Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;
 }
 
 export function portionNotUnderstood(foodEntryName: string): string {
-  return `I couldn't work out a new portion from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "300g" or "half".`;
+  return `I couldn't work out a new portion from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "300g" or "half". If you meant to log a new meal, send it again.`;
 }
 
 export function nutritionCorrectionNotYet(foodEntryName: string): string {
@@ -73,9 +74,14 @@ export function mealDeleted(foodEntryNames: string[]): string {
 }
 
 export function foodNotInMeal(named: string): string {
-  return `I couldn't find "${named}" in that meal, so nothing changed. Tap Edit on the food you want to change.`;
+  return `I couldn't find "${shorten(named)}" in that meal, so nothing changed. Tap Edit on the food you want to change.`;
 }
 
 export function severalFoodsMatch(named: string): string {
-  return `More than one food in that meal matches "${named}", so nothing changed. Tap Edit on the one you want to change.`;
+  return `More than one food in that meal matches "${shorten(named)}", so nothing changed. Tap Edit on the one you want to change.`;
+}
+
+/** Keeps the User's own words short when echoing them back, so a reply stays within Telegram's limit. */
+function shorten(text: string, max = 60): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }

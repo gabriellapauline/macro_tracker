@@ -24,7 +24,9 @@ export function isCancel(reply: string): boolean {
  * isn't a deletion.
  */
 export function readDelete(reply: string): DeleteRequest | null {
-  const match = /^(?:delete|remove)\b(.*)$/.exec(normalise(reply));
+  // "Please delete it, please!" is "delete it".
+  const polite = reply.replace(/\bplease\b/gi, " ").replace(/,/g, " ");
+  const match = /^(?:delete|remove)\b(.*)$/.exec(normalise(polite));
   if (!match) return null;
   const rest = match[1]!.trim();
   // Only a reply that is wholly about the Meal deletes it: "remove the egg from my meal" names the egg.
@@ -58,7 +60,8 @@ function words(text: string): string[] {
 }
 
 function containsAll(haystack: string[], needles: string[]): boolean {
-  return needles.length > 0 && needles.every((w) => haystack.includes(w) || haystack.includes(singular(w)));
+  const hay = haystack.map(singular);
+  return needles.length > 0 && needles.every((w) => hay.includes(singular(w)));
 }
 
 /**
@@ -67,27 +70,28 @@ function containsAll(haystack: string[], needles: string[]): boolean {
  */
 export function isClearlyAnEdit(reply: string): boolean {
   const text = normalise(reply);
-  return isCancel(text) || readDelete(text) !== null || RATIO_WORDS[text] !== undefined || multiplier(text) !== undefined;
+  return isCancel(text) || readDelete(text) !== null || RATIO_WORDS.has(text) || multiplier(text) !== undefined;
 }
 
-const RATIO_WORDS: Record<string, number> = {
-  half: 0.5,
-  "half of it": 0.5,
-  "half portion": 0.5,
-  "half a portion": 0.5,
-  "½": 0.5,
-  quarter: 0.25,
-  "a quarter": 0.25,
-  double: 2,
-  twice: 2,
-  "twice as much": 2,
-  triple: 3,
-};
+// A Map, not an object literal, so replies like "constructor" don't find inherited keys.
+const RATIO_WORDS = new Map<string, number>([
+  ["half", 0.5],
+  ["half of it", 0.5],
+  ["half portion", 0.5],
+  ["half a portion", 0.5],
+  ["½", 0.5],
+  ["quarter", 0.25],
+  ["a quarter", 0.25],
+  ["double", 2],
+  ["twice", 2],
+  ["twice as much", 2],
+  ["triple", 3],
+]);
 
 /** A new portion worked out without the model, or null if it needs the model. */
 export function readSimplePortion(currentQuantity: string, reply: string): Portion | null {
   const text = normalise(reply);
-  const ratio = RATIO_WORDS[text] ?? multiplier(text);
+  const ratio = RATIO_WORDS.get(text) ?? multiplier(text);
   if (ratio !== undefined) return { quantity: scaleQuantity(currentQuantity, ratio), scale: ratio };
 
   const next = amount(text);
@@ -116,10 +120,10 @@ function singular(unit: string): string {
 
 /**
  * "1 plate" × 0.5 is "0.5 plate". A quantity that doesn't start with a plain
- * number ("a bowl", "1/2 plate", "1-2 pieces") becomes "0.5 × a bowl".
+ * number ("a bowl", "1/2 plate", "1-2 pieces", "1,000 ml") becomes "0.5 × a bowl".
  */
 function scaleQuantity(quantity: string, scale: number): string {
-  const match = /^(\d+(?:\.\d+)?)(?![\d./\-–])(\s*)(.*)$/.exec(quantity.trim());
+  const match = /^(\d+(?:\.\d+)?)(?![\d.,/\-–])(\s*)(.*)$/.exec(quantity.trim());
   if (!match) return `${formatNumber(scale)} × ${quantity}`;
   return `${formatNumber(Number(match[1]) * scale)}${match[2]}${match[3]}`;
 }
