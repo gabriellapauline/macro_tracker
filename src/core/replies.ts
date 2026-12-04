@@ -53,7 +53,10 @@ export function currentTimeZone(timeZone: string, now: Date): string {
 }
 
 export function unknownTimeZone(query: string): string {
-  return `I couldn't find a time zone for "${query}". Try the nearest big city, e.g. "/timezone London", or share your location.`;
+  // Echo only the start of it: Telegram refuses replies over 4096 characters.
+  const characters = Array.from(query);
+  const shown = characters.length > 50 ? `${characters.slice(0, 50).join("")}…` : query;
+  return `I couldn't find a time zone for "${shown}". Try the nearest big city, e.g. "/timezone London", or share your location.`;
 }
 
 export const LOCATION_WITHOUT_TIME_ZONE =

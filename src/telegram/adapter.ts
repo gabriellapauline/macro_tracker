@@ -24,6 +24,8 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   bot.on("message:location", async (ctx) => {
+    // Venues and forwarded pins carry a location too, but aren't where the User is.
+    if (ctx.message.venue || ctx.message.forward_origin) return;
     const { latitude, longitude } = ctx.message.location;
     const replies = await core.handle(
       { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude },

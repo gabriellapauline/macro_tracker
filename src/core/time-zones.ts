@@ -29,18 +29,31 @@ export function resolveTimeZone(query: string): string | null {
   return null;
 }
 
-/** The IANA time zone at a point on Earth, worked out offline. */
+/**
+ * The IANA time zone at a point on Earth, worked out offline. At sea this is
+ * an Etc/GMT zone, which is right there, so it isn't refused like a typed one.
+ */
 export function timeZoneAt(latitude: number, longitude: number): string | null {
   try {
-    return validTimeZone(tzLookup(latitude, longitude));
+    return runtimeName(tzLookup(latitude, longitude));
   } catch {
     return null; // tz-lookup throws on coordinates outside the globe
   }
 }
 
-/** The runtime's name for an IANA time zone, or null if it isn't one. */
+/**
+ * The runtime's name for an IANA time zone, or null if it isn't one we accept.
+ * Fixed offsets are refused: "+08:00" isn't an IANA name, and "Etc/GMT+8" is
+ * UTC-8, the reverse of what it looks like.
+ */
 function validTimeZone(name: string): string | null {
-  if (!/^[A-Za-z]/.test(name)) return null; // offsets such as "+08:00" aren't IANA names
+  if (!/^[A-Za-z]/.test(name)) return null;
+  const zone = runtimeName(name);
+  return zone && /^Etc\/GMT[+-]/i.test(zone) ? null : zone;
+}
+
+/** The runtime's name for a time zone, or null if the runtime doesn't know it. */
+function runtimeName(name: string): string | null {
   try {
     return new Intl.DateTimeFormat("en", { timeZone: name }).resolvedOptions().timeZone;
   } catch {

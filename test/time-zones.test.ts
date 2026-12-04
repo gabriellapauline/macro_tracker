@@ -75,6 +75,31 @@ describe("setting a time zone", () => {
     expect(offset[0]!.text).toMatch(/^I couldn't find a time zone for "\+08:00"/);
   });
 
+  it("doesn't take Etc/GMT zones, whose signs are the reverse of what they look like", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, "/timezone Etc/GMT+8"), new Date("2026-12-04T14:05:00Z"));
+
+    expect(replies[0]!.text).toMatch(/^I couldn't find a time zone for "Etc\/GMT\+8"/);
+  });
+
+  it("still takes UTC by name", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, "/timezone UTC"), new Date("2026-12-04T14:05:00Z"));
+
+    expect(replies[0]!.text).toBe("Your time zone is now UTC. It's 14:05 on Fri 4 Dec there.");
+  });
+
+  it("keeps the hint short enough for Telegram when the city is very long", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, `/timezone ${"x".repeat(5000)}`), new Date("2026-12-04T14:05:00Z"));
+
+    expect(replies[0]!.text.length).toBeLessThan(200);
+    expect(replies[0]!.text).toMatch(/^I couldn't find a time zone for "x+…"/);
+  });
+
   it("shows the current time zone and how to change it when no city is given", async () => {
     const bot = await createTestBot({});
 
@@ -95,6 +120,14 @@ describe("setting a time zone", () => {
     const replies = await bot.handle(privateLocation(111, 51.5072, -0.1276), new Date("2026-12-04T14:05:00Z"));
 
     expect(replies).toEqual([{ text: "Your time zone is now Europe/London. It's 14:05 on Fri 4 Dec there." }]);
+  });
+
+  it("takes the sea's fixed-offset zone from a location shared at sea", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateLocation(111, 0, -140), new Date("2026-12-04T14:05:00Z"));
+
+    expect(replies[0]!.text).toBe("Your time zone is now Etc/GMT+9. It's 05:05 on Fri 4 Dec there.");
   });
 
   it("ignores locations shared in group chats", async () => {

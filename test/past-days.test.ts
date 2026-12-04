@@ -81,6 +81,31 @@ describe("logging a Meal for a past Day", () => {
     expect(replies[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 
+  it("logs on today when 'yesterday' compares with or refers back to it", async () => {
+    const bot = await createTestBot({
+      "same breakfast as yesterday, 2 eggs": twoEggs,
+      "2 eggs, same as yesterday": twoEggs,
+      "2 eggs, more than yesterday": twoEggs,
+    });
+    const now = new Date("2026-12-04T06:00:00Z");
+
+    for (const text of ["same breakfast as yesterday, 2 eggs", "2 eggs, same as yesterday", "2 eggs, more than yesterday"]) {
+      const replies = await bot.handle(privateText(111, text), now);
+      expect(replies[0]!.text, text).toMatch(/^Logged:/);
+    }
+  });
+
+  it("takes out every mention of the past Day before asking the model", async () => {
+    const bot = await createTestBot({ "2 eggs": twoEggs });
+    const now = new Date("2026-12-04T06:00:00Z");
+
+    const dayBefore = await bot.handle(privateText(111, "2 eggs for the day before yesterday"), now);
+    const twice = await bot.handle(privateText(111, "yesterday: 2 eggs, yesterday"), now);
+
+    expect(dayBefore[0]!.text).toMatch(/^Logged to the day before yesterday, Wed 2 Dec:/);
+    expect(twice[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
+  });
+
   it("asks for the food when the message is only 'yesterday'", async () => {
     const bot = await createTestBot({}); // the scripted model throws if it is asked anything
 
