@@ -123,6 +123,23 @@ describe("logging a Meal for a past Day", () => {
     }
   });
 
+  it("understands yesterday's meals, brackets and clock times", async () => {
+    const messages: Record<string, string> = {
+      "2 eggs for yesterday's lunch": "2 eggs",
+      "yesterday's dinner: pasta": "pasta",
+      "2 eggs (yesterday)": "2 eggs",
+      "2 eggs yesterday at 10pm": "2 eggs",
+      "Yesterday: leftovers pizza": "leftovers pizza",
+    };
+    const bot = await createTestBot(Object.fromEntries(Object.values(messages).map((text) => [text, twoEggs])));
+    const now = new Date("2026-12-04T06:00:00Z");
+
+    for (const text of Object.keys(messages)) {
+      const replies = await bot.handle(privateText(111, text), now);
+      expect(replies[0]!.text, text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
+    }
+  });
+
   it("logs nothing and asks for one message per Day when a message names two different Days", async () => {
     const bot = await createTestBot({}); // the scripted model throws if it is asked anything
 

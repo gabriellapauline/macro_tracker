@@ -36,7 +36,28 @@ describe("setting a time zone", () => {
 
     const replies = await bot.handle(privateText(111, "/timezone Kolkata"), new Date("2026-12-04T14:05:00Z"));
 
-    expect(replies[0]!.text).toMatch(/^Your time zone is now Asia\/(Kolkata|Calcutta)\. It's 19:35 on Fri 4 Dec there\.$/);
+    expect(replies[0]!.text).toMatch(/^Your time zone is now Asia\/Kolkata\. It's 19:35 on Fri 4 Dec there\.$/);
+  });
+
+  it("knows big cities that IANA doesn't name a zone after", async () => {
+    const bot = await createTestBot({});
+    const now = new Date("2026-12-04T14:05:00Z");
+
+    const sanFrancisco = await bot.handle(privateText(111, "/timezone San Francisco"), now);
+    const beijing = await bot.handle(privateText(111, "/timezone beijing"), now);
+    const manchester = await bot.handle(privateText(111, "/timezone Manchester"), now);
+
+    expect(sanFrancisco[0]!.text).toMatch(/^Your time zone is now America\/Los_Angeles\./);
+    expect(beijing[0]!.text).toMatch(/^Your time zone is now Asia\/Shanghai\./);
+    expect(manchester[0]!.text).toMatch(/^Your time zone is now Europe\/London\./);
+  });
+
+  it("shows a renamed city under its current name", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, "/timezone kyiv"), new Date("2026-12-04T14:05:00Z"));
+
+    expect(replies[0]!.text).toBe("Your time zone is now Europe/Kyiv. It's 16:05 on Fri 4 Dec there.");
   });
 
   it("works when Telegram adds the bot's username to the command", async () => {
@@ -50,14 +71,14 @@ describe("setting a time zone", () => {
   it("replies with a hint, and keeps the time zone, when the city is unknown", async () => {
     const bot = await createTestBot({ egg });
 
-    const replies = await bot.handle(privateText(111, "/timezone Manchester"), new Date("2026-12-04T14:05:00Z"));
+    const replies = await bot.handle(privateText(111, "/timezone Atlantis"), new Date("2026-12-04T14:05:00Z"));
     await bot.handle(privateText(111, "egg"), new Date("2026-12-04T15:00:00Z")); // 23:00 on 4 Dec in UTC+8
     const next = await bot.handle(privateText(111, "egg"), new Date("2026-12-04T16:30:00Z")); // 00:30 on 5 Dec in UTC+8
 
     expect(replies).toEqual([
       {
         text:
-          'I couldn\'t find a time zone for "Manchester". Try the nearest big city, e.g. "/timezone London", ' +
+          'I couldn\'t find a time zone for "Atlantis". Try the nearest big city, e.g. "/timezone London", ' +
           "or share your location.",
       },
     ]);
