@@ -59,8 +59,25 @@ describe("runConfigFromEnv", () => {
     expect(() => runConfigFromEnv({ ...webhookEnv, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
   });
 
-  it("requires DATABASE_URL when NODE_ENV is production, even when long polling", () => {
-    expect(() => runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, NODE_ENV: "production" })).toThrow(/DATABASE_URL/);
+  it("requires DATABASE_URL when NODE_ENV is production", () => {
+    expect(() => runConfigFromEnv({ ...webhookEnv, NODE_ENV: "production", DATABASE_URL: undefined })).toThrow(
+      /DATABASE_URL/,
+    );
+  });
+
+  it("refuses to long-poll when NODE_ENV is production, since polling deletes the live webhook", () => {
+    const env = { TELEGRAM_BOT_TOKEN: token, DATABASE_URL: webhookEnv.DATABASE_URL, NODE_ENV: "production" };
+    expect(() => runConfigFromEnv(env)).toThrow(/WEBHOOK_URL/);
+    expect(runConfigFromEnv({ ...webhookEnv, NODE_ENV: "production" }).transport.kind).toBe("webhook");
+  });
+
+  it("only accepts the WEBHOOK_URL ports Telegram sends webhooks to", () => {
+    expect(() => runConfigFromEnv({ ...webhookEnv, WEBHOOK_URL: "https://bot.example.com:3000" })).toThrow(
+      /WEBHOOK_URL/,
+    );
+    expect(runConfigFromEnv({ ...webhookEnv, WEBHOOK_URL: "https://bot.example.com:8443" }).transport).toMatchObject({
+      url: "https://bot.example.com:8443/telegram",
+    });
   });
 
   it("requires an https WEBHOOK_URL with no path", () => {

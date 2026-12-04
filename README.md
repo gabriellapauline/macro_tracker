@@ -31,25 +31,32 @@ Add a file to `src/db/migrations/` named `<14-digit UTC timestamp YYYYMMDDHHMMSS
 
 ## Deploy
 
-Deployed, the bot receives Telegram updates by webhook: with `WEBHOOK_URL` set it listens on `PORT`, registers `<WEBHOOK_URL>/telegram` with Telegram, and rejects any request without the `X-Telegram-Bot-Api-Secret-Token` header matching `WEBHOOK_SECRET`. `GET /health` answers 200. It refuses to start without `DATABASE_URL`, so it never keeps data in a PGlite file on the host. Migrations run on every start, before it takes updates. Secrets live in the host's variables, never in the repo.
+Deployed, the bot receives Telegram updates by webhook: with `WEBHOOK_URL` set it listens on `PORT`, registers `<WEBHOOK_URL>/telegram` with Telegram, and rejects any request without the `X-Telegram-Bot-Api-Secret-Token` header matching `WEBHOOK_SECRET`. `GET /health` answers 200. With `NODE_ENV=production` (set by the `Dockerfile`) it refuses to start without `WEBHOOK_URL` and `DATABASE_URL`, so it never long-polls or keeps data in a PGlite file on the host. Migrations run on every start, before it takes updates. Secrets live in the host's variables, never in the repo.
 
-Railway is the primary target: it builds the `Dockerfile`, uses `/health` as the deploy health check, and gives a stopping deploy 60 seconds (`drainingSeconds`) to finish the Meals it is still handling before it is killed (see `railway.json`). Updates are handled one at a time, in order, as with long polling. A failed update gets the bot's apology and a 200, so Telegram doesn't send it again.
+Telegram delivers one update at a time, and the bot handles them in order, as with long polling. A failed update gets the bot's apology and a 200, so Telegram doesn't send it again. An update still running after 10 seconds is answered 200 and finished in the background. During a redeploy the old and new instance can briefly overlap, so order is only kept within one instance.
 
-1. In [Railway](https://railway.com), create a project with **New Project → Deploy from GitHub repo**, and pick this repo.
+Railway is the primary target: it builds the `Dockerfile`, uses `/health` as the deploy health check, and gives a stopping deploy 60 seconds (`drainingSeconds`) to finish the update it is handling before it is killed (see `railway.json`).
+
+1. In [Railway](https://railway.com), create a project with **New Project → Deploy from GitHub repo**, and pick this repo. The first deploy fails until step 5 sets every variable; that's expected.
 2. In the project, add Postgres with **+ New → Database → PostgreSQL**.
-3. In the bot service's **Variables**, set:
+3. In the bot service's **Settings → Networking**, click **Generate Domain**, and enter port `8080` when asked. Note the domain, e.g. `macro-tracker-production.up.railway.app`.
+4. Generate a webhook secret: `openssl rand -hex 32`.
+5. In the bot service's **Variables**, set:
    - `TELEGRAM_BOT_TOKEN`: from @BotFather.
    - `DATABASE_URL`: `${{Postgres.DATABASE_URL}}`, a reference to the Postgres service.
-   - `WEBHOOK_SECRET`: a random string of `A-Z a-z 0-9 _ -`, e.g. from `openssl rand -hex 32`.
+   - `WEBHOOK_URL`: the domain from step 3 with `https://` and no path, e.g. `https://macro-tracker-production.up.railway.app`.
+   - `WEBHOOK_SECRET`: the secret from step 4 (`A-Z a-z 0-9 _ -`, up to 256 characters).
+   - `PORT`: `8080`, the port from step 3.
    - `MODEL_PROVIDER`: `gemini` (default) or `anthropic`.
    - `GEMINI_API_KEY`, or `ANTHROPIC_API_KEY` with `MODEL_PROVIDER=anthropic`.
-4. In the service's **Settings → Networking**, click **Generate Domain**. If it asks for a port, use 8080 (or the port in the deploy log's `Listening on port …`). Set `WEBHOOK_URL` to that domain with `https://` and no path, e.g. `https://macro-tracker-production.up.railway.app`. Railway redeploys when variables change.
+
+   Railway redeploys when variables change.
 
 Check it's working:
 
 - The deploy log shows `Receiving updates by webhook at https://…/telegram`.
 - `curl https://<your domain>/health` prints `ok`.
-- `curl https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo` shows your URL, with no `last_error_message` and `pending_update_count` falling back to 0.
+- `curl https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo` shows your URL and `max_connections: 1`, with no `last_error_message` and `pending_update_count` falling back to 0.
 - The bot answers a message in a private chat.
 
 Use a different bot (token) for `npm run dev`: long polling deletes the registered webhook, which stops the deployed bot receiving updates until it restarts.

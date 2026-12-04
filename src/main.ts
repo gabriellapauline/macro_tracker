@@ -8,9 +8,25 @@ import { createAnthropicModel } from "./model/anthropic-model.ts";
 import { createGeminiModel } from "./model/gemini-model.ts";
 import { runConfigFromEnv } from "./run-config.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
-import { startWebhookServer } from "./telegram/webhook-server.ts";
+import { registerWebhook, startWebhookServer } from "./telegram/webhook-server.ts";
 
 const config = runConfigFromEnv(process.env);
+
+// Handlers go in first: in a container, node runs as PID 1, which ignores a
+// SIGTERM nothing handles. Until the bot is running a stop signal just exits,
+// which is safe because each migration runs in its own transaction. After
+// that, `stop` runs once, however many signals arrive.
+let stop: (() => Promise<void>) | undefined;
+let stopping: Promise<void> | undefined;
+function onStopSignal() {
+  if (!stop) process.exit(0);
+  stopping ??= stop().catch((error: unknown) => {
+    console.error("Error shutting down", error);
+    process.exitCode = 1;
+  });
+}
+process.on("SIGINT", onStopSignal);
+process.on("SIGTERM", onStopSignal);
 
 // DATABASE_URL points at Postgres in production. Without it, a local PGlite
 // database in ./.data is used, which needs no install.
@@ -47,36 +63,23 @@ if (config.transport.kind === "webhook") {
 
   // Finish the updates being handled before closing the database. The webhook
   // stays registered, so Telegram queues updates for the next instance.
-  onStopSignal(async () => {
+  stop = async () => {
     await server.close();
     await db.close();
-  });
+  };
 
   // Registered after the server is up, so the first update finds it listening.
-  await bot.api.setWebhook(url, { secret_token: secretToken });
+  await registerWebhook(bot, { url, secretToken });
   console.log(`Receiving updates by webhook at ${url}`);
 } else {
   // Stop cleanly so Telegram learns which updates were handled; otherwise it
   // sends them again on restart and Meals get logged twice.
-  onStopSignal(async () => {
+  stop = async () => {
     await bot.stop();
     await db.close();
-  });
+  };
 
   // Long polling for local runs. bot.start() removes any registered webhook,
   // so use a separate bot token from the deployed one.
   await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
-}
-
-/** Runs `stop` once, on the first SIGINT or SIGTERM: a second signal mustn't close the database twice. */
-function onStopSignal(stop: () => Promise<void>) {
-  let stopping: Promise<void> | undefined;
-  const shutdown = () => {
-    stopping ??= stop().catch((error: unknown) => {
-      console.error("Error shutting down", error);
-      process.exitCode = 1;
-    });
-  };
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
 }

@@ -3,7 +3,7 @@ import type { Update } from "grammy/types";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { BotCore } from "../src/core/bot.ts";
 import { createTelegramBot } from "../src/telegram/adapter.ts";
-import { startWebhookServer } from "../src/telegram/webhook-server.ts";
+import { registerWebhook, startWebhookServer } from "../src/telegram/webhook-server.ts";
 
 const SECRET = "test_secret-123";
 const PATH = "/telegram";
@@ -25,13 +25,21 @@ const ME = {
  * A real grammY bot behind the real HTTP server, with its Telegram API calls
  * captured instead of sent, so nothing leaves the machine.
  */
-async function startServer(core: BotCore, options: { timeoutMilliseconds?: number } = {}) {
+function fakeTelegramBot(core: BotCore) {
   const bot = createTelegramBot("123:fake", core);
   const calls: { method: string; payload: Record<string, unknown> }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
     return { ok: true, result: method === "getMe" ? ME : true } as never;
   });
+  return { bot, calls };
+}
+
+async function startServer(
+  core: BotCore,
+  options: { timeoutMilliseconds?: number; updateTimeoutMilliseconds?: number } = {},
+) {
+  const { bot, calls } = fakeTelegramBot(core);
   const server = await startWebhookServer(bot, { port: 0, path: PATH, secretToken: SECRET, ...options });
   onTestFinished(() => server.close());
   const { port } = server.address() as AddressInfo;
@@ -187,5 +195,37 @@ describe("webhook server", () => {
     const fast = post(base, JSON.stringify(textUpdate("fast")), withSecret);
     await Promise.all([slow, fast]);
     expect(events).toEqual(["start slow", "end slow", "start fast", "end fast"]);
+  });
+
+  it("moves on to the next update when one hangs, and still closes", async () => {
+    const handled: string[] = [];
+    const { base, server } = await startServer(
+      {
+        handle: async (incoming) => {
+          if (incoming.text === "hang") await new Promise(() => {});
+          handled.push(incoming.text);
+          return [];
+        },
+      },
+      { timeoutMilliseconds: 20, updateTimeoutMilliseconds: 100 },
+    );
+    await post(base, JSON.stringify(textUpdate("hang")), withSecret);
+    await post(base, JSON.stringify(textUpdate("next")), withSecret);
+    await sleep(200);
+    expect(handled).toEqual(["next"]);
+    await server.close();
+  });
+});
+
+describe("registerWebhook", () => {
+  it("registers the URL with the secret token, and asks Telegram for one update at a time", async () => {
+    const { bot, calls } = fakeTelegramBot({ handle: async () => [] });
+    await registerWebhook(bot, { url: "https://bot.example.com/telegram", secretToken: SECRET });
+    expect(calls).toEqual([
+      {
+        method: "setWebhook",
+        payload: { url: "https://bot.example.com/telegram", secret_token: SECRET, max_connections: 1 },
+      },
+    ]);
   });
 });

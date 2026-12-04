@@ -23,6 +23,8 @@ export interface RunConfig {
 
 /** Telegram's rule for setWebhook's secret_token. */
 const SECRET_TOKEN = /^[A-Za-z0-9_-]{1,256}$/;
+/** The ports setWebhook accepts besides the default 443. */
+const TELEGRAM_WEBHOOK_PORTS = ["80", "88", "8443"];
 
 /**
  * Reads how the bot runs from the environment. With WEBHOOK_URL set it
@@ -38,13 +40,18 @@ export function runConfigFromEnv(env: Record<string, string | undefined>): RunCo
 
   const databaseUrl = get("DATABASE_URL");
   const webhookUrl = get("WEBHOOK_URL");
+  // Long polling deletes the registered webhook, so a deploy missing
+  // WEBHOOK_URL would silence the instance that is still live.
+  if (!webhookUrl && get("NODE_ENV") === "production") {
+    throw new Error("Set WEBHOOK_URL: in production the bot receives updates by webhook, not long polling");
+  }
   const transport: Transport = webhookUrl
     ? webhookTransport(webhookUrl, get("WEBHOOK_SECRET"), get("PORT"))
     : { kind: "polling" };
 
-  // A deployed bot must never fall back to a PGlite file on the host's disk,
-  // which a redeploy would wipe.
-  if (!databaseUrl && (transport.kind === "webhook" || get("NODE_ENV") === "production")) {
+  // A deployed bot (webhook mode, which production requires) must never fall
+  // back to a PGlite file on the host's disk, which a redeploy would wipe.
+  if (!databaseUrl && transport.kind === "webhook") {
     throw new Error("Set DATABASE_URL: a deployed bot needs Postgres, not a local PGlite file");
   }
 
@@ -59,6 +66,10 @@ function webhookTransport(webhookUrl: string, secretToken: string | undefined, p
     throw new Error(`WEBHOOK_URL must be a URL like https://your-app.up.railway.app, not ${webhookUrl}`);
   }
   if (base.protocol !== "https:") throw new Error("WEBHOOK_URL must use https: Telegram only sends webhooks over https");
+  // 443 is the default, so URL leaves it out of base.port.
+  if (base.port && !TELEGRAM_WEBHOOK_PORTS.includes(base.port)) {
+    throw new Error(`WEBHOOK_URL must use port 443, 80, 88 or 8443, the only ones Telegram sends webhooks to`);
+  }
   if (base.pathname !== "/" || base.search || base.hash) {
     throw new Error(`WEBHOOK_URL must be the bare public URL, with no path: the bot adds ${WEBHOOK_PATH} itself`);
   }

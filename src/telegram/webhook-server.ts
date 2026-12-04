@@ -21,9 +21,11 @@ export async function startWebhookServer(
     secretToken: string;
     /** How long a request waits for its update before it's answered anyway; default 10s. */
     timeoutMilliseconds?: number;
+    /** How long one update may hold up the ones behind it; default 60s. */
+    updateTimeoutMilliseconds?: number;
   },
 ): Promise<WebhookServer> {
-  const handled = handleUpdatesInOrder(bot);
+  const handled = handleUpdatesInOrder(bot, options.updateTimeoutMilliseconds ?? 60_000);
   // Fetch the bot's info now, so a bad token fails startup and a request is
   // checked for the secret token before anything calls Telegram.
   await bot.init();
@@ -83,22 +85,44 @@ export async function startWebhookServer(
 }
 
 /**
+ * Registers the webhook. Telegram sends one update at a time and waits for
+ * the answer before the next, so updates arrive in order and a backlog stays
+ * queued at Telegram rather than in this process's memory.
+ */
+export async function registerWebhook(bot: Bot, webhook: { url: string; secretToken: string }): Promise<void> {
+  await bot.api.setWebhook(webhook.url, { secret_token: webhook.secretToken, max_connections: 1 });
+}
+
+/**
  * Makes webhook mode handle updates the way long polling does: one at a time,
  * in the order they arrive, with errors going to the bot's error handler
- * (bot.catch), which grammY only calls when polling. Returns a function that
- * resolves once every update queued so far is handled, including ones already
- * answered early after a timeout, so shutdown can wait for them.
+ * (bot.catch), which grammY only calls when polling. An update answered early
+ * after the request timeout waits here for the one before it, but no update
+ * holds up the rest for longer than `updateTimeoutMs`. Returns a function that
+ * resolves once every update queued so far is handled (or timed out), so
+ * shutdown can wait for them.
  */
-function handleUpdatesInOrder(bot: Bot): () => Promise<void> {
+function handleUpdatesInOrder(bot: Bot, updateTimeoutMs: number): () => Promise<void> {
   let queue = Promise.resolve();
   const handleUpdate = bot.handleUpdate.bind(bot);
   bot.handleUpdate = (...args) => {
-    // Never rejects: a failed update is answered 200 like any other, so
-    // Telegram doesn't send it again and the Meal isn't logged twice.
-    const handling = queue.then(() => handleUpdate(...args)).catch(handleError);
+    const handling = queue.then(() => withTimeLimit(handleUpdate(...args).catch(handleError), args[0].update_id));
     queue = handling;
     return handling;
   };
+
+  // Never rejects: a failed update is answered 200 like any other, so
+  // Telegram doesn't send it again and the Meal isn't logged twice.
+  function withTimeLimit(handling: Promise<void>, updateId: number): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeLimit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        console.error(`Update ${updateId} still running after ${updateTimeoutMs}ms; handling the next one`);
+        resolve();
+      }, updateTimeoutMs);
+    });
+    return Promise.race([handling, timeLimit]).finally(() => clearTimeout(timer));
+  }
 
   async function handleError(error: unknown): Promise<void> {
     try {
