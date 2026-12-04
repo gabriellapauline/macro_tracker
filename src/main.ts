@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
@@ -16,11 +15,15 @@ if (!token) throw new Error("Set TELEGRAM_BOT_TOKEN");
 // database in ./.data is used, which needs no install.
 const db: Db = process.env.DATABASE_URL
   ? fromPool(new pg.Pool({ connectionString: process.env.DATABASE_URL }))
-  : localDb();
+  : await localDb();
 
-function localDb(): Db {
+/** PGlite is a dev dependency, so it is only loaded when used. */
+async function localDb(): Promise<Db> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  // pg_trgm backs name matching in the nutrition knowledge store.
+  const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
   mkdirSync("./.data", { recursive: true });
-  return fromPGlite(new PGlite("./.data/pglite"));
+  return fromPGlite(new PGlite("./.data/pglite", { extensions: { pg_trgm } }));
 }
 await migrate(db);
 

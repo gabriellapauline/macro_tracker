@@ -1,8 +1,8 @@
 import type { Db, Queryable } from "../db/db.ts";
 import type { Nutrition } from "./nutrition.ts";
 
-/** A Food Entry ready to be logged. */
-export type FoodEntry = Nutrition & { name: string; quantity: string };
+/** A Food Entry ready to be logged. An Estimate unless an Official Source backs it. */
+export type FoodEntry = Nutrition & { name: string; quantity: string; officialSource?: { id: string; url: string } };
 
 export async function saveMeal(
   db: Db,
@@ -17,9 +17,20 @@ export async function saveMeal(
     for (const [position, entry] of meal.foodEntries.entries()) {
       await tx.query(
         `INSERT INTO food_entries
-           (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'estimate')`,
-        [mealId, position, entry.name, entry.quantity, entry.protein, entry.carbohydrate, entry.fat, entry.calories],
+           (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          mealId,
+          position,
+          entry.name,
+          entry.quantity,
+          entry.protein,
+          entry.carbohydrate,
+          entry.fat,
+          entry.calories,
+          entry.officialSource ? "official" : "estimate",
+          entry.officialSource?.id ?? null,
+        ],
       );
     }
   });
