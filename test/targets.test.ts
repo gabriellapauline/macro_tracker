@@ -63,6 +63,7 @@ describe("setting a Target", () => {
     "/target 160p 250c 70f calories 2200g",
     "/target 160p 250c 70f 0 kcal",
     "/target 0p 0c 0f",
+    "/target 160p 250c 70f 2.200 kcal",
   ])("explains how to set a Target when it can't read %j, and keeps the Target it had", async (message) => {
     const bot = await createTestBot(chickenRice);
     const now = new Date("2026-12-04T05:00:00Z");
@@ -102,6 +103,10 @@ describe("setting a Target", () => {
     "Target 2 granola bars, 40g protein",
     "my target is to eat cleaner, had oatmeal",
     "to hit my target I had 40g protein, 60g carbs, 15g fat",
+    "Ate a protein bar from Target, which is 20g protein, 25c, 8f",
+    "Target's protein bar of 20g protein",
+    "Hit my target! Snack of 1 c yogurt",
+    "under my target, lunch is 40g protein and rice",
   ])("logs %j as a Meal and leaves the Target alone", async (message) => {
     const bot = await createTestBot({
       [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],

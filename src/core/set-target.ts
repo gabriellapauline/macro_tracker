@@ -35,26 +35,19 @@ export async function setTarget(
 const TARGET_COMMAND = /^\/target(@\w+)?(?=\s|$)/i;
 
 /**
- * The words before the amounts in a plain-language Target request name the
- * Target and end like a request: "set my target to", "set a target of",
- * "my macro target is", "new targets:", "target". Anything else, such as
- * "Lunch was" or "to hit my target I had", is a Meal.
+ * The whole of what comes before the amounts in a plain-language Target
+ * request: "set my target to", "Set a target of", "change my daily target to",
+ * "my macro target is", "set my target for today to", "new targets:", "target".
+ * Anything else, such as "Lunch was", "to hit my target I had" or
+ * "a protein bar from Target, which is", makes the message a Meal.
  */
-const REQUEST_LEAD = /\btargets?\b/i;
-const REQUEST_END = /(?:\btargets?|\bto|\bof|\bis|\bare|\bas|[:=])\s*$/i;
+const REQUEST_LEAD =
+  /^\s*(?:please\s+)?(?:(?:set|change|update|make)\s+)?(?:(?:my|a|the)\s+)?(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?(?:\s+for\s+(?:today|every\s+day|each\s+day))?\s*(?:(?:to|of|is|are|as)\s+|[:=]\s*)?$/i;
 
-/**
- * The amounts of a plain-language Target request, from the first amount on;
- * null when the message isn't one. The words before the amounts must name
- * the Target, end like a request, and hold no number of their own (so
- * "Target 2 granola bars, 40g protein" is a Meal).
- */
+/** The amounts of a plain-language Target request, from the first amount on; null when the message isn't one. */
 function plainLanguageAmounts(text: string): string | null {
   const first = new RegExp(AMOUNT.source, "i").exec(text);
-  if (!first) return null;
-  const lead = text.slice(0, first.index);
-  if (lead.trimStart().startsWith("/") || /\d/.test(lead)) return null;
-  if (!REQUEST_LEAD.test(lead) || !REQUEST_END.test(lead)) return null;
+  if (!first || !REQUEST_LEAD.test(text.slice(0, first.index))) return null;
   return text.slice(first.index);
 }
 
@@ -81,7 +74,8 @@ const UNITS: Record<string, Part> = {
 /** Largest amounts accepted, to catch typos such as "1600p". */
 const MAX: Record<Part, number> = { protein: 1000, carbohydrate: 1000, fat: 1000, calories: 20000 };
 
-const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)`;
+/** "2,200", "160" or "72.5". At most 2 decimals, so "2.200" (a dot as thousands separator) is refused, not read as 2.2. */
+const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)`;
 const MACRO_WORD = String.raw`(protein|carbs?|carbohydrates?|fats?)`;
 const MACRO_LETTER_OR_WORD = String.raw`(p|c|f|protein|carbs?|carbohydrates?|fats?)`;
 const CALORIE_WORD = String.raw`(kcal|cals?|calories|calorie)`;
