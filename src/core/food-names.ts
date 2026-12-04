@@ -5,7 +5,7 @@
  * "Big Mac Meal").
  */
 
-/** A Food name reduced for matching, as words. Mirrors food_name_key() in the database. */
+/** A Food name reduced for matching, as words. The knowledge store keeps these as name_key and product_key. */
 export function nameWords(name: string): string[] {
   const key = name
     .toLowerCase()
@@ -35,12 +35,16 @@ function wordsPair(a: string[], b: string[]): boolean {
   return b.some((other, i) => isSameWord(word!, other) && wordsPair(rest, b.toSpliced(i, 1)));
 }
 
-/** Words with digits must match exactly ("6" vs "9" pieces); others may differ by one typo, or two in long words. */
+/**
+ * Words with digits must match exactly ("6" vs "9" pieces), and so must short
+ * words, where one letter often makes another variant ("Lite" vs "Lime", "Mild"
+ * vs "Wild"). Words of 5 letters or more may differ by one typo, 8 or more by two.
+ */
 function isSameWord(a: string, b: string): boolean {
   if (a === b) return true;
   if (/\p{N}/u.test(a) || /\p{N}/u.test(b)) return false;
   const shorter = Math.min(a.length, b.length);
-  const allowed = shorter >= 8 ? 2 : shorter >= 3 ? 1 : 0;
+  const allowed = shorter >= 8 ? 2 : shorter >= 5 ? 1 : 0;
   return allowed > 0 && editDistance(a, b, allowed) <= allowed;
 }
 

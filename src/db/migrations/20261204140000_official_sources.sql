@@ -20,8 +20,8 @@ CREATE TABLE official_sources (
   url          text,
   retrieved_at timestamptz NOT NULL
 );
--- One Official Source of each kind per Food: a newer one replaces the older.
-CREATE UNIQUE INDEX official_sources_kind_name ON official_sources (kind, name_key);
+-- Rows are never updated, so a Food Entry keeps the source it was logged with;
+-- when several match a Food, the newest wins.
 CREATE INDEX official_sources_name_trgm ON official_sources USING gin (name_key gin_trgm_ops);
 CREATE INDEX official_sources_product_trgm ON official_sources USING gin (product_key gin_trgm_ops);
 

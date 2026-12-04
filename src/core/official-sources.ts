@@ -27,7 +27,7 @@ export async function resolveFoodEntries(
   const toSearch = new Map<string, string>();
   for (const estimate of estimates) {
     const key = keyOf(estimate.name);
-    if (!canHaveOfficialSource(estimate) || sources.has(key)) continue;
+    if (!canHaveOfficialSource(estimate) || key === "" || sources.has(key)) continue;
     const stored = await lookUp(db, estimate.name);
     sources.set(key, stored);
     if (!stored) toSearch.set(key, estimate.name);

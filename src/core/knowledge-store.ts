@@ -73,9 +73,9 @@ export async function findOfficialSource(db: Queryable, name: string): Promise<O
 
 /**
  * Stores a brand's or restaurant's published Nutrition Facts as a shared
- * Official Source. A newer source for the same Food replaces the older one;
- * an older one is ignored, and the stored source is returned. Null when the
- * name has no words to match on.
+ * Official Source. Older sources for the same Food are kept for the Food
+ * Entries logged with them; lookups prefer the newest. Null when the name has
+ * no words to match on.
  */
 export async function saveOfficialSource(
   db: Queryable,
@@ -84,20 +84,10 @@ export async function saveOfficialSource(
   const nameKey = nameWords(source.foodName).join(" ");
   if (nameKey === "") return null;
   const { rows } = await db.query<Row>(
-    `WITH saved AS (
-       INSERT INTO official_sources
-         (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at)
-       VALUES ('brand', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (kind, name_key) DO UPDATE
-         SET food_name = EXCLUDED.food_name, product = EXCLUDED.product, product_key = EXCLUDED.product_key,
-             serving = EXCLUDED.serving, protein = EXCLUDED.protein, carbohydrate = EXCLUDED.carbohydrate,
-             fat = EXCLUDED.fat, calories = EXCLUDED.calories, url = EXCLUDED.url, retrieved_at = EXCLUDED.retrieved_at
-         WHERE official_sources.retrieved_at <= EXCLUDED.retrieved_at
-       RETURNING ${COLUMNS}
-     )
-     SELECT ${COLUMNS} FROM saved
-     UNION ALL
-     SELECT ${COLUMNS} FROM official_sources WHERE kind = 'brand' AND name_key = $3 AND NOT EXISTS (SELECT 1 FROM saved)`,
+    `INSERT INTO official_sources
+       (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at)
+     VALUES ('brand', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     RETURNING ${COLUMNS}`,
     [
       source.foodName,
       source.product,
@@ -112,7 +102,7 @@ export async function saveOfficialSource(
       source.retrievedAt.toISOString(),
     ],
   );
-  return rows[0] ? fromRow(rows[0]) : null;
+  return fromRow(rows[0]!);
 }
 
 function fromRow(row: Row): OfficialSource {

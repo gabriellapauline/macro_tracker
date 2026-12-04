@@ -60,8 +60,8 @@ describe("Official Sources from web search", () => {
   });
 
   it.each([
-    ["a typo", "Mcdonald's Big Mak"],
-    ["a typo without the brand", "Big Mak"],
+    ["a typo", "Mcdonlad's Big Mac"],
+    ["two typos in a long word", "MacDonalds Big Mac"],
     ["a missing apostrophe", "McDonalds Big Mac"],
     ["a partial name", "Big Mac"],
     ["different capitalisation", "big mac"],
@@ -103,6 +103,8 @@ describe("Official Sources from web search", () => {
     ["Starbucks Tall Caffe Latte", "Starbucks Venti Caffe Latte"],
     ["Starbucks Iced Caffe Latte", "Starbucks Iced Caffe Mocha"],
     ["KFC 6 pc Nuggets", "KFC 9 pc Nuggets"],
+    ["Coca-Cola Lime", "Coca-Cola Lite"],
+    ["Nando's Mild Chicken", "Nando's Wild Chicken"],
   ])("doesn't match a different size or variant: %s vs %s", async (stored, other) => {
     const drink = (name: string): FoodEntryEstimate => ({ ...bigMac(name), quantity: "1 cup", kind: "branded" });
     const [brand, ...rest] = stored.split(" ");
@@ -136,17 +138,17 @@ describe("Official Sources from web search", () => {
   });
 
   it("matches when typo'd words could pair up more than one way", async () => {
-    const search = fakeOfficialFacts({ "Acme Cake Cart": { ...bigMacFacts, brand: "Acme", product: "Cake Cart" } });
+    const search = fakeOfficialFacts({ "Acme Cakes Carts": { ...bigMacFacts, brand: "Acme", product: "Cakes Carts" } });
     const bot = await createTestBot(
-      { first: [bigMac("Acme Cake Cart")], second: [bigMac("Acme Care Cake")] },
+      { first: [bigMac("Acme Cakes Carts")], second: [bigMac("Acme Cares Cakes")] },
       { officialFacts: search },
     );
 
     await bot.handle(privateText(111, "first"), now);
     const replies = await bot.handle(privateText(111, "second"), now);
 
-    expect(search.searches).toEqual(["Acme Cake Cart"]);
-    expect(replies[0]!.text).toContain("• Acme Cake Cart (1 burger)");
+    expect(search.searches).toEqual(["Acme Cakes Carts"]);
+    expect(replies[0]!.text).toContain("• Acme Cakes Carts (1 burger)");
   });
 
   it("doesn't repeat the brand when the source's product name already starts with it", async () => {
