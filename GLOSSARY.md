@@ -56,7 +56,7 @@ _Avoid_: Item, line, log entry
 A User's fix to the quantity of a Food Entry. The Food's Nutrition Facts are not touched.
 
 **Nutrition Correction**:
-A User's fix to a Food's Nutrition Facts. It applies only to that User's future Food Entries, until an Official Source newer than it appears.
+A User's typed fix to a Food's Nutrition Facts. It applies only to that User's future Food Entries, until an Official Source newer than it appears. A fix given as a label photo is an Official Source instead.
 
 ### Days and targets
 
