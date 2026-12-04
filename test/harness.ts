@@ -18,10 +18,37 @@ export function scriptedModel(script: Record<string, FoodEntryEstimate[]>): Mode
 
 /** A bot core backed by a fresh, real (in-process) Postgres and a scripted model. */
 export async function createTestBot(script: Record<string, FoodEntryEstimate[]>) {
+  return (await createRecordingTestBot(script)).bot;
+}
+
+/**
+ * Like `createTestBot`, but also returns every call the scripted model received
+ * (method name and arguments), and can set the daily model-call limit.
+ */
+export async function createRecordingTestBot(
+  script: Record<string, FoodEntryEstimate[]>,
+  options: { modelCallsPerDay?: number } = {},
+) {
   const db = fromPGlite(new PGlite());
   onTestFinished(() => db.close());
   await migrate(db);
-  return createBotCore({ db, model: scriptedModel(script) });
+  const modelCalls: { method: string; args: unknown[] }[] = [];
+  const model = recording(scriptedModel(script), modelCalls);
+  return { bot: createBotCore({ db, model, ...options }), modelCalls };
+}
+
+/** Records every method call on `model`, whatever methods the port grows. */
+function recording(model: ModelPort, calls: { method: string; args: unknown[] }[]): ModelPort {
+  return new Proxy(model, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        calls.push({ method: String(property), args });
+        return value.apply(target, args);
+      };
+    },
+  });
 }
 
 export function privateText(userId: number, text: string): Incoming {
