@@ -15,19 +15,26 @@ const config = runConfigFromEnv(process.env);
 // Handlers go in first: in a container, node runs as PID 1, which ignores a
 // SIGTERM nothing handles. Until the bot is running a stop signal just exits,
 // which is safe because each migration runs in its own transaction. After
-// that, the first signal runs `stop`, and a second one forces the exit.
+// that, the first signal runs `stop` and then exits; a second one forces the exit.
 let stop: (() => Promise<void>) | undefined;
-let stopping: Promise<void> | undefined;
-function onStopSignal() {
-  if (!stop) process.exit(0);
-  if (stopping) {
+let stoppingSince: number | undefined;
+function onStopSignal(signal: NodeJS.Signals) {
+  if (!stop) process.exit(signal === "SIGINT" ? 130 : 143);
+  if (stoppingSince !== undefined) {
+    // Ctrl-C under `npm run dev` sends SIGINT twice at once: the terminal's and
+    // npm's forwarded copy. Only a later one means "stop now".
+    if (Date.now() - stoppingSince < 1000) return;
     console.error("Stopping now, without waiting for updates being handled");
     process.exit(1);
   }
-  stopping = stop().catch((error: unknown) => {
-    console.error("Error shutting down", error);
-    process.exitCode = 1;
-  });
+  stoppingSince = Date.now();
+  void stop()
+    .catch((error: unknown) => {
+      console.error("Error shutting down", error);
+      process.exitCode = 1;
+    })
+    // Don't let a request still open (e.g. a hung model call) keep the process up.
+    .finally(() => process.exit());
 }
 process.on("SIGINT", onStopSignal);
 process.on("SIGTERM", onStopSignal);
@@ -85,10 +92,16 @@ if (config.transport.kind === "webhook") {
   // sends them again on restart and Meals get logged twice. bot.stop() doesn't
   // wait for the update in flight, so wait for the loop before closing the database.
   stop = async () => {
-    await bot.stop();
-    await polling;
-    await db.close();
+    try {
+      await bot.stop();
+      // Rejects if the stop came before polling began, which is fine here.
+      await polling.catch(() => {});
+    } finally {
+      await db.close();
+    }
   };
 
-  await polling;
+  await polling.catch((error: unknown) => {
+    if (stoppingSince === undefined) throw error;
+  });
 }

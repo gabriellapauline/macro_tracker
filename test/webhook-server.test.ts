@@ -1,4 +1,4 @@
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import type { Update } from "grammy/types";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { BotCore } from "../src/core/bot.ts";
@@ -123,10 +123,49 @@ describe("webhook server", () => {
     expect((await fetch(`${base}${PATH}`)).status).toBe(404);
   });
 
-  it("answers 400 to a body that isn't JSON, and keeps serving", async () => {
+  it("answers 200 to a body that isn't JSON, so Telegram doesn't keep sending it, and keeps serving", async () => {
     const { base } = await startServer(echoCore);
-    expect((await post(base, "not json", withSecret)).status).toBe(400);
+    expect((await post(base, "not json", withSecret)).status).toBe(200);
     expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("survives a request target that isn't a valid URL", async () => {
+    const { base, server } = await startServer(echoCore);
+    const { port } = server.address() as AddressInfo;
+    const reply = await new Promise<string>((resolve) => {
+      const socket = connect(port, "127.0.0.1", () => socket.write("GET //a:99999/ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"));
+      let data = "";
+      socket.on("data", (chunk) => (data += chunk));
+      socket.on("close", () => resolve(data));
+    });
+    expect(reply).toMatch(/^HTTP\/1\.1 404/);
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("closes despite a client that never finishes its request", async () => {
+    const { server } = await startServer(echoCore);
+    const { port } = server.address() as AddressInfo;
+    const socket = connect(port, "127.0.0.1");
+    onTestFinished(() => void socket.destroy());
+    await new Promise<void>((resolve) => socket.once("connect", resolve));
+    socket.write("GET /health HTTP/1.1\r\nHost: x\r\n");
+    await sleep(50);
+    const started = Date.now();
+    await server.close();
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it("refuses new connections, health checks included, once it is shutting down", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { base, server } = await startServer({ handle: async () => (await gate, []) });
+    const pending = post(base, JSON.stringify(textUpdate("slow")), withSecret);
+    await sleep(50);
+    const closed = server.close();
+    const health = await fetch(`${base}/health`).then((r) => r.status, () => "refused");
+    release();
+    await Promise.all([closed, pending]);
+    expect(health).toBe("refused");
   });
 
   it("finishes an update already in flight before close() resolves, without waiting on keep-alive", async () => {

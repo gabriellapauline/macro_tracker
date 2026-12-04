@@ -54,15 +54,18 @@ export async function startWebhookServer(
     open.add(res);
     res.once("close", () => open.delete(res));
     if (closing) res.shouldKeepAlive = false;
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    // Not `new URL(...)`: it throws on targets Node's parser lets through, like `//a:99999/`.
+    const path = (req.url ?? "/").split("?")[0];
     if (req.method === "GET" && path === "/health") {
       res.writeHead(200, { "Content-Type": "text/plain" }).end("ok");
     } else if (req.method === "POST" && path === options.path) {
       handleWebhook(req, res).catch((error: unknown) => {
         // Update errors go to the bot's error handler, so this is a request that
-        // passed the secret check but couldn't be read, e.g. a body that isn't JSON.
+        // passed the secret check but couldn't be read, e.g. a body that isn't
+        // JSON. Telegram would resend it on an error status, and with
+        // max_connections 1 every later update would wait behind it.
         console.error("Webhook request failed", error);
-        if (!res.headersSent) res.writeHead(error instanceof SyntaxError ? 400 : 500);
+        if (!res.headersSent) res.writeHead(200);
         res.end();
       });
     } else {
@@ -83,8 +86,15 @@ export async function startWebhookServer(
     close() {
       closing ??= (async () => {
         for (const res of open) if (!res.headersSent) res.shouldKeepAlive = false;
-        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+        const stopped = new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
         await updates.settled(timeoutMs);
+        // Every update is answered by now. A client still holding a connection
+        // open, e.g. one that never finished its request, mustn't keep the
+        // process alive until the host kills it: give answers a moment to
+        // flush, then drop what's left.
+        await Promise.race([stopped, sleep(1000)]);
+        server.closeAllConnections();
+        await stopped;
       })();
       return closing;
     },
@@ -152,6 +162,11 @@ function handleUpdatesInOrder(bot: Bot, timeoutMs: number) {
       let timer: NodeJS.Timeout | undefined;
       const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, limitMs)));
       await Promise.race([Promise.allSettled(running), limit]).finally(() => clearTimeout(timer));
+      if (running.size > 0) console.error(`Stopping with ${running.size} update(s) still running`);
     },
   };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms).unref());
 }
