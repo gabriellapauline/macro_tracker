@@ -1,0 +1,118 @@
+import type { Db, Queryable } from "../db/db.ts";
+import type { FoodEntry } from "./meal-store.ts";
+import type { Nutrition } from "./nutrition.ts";
+
+/**
+ * SQL for editing and deleting logged Food Entries, and for the pending edit
+ * between an Edit tap and the User's reply. Every query is scoped to the User,
+ * so nobody can reach another User's Food Entries.
+ */
+
+/** A logged Food Entry, with where it sits. */
+export type StoredFoodEntry = FoodEntry & { id: string; mealId: string; day: string };
+
+const SELECT_FOOD_ENTRY = `
+  SELECT f.id::text, f.meal_id::text AS meal_id, m.day::text AS day, f.name, f.quantity,
+         f.protein, f.carbohydrate, f.fat, f.calories
+    FROM food_entries f JOIN meals m ON m.id = f.meal_id`;
+
+type FoodEntryRow = Record<keyof Nutrition | "id" | "meal_id" | "day" | "name" | "quantity", string>;
+
+function toStoredFoodEntry(row: FoodEntryRow): StoredFoodEntry {
+  return {
+    id: row.id,
+    mealId: row.meal_id,
+    day: row.day,
+    name: row.name,
+    quantity: row.quantity,
+    protein: Number(row.protein),
+    carbohydrate: Number(row.carbohydrate),
+    fat: Number(row.fat),
+    calories: Number(row.calories),
+  };
+}
+
+/** The User's Food Entry with this id, or null if there is none or it is someone else's. */
+export async function findFoodEntry(db: Queryable, userId: number, id: string): Promise<StoredFoodEntry | null> {
+  const { rows } = await db.query<FoodEntryRow>(`${SELECT_FOOD_ENTRY} WHERE f.id = $1 AND m.user_id = $2`, [
+    id,
+    userId,
+  ]);
+  return rows[0] ? toStoredFoodEntry(rows[0]) : null;
+}
+
+/** The Food Entries of one of the User's Meals, in the order they were logged. */
+export async function mealFoodEntries(db: Queryable, userId: number, mealId: string): Promise<StoredFoodEntry[]> {
+  const { rows } = await db.query<FoodEntryRow>(
+    `${SELECT_FOOD_ENTRY} WHERE f.meal_id = $1 AND m.user_id = $2 ORDER BY f.position`,
+    [mealId, userId],
+  );
+  return rows.map(toStoredFoodEntry);
+}
+
+/** Sets a Food Entry's quantity, Macros and Calories. False if it isn't the User's. */
+export async function updatePortion(
+  db: Queryable,
+  userId: number,
+  id: string,
+  portion: Nutrition & { quantity: string },
+): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE food_entries f
+        SET quantity = $3, protein = $4, carbohydrate = $5, fat = $6, calories = $7
+       FROM meals m
+      WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
+      RETURNING f.id`,
+    [id, userId, portion.quantity, portion.protein, portion.carbohydrate, portion.fat, portion.calories],
+  );
+  return rows.length > 0;
+}
+
+/** Deletes one of the User's Food Entries, and its Meal if nothing is left in it. False if it isn't the User's. */
+export async function deleteFoodEntry(db: Db, userId: number, id: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.query<{ meal_id: string }>(
+      `DELETE FROM food_entries f USING meals m
+        WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
+        RETURNING f.meal_id::text AS meal_id`,
+      [id, userId],
+    );
+    if (!rows[0]) return false;
+    await tx.query(
+      `DELETE FROM meals m WHERE m.id = $1 AND NOT EXISTS (SELECT 1 FROM food_entries f WHERE f.meal_id = m.id)`,
+      [rows[0].meal_id],
+    );
+    return true;
+  });
+}
+
+/** Deletes one of the User's Meals with all its Food Entries. False if it isn't the User's. */
+export async function deleteMeal(db: Queryable, userId: number, mealId: string): Promise<boolean> {
+  const { rows } = await db.query(`DELETE FROM meals WHERE id = $1 AND user_id = $2 RETURNING id`, [mealId, userId]);
+  return rows.length > 0;
+}
+
+/** Remembers that the User tapped Edit on this Food Entry, replacing any earlier pending edit. */
+export async function startPendingEdit(db: Queryable, userId: number, foodEntryId: string, now: Date): Promise<void> {
+  await db.query(
+    `INSERT INTO pending_edits (user_id, food_entry_id, started_at) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id) DO UPDATE SET food_entry_id = EXCLUDED.food_entry_id, started_at = EXCLUDED.started_at`,
+    [userId, foodEntryId, now.toISOString()],
+  );
+}
+
+/**
+ * Removes and returns the User's pending edit, if any. Taking it in one
+ * statement means two quick replies can't both apply the same edit.
+ */
+export async function takePendingEdit(
+  db: Queryable,
+  userId: number,
+): Promise<{ foodEntryId: string; startedAt: Date } | null> {
+  const { rows } = await db.query<{ food_entry_id: string; started_at: string | Date }>(
+    `DELETE FROM pending_edits WHERE user_id = $1 RETURNING food_entry_id::text, started_at`,
+    [userId],
+  );
+  const row = rows[0];
+  return row ? { foodEntryId: row.food_entry_id, startedAt: new Date(row.started_at) } : null;
+}

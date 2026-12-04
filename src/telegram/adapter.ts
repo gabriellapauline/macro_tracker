@@ -1,5 +1,5 @@
-import { Bot } from "grammy";
-import type { BotCore } from "../core/bot.ts";
+import { Bot, type Context } from "grammy";
+import type { BotCore, Reply } from "../core/bot.ts";
 
 /**
  * Thin translation layer: Telegram updates in, bot-core replies out.
@@ -20,7 +20,20 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
       // must still land on the Day it was sent.
       new Date(ctx.message.date * 1000),
     );
-    for (const reply of replies) await ctx.reply(reply.text);
+    for (const reply of replies) await send(ctx, reply);
+  });
+
+  bot.on("callback_query:data", async (ctx) => {
+    // Answer straight away so Telegram stops showing the button as loading.
+    await ctx.answerCallbackQuery();
+    // Buttons on inline-mode messages have no chat; the bot never sends those.
+    if (!ctx.chat) return;
+    const replies = await core.handle(
+      { kind: "button", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, data: ctx.callbackQuery.data },
+      // A tap carries no timestamp of its own.
+      new Date(),
+    );
+    for (const reply of replies) await send(ctx, reply);
   });
 
   bot.catch((err) => {
@@ -29,4 +42,15 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   return bot;
+}
+
+function send(ctx: Context, reply: Reply) {
+  return ctx.reply(
+    reply.text,
+    reply.buttons && {
+      reply_markup: {
+        inline_keyboard: reply.buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))),
+      },
+    },
+  );
 }

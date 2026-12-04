@@ -1,6 +1,7 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
+import { editButton } from "./edit-food-entry.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
@@ -33,10 +34,15 @@ export async function logTextMeal(
 
   const user = await ensureUser(db, meal.userId);
   const day = dayOf(meal.now, user.timeZone);
-  await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
+  const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
 
-  return [{ text: `${logged}\n\n${dayTotalLine(total)}` }];
+  return [
+    {
+      text: `${logged}\n\n${dayTotalLine(total)}`,
+      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
+    },
+  ];
 }
 
 /**

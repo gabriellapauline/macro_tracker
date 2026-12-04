@@ -33,3 +33,48 @@ export function formatNutrition(n: Nutrition): string {
 function formatMacros(m: Macros): string {
   return `${Math.round(m.protein)}p ${Math.round(m.carbohydrate)}c ${Math.round(m.fat)}f`;
 }
+
+// Editing a Food Entry
+
+export function editButtonLabel(foodEntryName: string): string {
+  return `Edit ${foodEntryName}`;
+}
+
+export function editPrompt(entry: { name: string; quantity: string }): string {
+  return [
+    `What should I change in ${entry.name} (${entry.quantity})?`,
+    'Send a new portion, like "300g", "2 plates" or "half".',
+    'Or send "delete" to remove it, or "delete the whole meal".',
+  ].join("\n");
+}
+
+export const FOOD_ENTRY_NOT_FOUND = "I couldn't find that food. It may have been deleted already.";
+export const EDIT_CANCELLED = "OK, nothing changed.";
+
+export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {
+  return `Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;
+}
+
+export function portionNotUnderstood(foodEntryName: string): string {
+  return `I couldn't work out a new portion from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "300g" or "half".`;
+}
+
+export function nutritionCorrectionNotYet(foodEntryName: string): string {
+  return `That sounds like a change to the nutrition, which I can't make yet, so I left ${foodEntryName} as it was. I can change its portion (e.g. "300g") or delete it.`;
+}
+
+export function foodEntryDeleted(entry: { name: string; quantity: string }): string {
+  return `Deleted ${entry.name} (${entry.quantity}).`;
+}
+
+export function mealDeleted(foodEntryNames: string[]): string {
+  return `Deleted the whole meal: ${foodEntryNames.join(", ")}.`;
+}
+
+export function foodNotInMeal(named: string): string {
+  return `I couldn't find "${named}" in that meal, so nothing changed. Tap Edit on the food you want to change.`;
+}
+
+export function severalFoodsMatch(named: string): string {
+  return `More than one food in that meal matches "${named}", so nothing changed. Tap Edit on the one you want to change.`;
+}
