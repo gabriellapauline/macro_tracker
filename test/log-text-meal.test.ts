@@ -133,6 +133,14 @@ describe("logging a text Meal", () => {
     expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
   });
 
+  it("doesn't treat a command with leading whitespace as a Meal", async () => {
+    const bot = await createTestBot({}); // the scripted model throws if it is asked anything
+
+    const replies = await bot.handle(privateText(111, " /start"), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+  });
+
   it("logs nothing when the model returns negative Macros or Calories", async () => {
     const bot = await createTestBot({
       "weird food": [{ name: "Weird food", quantity: "1", protein: 6, carbohydrate: 0, fat: -5, calories: -200 }],

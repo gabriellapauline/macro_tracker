@@ -34,7 +34,7 @@ export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
       const edited = await continueEdit(deps, { userId: incoming.from.id, text: incoming.text, now });
       if (edited) return edited;
       // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
-      if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];
+      if (incoming.text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
       return logTextMeal(deps, { userId: incoming.from.id, text: incoming.text, now });
     },
   };

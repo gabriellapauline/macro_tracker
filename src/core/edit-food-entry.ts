@@ -130,7 +130,8 @@ export async function continueEdit(
   const replies = isCancel(text)
     ? [{ text: EDIT_CANCELLED }]
     : await applyEdit(deps, userId, entry, text);
-  await clearPendingEdit(db, userId);
+  // Only this Food Entry's edit: a newer tap made meanwhile must survive.
+  await takePendingEdit(db, userId, entry.id);
   return replies;
 }
 
@@ -142,7 +143,8 @@ function applyEdit(deps: Deps, userId: number, entry: StoredFoodEntry, text: str
 /**
  * Runs `write` in one transaction with using up the pending edit of `tapped`,
  * so the edit is applied at most once, even if the reply arrives twice.
- * "used" means it was applied already; "missing" that the Food Entry is gone.
+ * "used" means it was applied already or replaced by a newer tap; "missing"
+ * that the Food Entry is gone.
  */
 async function writeOnce(
   db: Db,
@@ -156,9 +158,9 @@ async function writeOnce(
   });
 }
 
-/** The reply when writeOnce didn't write: nothing for a duplicate, "not found" for a missing Food Entry. */
+/** The reply when writeOnce didn't write, so the User is never left without an answer. */
 function unwritten(outcome: "used" | "missing"): Reply[] {
-  return outcome === "used" ? [] : [{ text: FOOD_ENTRY_NOT_FOUND }];
+  return [{ text: outcome === "used" ? EDIT_EXPIRED : FOOD_ENTRY_NOT_FOUND }];
 }
 
 async function deleteFor(
