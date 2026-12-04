@@ -93,7 +93,7 @@ describe("the daily model-call limit", () => {
     expect(modelCalls).toHaveLength(0);
   });
 
-  it.each([-1, 2.5])("refuses a limit of %d when the bot is created", async (modelCallsPerDay) => {
+  it.each([-1, 2.5])("refuses a limit of %s when the bot is created", async (modelCallsPerDay) => {
     await expect(createRecordingTestBot({ egg }, { modelCallsPerDay })).rejects.toThrow("modelCallsPerDay");
   });
 

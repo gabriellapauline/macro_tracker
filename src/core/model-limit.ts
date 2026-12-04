@@ -83,6 +83,8 @@ function countingModel(
   // Loaded on the first model call only, and once per message however many calls it makes.
   let user: Promise<User> | undefined;
   return new Proxy({} as ModelPort, {
+    // So a flow can check `"someOperation" in model` against the real port.
+    has: (_, property) => property in model,
     get(_, property) {
       const value: unknown = Reflect.get(model, property, model);
       // Plain-object methods (toString, valueOf, ...) aren't model operations.
