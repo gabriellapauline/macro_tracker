@@ -18,7 +18,13 @@ export interface WebhookServer {
  */
 export async function startWebhookServer(
   bot: Bot,
-  options: { port: number; path: string; secretToken: string },
+  options: {
+    port: number;
+    path: string;
+    secretToken: string;
+    /** grammY's webhook timeout; default 10s. */
+    timeoutMilliseconds?: number;
+  },
 ): Promise<WebhookServer> {
   // Fetch the bot's info now, so a bad token fails startup and a request is
   // checked for the secret token before anything calls Telegram.
@@ -29,6 +35,7 @@ export async function startWebhookServer(
     // If an update ever did run long, answering 200 anyway (rather than an
     // error) keeps Telegram from sending it again.
     onTimeout: "return",
+    timeoutMilliseconds: options.timeoutMilliseconds,
   });
 
   // Requests still being answered, so shutdown can drop their keep-alive
@@ -46,11 +53,13 @@ export async function startWebhookServer(
       res.writeHead(200, { "Content-Type": "text/plain" }).end("ok");
     } else if (req.method === "POST" && path === options.path) {
       handleWebhook(req, res).catch((error: unknown) => {
-        // A request that passed the secret check but couldn't be read, e.g. a
-        // body that isn't JSON. Telegram would resend it on an error status,
-        // and with max_connections 1 every later update would wait behind it.
+        // A body that isn't JSON can never be handled: answer 200, since
+        // Telegram would resend it on an error status and, with
+        // max_connections 1, every later update would wait behind it. Any
+        // other failure (e.g. the database couldn't record the update) gets
+        // 500, so Telegram sends the update again later.
         console.error("Webhook request failed", error);
-        if (!res.headersSent) res.writeHead(200);
+        if (!res.headersSent) res.writeHead(error instanceof SyntaxError ? 200 : 500);
         res.end();
       });
     } else {

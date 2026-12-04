@@ -10,10 +10,18 @@ const PATH = "/telegram";
 const withSecret = { "X-Telegram-Bot-Api-Secret-Token": SECRET };
 
 /** The real bot, update queue and HTTP server, as main.ts wires them, talking to a fake Telegram. */
-async function startServer(core: BotCore) {
+async function startServer(
+  core: BotCore,
+  options: { timeoutMilliseconds?: number; claim?: (updateId: number) => Promise<boolean> } = {},
+) {
   const { bot, calls, sent } = fakeTelegramBot(core);
-  const queue = queueUpdatesPerChat(bot);
-  const server = await startWebhookServer(bot, { port: 0, path: PATH, secretToken: SECRET });
+  const queue = queueUpdatesPerChat(bot, { claim: options.claim });
+  const server = await startWebhookServer(bot, {
+    port: 0,
+    path: PATH,
+    secretToken: SECRET,
+    timeoutMilliseconds: options.timeoutMilliseconds,
+  });
   onTestFinished(() => server.close());
   const { port } = server.address() as AddressInfo;
   return { base: `http://127.0.0.1:${port}`, port, calls, sent, server, queue };
@@ -79,17 +87,21 @@ describe("webhook server", () => {
     await eventually(() => expect(sent()).toEqual([expect.objectContaining({ chat_id: 42, text: "got: chicken rice" })]));
   });
 
-  it("answers a slow update at once, and handles it exactly once when Telegram sends it again", async () => {
+  it("handles an update that outlasts the webhook timeout exactly once, even when Telegram sends it again", async () => {
     let handled = 0;
     let finished = false;
-    const { base, queue } = await startServer({
-      handle: async () => {
-        handled++;
-        await sleep(300);
-        finished = true;
-        return [];
+    // grammY's webhook timeout at 50ms; the update takes 300ms.
+    const { base, queue } = await startServer(
+      {
+        handle: async () => {
+          handled++;
+          await sleep(300);
+          finished = true;
+          return [];
+        },
       },
-    });
+      { timeoutMilliseconds: 50 },
+    );
     const update = JSON.stringify(textUpdate("chicken rice"));
     const first = await post(base, update, withSecret);
     expect(first.status).toBe(200);
@@ -101,6 +113,18 @@ describe("webhook server", () => {
     await queue.settled(2000);
     expect(finished).toBe(true);
     expect(handled).toBe(1);
+  });
+
+  it("answers 500 when the update can't be recorded, so Telegram sends it again later", async () => {
+    const core = countingCore();
+    const { base } = await startServer(core, {
+      claim: async () => {
+        throw new Error("database is down");
+      },
+    });
+    expect((await post(base, JSON.stringify(textUpdate("chicken rice")), withSecret)).status).toBe(500);
+    await sleep(50);
+    expect(core.handled).toBe(0);
   });
 
   it("answers 200 and apologises when handling fails, so Telegram doesn't send the update again", async () => {

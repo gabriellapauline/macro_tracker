@@ -8,6 +8,7 @@ import { createAnthropicModel } from "./model/anthropic-model.ts";
 import { createGeminiModel } from "./model/gemini-model.ts";
 import { runConfigFromEnv } from "./run-config.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
+import { claimUpdate, forgetOldUpdates } from "./telegram/update-claims.ts";
 import { queueUpdatesPerChat } from "./telegram/update-queue.ts";
 import { registerWebhook, startWebhookServer } from "./telegram/webhook-server.ts";
 
@@ -59,7 +60,9 @@ await migrate(db);
 const bot = createTelegramBot(config.telegramBotToken, createBotCore({ db, model: modelFromEnv() }));
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.
-const updates = queueUpdatesPerChat(bot);
+// Claims live in Postgres, so an update Telegram sends again is skipped even by a restarted instance.
+await forgetOldUpdates(db);
+const updates = queueUpdatesPerChat(bot, { claim: (updateId) => claimUpdate(db, updateId) });
 /** How long shutdown waits for queued updates; within Railway's drainingSeconds (180). */
 const DRAIN_MS = 170_000;
 
@@ -98,7 +101,9 @@ if (config.transport.kind === "webhook") {
   // sends them again on restart. Then finish them before closing the database.
   stop = async () => {
     try {
-      await bot.stop();
+      // Each step may fail (e.g. no network to confirm the offset), but the
+      // updates already taken must still finish before the database closes.
+      await bot.stop().catch((error: unknown) => console.error("Error stopping polling", error));
       // Rejects if the stop came before polling began, which is fine here.
       await polling.catch(() => {});
       await updates.settled(DRAIN_MS);

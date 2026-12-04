@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { BotCore } from "../src/core/bot.ts";
+import { fromPGlite } from "../src/db/db.ts";
+import { migrate } from "../src/db/migrate.ts";
+import { claimUpdate } from "../src/telegram/update-claims.ts";
 import { queueUpdatesPerChat } from "../src/telegram/update-queue.ts";
 import { APOLOGY, eventually, fakeTelegramBot, sleep, textUpdate } from "./fake-telegram.ts";
 
-async function queuedBot(core: BotCore, options: { timeoutMilliseconds?: number } = {}) {
+async function queuedBot(core: BotCore, options: Parameters<typeof queueUpdatesPerChat>[1] = {}) {
   const fake = fakeTelegramBot(core);
   await fake.bot.init();
   const queue = queueUpdatesPerChat(fake.bot, options);
@@ -84,33 +88,53 @@ describe("queueUpdatesPerChat", () => {
     expect(sent()).toEqual([expect.objectContaining({ text: "got: chicken rice" })]);
   });
 
-  it("lets a chat's next update start when one hangs past the time limit", async () => {
-    const handled: string[] = [];
-    const { bot, queue } = await queuedBot(
-      {
-        handle: async (incoming) => {
-          if (incoming.text === "hang") await new Promise(() => {});
-          handled.push(incoming.text);
-          return [];
-        },
-      },
-      { timeoutMilliseconds: 50 },
-    );
+  it("keeps a chat's next update waiting while one runs past the warning time", async () => {
+    const { core, events } = recordingCore();
+    const { bot, queue } = await queuedBot(core, { warnAfterMilliseconds: 20 });
+    await bot.handleUpdate(textUpdate("slow 120", 7));
+    await bot.handleUpdate(textUpdate("next 0", 7));
+    await queue.settled(1000);
+    expect(events).toEqual(["start slow 120", "end slow 120", "start next 0", "end next 0"]);
+  });
+
+  it("gives up waiting in settled() at its limit for an update that never finishes", async () => {
+    const { bot, queue } = await queuedBot({ handle: () => new Promise(() => {}) });
     await bot.handleUpdate(textUpdate("hang"));
-    await bot.handleUpdate(textUpdate("next"));
-    await eventually(() => expect(handled).toEqual(["next"]));
-    // Shutdown gives up on the hung one at its limit.
+    await bot.handleUpdate(textUpdate("queued behind it"));
     const started = Date.now();
     await queue.settled(100);
     expect(Date.now() - started).toBeLessThan(500);
   });
 
-  it("waits on settled() for an update still running past the time limit", async () => {
-    const { core, events } = recordingCore();
-    const { bot, queue } = await queuedBot(core, { timeoutMilliseconds: 50 });
-    await bot.handleUpdate(textUpdate("slow 150"));
-    await sleep(80);
-    await queue.settled(1000);
-    expect(events).toContain("end slow 150");
+  it("rejects, and doesn't handle the update, when claiming it fails", async () => {
+    let handled = 0;
+    const { bot } = await queuedBot(
+      { handle: async () => (handled++, []) },
+      {
+        claim: async () => {
+          throw new Error("database is down");
+        },
+      },
+    );
+    await expect(bot.handleUpdate(textUpdate("chicken rice"))).rejects.toThrow("database is down");
+    await sleep(20);
+    expect(handled).toBe(0);
+  });
+
+  it("handles an update only once across instances that claim in the same database", async () => {
+    const db = fromPGlite(new PGlite());
+    onTestFinished(() => db.close());
+    await migrate(db);
+    let handled = 0;
+    const core: BotCore = { handle: async () => (handled++, []) };
+    const claim = (updateId: number) => claimUpdate(db, updateId);
+    const before = await queuedBot(core, { claim });
+    const afterRestart = await queuedBot(core, { claim });
+    const update = textUpdate("chicken rice");
+    await before.bot.handleUpdate(update);
+    await before.queue.settled(1000);
+    await afterRestart.bot.handleUpdate(update);
+    await afterRestart.queue.settled(1000);
+    expect(handled).toBe(1);
   });
 });
