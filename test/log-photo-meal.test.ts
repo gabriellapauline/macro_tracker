@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTestBot, privatePhoto, scriptedModel } from "./harness.ts";
+import { createTestBot, privatePhoto, privateText, scriptedModel } from "./harness.ts";
 
 const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
 const now = new Date("2026-12-04T05:00:00Z");
@@ -70,7 +70,46 @@ describe("logging a food photo", () => {
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
 
-    expect(replies).toEqual([{ text: "I couldn't find any food in that. Tell me what you ate, e.g. \"2 eggs and toast\"." }]);
+    expect(replies).toEqual([
+      { text: "I couldn't see any food in that photo. Send a photo of your food, or tell me what you ate, e.g. \"2 eggs and toast\"." },
+    ]);
+  });
+
+  it("logs an album of photos once, from its first photo, and says so", async () => {
+    const model = scriptedModel({
+      lunch: [{ name: "Laksa", quantity: "1 bowl", protein: 20, carbohydrate: 60, fat: 30, calories: 590, assumption: "assumed 1 standard bowl" }],
+    });
+    const bot = await createTestBot({}, model);
+
+    const first = await bot.handle({ ...privatePhoto(111, photo, "lunch"), albumId: "album-1" }, now);
+    const second = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
+    const third = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
+
+    expect(first).toEqual([
+      {
+        text: [
+          "Logged:",
+          "• Laksa (1 bowl): 20p 60c 30f · 590 kcal (estimate, assumed 1 standard bowl)",
+          "",
+          "Day total: 20p 60c 30f · 590 kcal",
+        ].join("\n"),
+      },
+      { text: "I only looked at the first photo of that album. To log more food, send it in its own message." },
+    ]);
+    expect(second).toEqual([]);
+    expect(third).toEqual([]);
+    expect(model.calls).toHaveLength(1);
+  });
+
+  it("logs each album separately", async () => {
+    const bot = await createTestBot({
+      "": [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70, assumption: "assumed 1 large egg" }],
+    });
+
+    await bot.handle({ ...privatePhoto(111, photo), albumId: "album-1" }, now);
+    const next = await bot.handle({ ...privatePhoto(111, photo), albumId: "album-2" }, now);
+
+    expect(next[0]!.text).toContain("Day total: 12p 0c 10f · 140 kcal");
   });
 
   it("gives the model both the photo and its caption", async () => {
@@ -80,6 +119,16 @@ describe("logging a food photo", () => {
     await bot.handle(privatePhoto(111, photo, "half portion"), now);
 
     expect(model.calls).toEqual([{ text: "half portion", image: photo }]);
+  });
+
+  it("shows no assumption on a text Meal, even if the model gives one", async () => {
+    const bot = await createTestBot({
+      egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70, assumption: "assumed 1 large egg" }],
+    });
+
+    const replies = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies[0]!.text).toContain("• Egg (1 large): 6p 0c 5f · 70 kcal (estimate)\n");
   });
 
   it("ignores photos in group chats", async () => {

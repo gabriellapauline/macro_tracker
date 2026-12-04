@@ -1,4 +1,5 @@
 import { Bot } from "grammy";
+import type { PhotoSize } from "grammy/types";
 import type { BotCore } from "../core/bot.ts";
 
 /**
@@ -23,15 +24,19 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     for (const reply of replies) await ctx.reply(reply.text);
   });
 
-  bot.on("message:photo", async (ctx) => {
-    // getFile picks the largest size Telegram has of the photo.
-    const file = await ctx.getFile();
+  // Private chats only: the core ignores the rest anyway, so don't download them.
+  bot.chatType("private").on("message:photo", async (ctx) => {
+    const size = largestPhotoSize(ctx.message.photo);
+    const file = await ctx.api.getFile(size.file_id);
     if (!file.file_path) throw new Error("Telegram gave no file path for the photo");
     // This URL embeds the bot token: never log it or put it in an error.
     const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, {
       signal: AbortSignal.timeout(30_000),
     });
-    if (!response.ok) throw new Error(`Downloading the photo failed with HTTP ${response.status}`);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Downloading the photo failed with HTTP ${response.status}`);
+    }
     const replies = await core.handle(
       {
         kind: "photo",
@@ -40,6 +45,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
         // Telegram re-encodes every photo (not a file sent as a document) as JPEG.
         image: { data: new Uint8Array(await response.arrayBuffer()), mimeType: "image/jpeg" },
         ...(ctx.message.caption === undefined ? {} : { caption: ctx.message.caption }),
+        ...(ctx.message.media_group_id === undefined ? {} : { albumId: ctx.message.media_group_id }),
       },
       new Date(ctx.message.date * 1000),
     );
@@ -52,4 +58,16 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   return bot;
+}
+
+/** Anthropic rejects images over 5 MB once base64-encoded (4/3 larger), so stay under 3.5 MB of bytes. */
+const MAX_PHOTO_BYTES = 3_500_000;
+
+/**
+ * The largest size of the photo that a model accepts. Telegram lists sizes
+ * smallest first; its photos are rarely near the limit, so this is a safeguard.
+ */
+function largestPhotoSize(sizes: PhotoSize[]): PhotoSize {
+  const fitting = sizes.filter((s) => (s.file_size ?? 0) <= MAX_PHOTO_BYTES);
+  return fitting.at(-1) ?? sizes[0]!;
 }

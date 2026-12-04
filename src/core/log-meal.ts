@@ -9,6 +9,7 @@ import {
   IMPLAUSIBLE_NUTRITION,
   loggedFoodEntries,
   NO_FOOD_FOUND,
+  NO_FOOD_IN_PHOTO,
   TELEGRAM_MAX_MESSAGE_LENGTH,
   TOO_MANY_FOODS,
 } from "./replies.ts";
@@ -24,8 +25,9 @@ export async function logMeal(
 ): Promise<Reply[]> {
   const { db, model } = deps;
   const estimates = await model.splitMeal(meal.image ? { text: meal.text, image: meal.image } : { text: meal.text });
-  if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
-  const foodEntries = estimates.map(toFoodEntry);
+  if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  // Assumptions are only asked for on photos; a text Meal says what was eaten.
+  const foodEntries = estimates.map((e) => toFoodEntry(meal.image ? e : { ...e, assumption: null }));
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const logged = loggedFoodEntries(foodEntries);
