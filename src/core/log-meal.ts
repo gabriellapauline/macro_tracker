@@ -18,27 +18,34 @@ import { ensureUser } from "./users.ts";
 /** Room kept for the Day total line, which is only known after saving. */
 const DAY_TOTAL_RESERVE = 100;
 
+type MealToLog = { userId: number; text: string; image?: MealImage; now: Date };
+
 /** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
-export async function logMeal(
+export async function logMeal(deps: { db: Db; model: ModelPort }, meal: MealToLog): Promise<Reply[]> {
+  return (await tryLogMeal(deps, meal)).replies;
+}
+
+/** As `logMeal`, also saying whether the Meal was logged (rather than refused). */
+export async function tryLogMeal(
   deps: { db: Db; model: ModelPort },
-  meal: { userId: number; text: string; image?: MealImage; now: Date },
-): Promise<Reply[]> {
+  meal: MealToLog,
+): Promise<{ replies: Reply[]; logged: boolean }> {
   const { db, model } = deps;
   const estimates = await model.splitMeal(meal.image ? { text: meal.text, image: meal.image } : { text: meal.text });
-  if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  if (estimates.length === 0) return { replies: [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }], logged: false };
   // Assumptions are only asked for on photos; a text Meal says what was eaten.
   const foodEntries = estimates.map((e) => toFoodEntry(meal.image ? e : { ...e, assumption: null }));
-  if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
+  if (!foodEntries.every(isPlausible)) return { replies: [{ text: IMPLAUSIBLE_NUTRITION }], logged: false };
 
   const logged = loggedFoodEntries(foodEntries);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
+  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return { replies: [{ text: TOO_MANY_FOODS }], logged: false };
 
   const user = await ensureUser(db, meal.userId);
   const day = dayOf(meal.now, user.timeZone);
   await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
 
-  return [{ text: `${logged}\n\n${dayTotalLine(total)}` }];
+  return { replies: [{ text: `${logged}\n\n${dayTotalLine(total)}` }], logged: true };
 }
 
 /**

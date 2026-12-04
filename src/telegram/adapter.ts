@@ -68,6 +68,7 @@ const MAX_PHOTO_BYTES = 3_500_000;
  * smallest first; its photos are rarely near the limit, so this is a safeguard.
  */
 function largestPhotoSize(sizes: PhotoSize[]): PhotoSize {
-  const fitting = sizes.filter((s) => (s.file_size ?? 0) <= MAX_PHOTO_BYTES);
+  // A size of unknown file size might be too big; the smallest is always small enough.
+  const fitting = sizes.filter((s) => s.file_size !== undefined && s.file_size <= MAX_PHOTO_BYTES);
   return fitting.at(-1) ?? sizes[0]!;
 }
