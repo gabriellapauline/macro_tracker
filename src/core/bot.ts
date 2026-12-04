@@ -1,14 +1,23 @@
 import type { Db } from "../db/db.ts";
-import { logTextMeal } from "./log-meal.ts";
-import type { ModelPort } from "./model-port.ts";
+import { logMeal } from "./log-meal.ts";
+import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 
-export type Incoming = {
-  kind: "text";
-  chat: { type: "private" | "group" | "supergroup" | "channel" };
-  from: { id: number };
-  text: string;
-};
+export type Incoming =
+  | {
+      kind: "text";
+      chat: { type: "private" | "group" | "supergroup" | "channel" };
+      from: { id: number };
+      text: string;
+    }
+  | {
+      /** A photo of food, with its optional caption. */
+      kind: "photo";
+      chat: { type: "private" | "group" | "supergroup" | "channel" };
+      from: { id: number };
+      image: MealImage;
+      caption?: string;
+    };
 
 export type Reply = { text: string };
 
@@ -24,9 +33,12 @@ export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
   return {
     async handle(incoming, now) {
       if (incoming.chat.type !== "private") return [];
+      if (incoming.kind === "photo") {
+        return logMeal(deps, { userId: incoming.from.id, text: incoming.caption ?? "", image: incoming.image, now });
+      }
       // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
       if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];
-      return logTextMeal(deps, { userId: incoming.from.id, text: incoming.text, now });
+      return logMeal(deps, { userId: incoming.from.id, text: incoming.text, now });
     },
   };
 }

@@ -2,7 +2,12 @@ import type { Db, Queryable } from "../db/db.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /** A Food Entry ready to be logged. */
-export type FoodEntry = Nutrition & { name: string; quantity: string };
+export type FoodEntry = Nutrition & {
+  name: string;
+  quantity: string;
+  /** What its Estimate assumes; shown in the reply, not stored. */
+  assumption?: string | null;
+};
 
 export async function saveMeal(
   db: Db,

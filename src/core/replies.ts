@@ -17,7 +17,10 @@ export const TOO_MANY_FOODS =
 export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
   return [
     "Logged:",
-    ...foodEntries.map((entry) => `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate)`),
+    ...foodEntries.map(
+      (entry) =>
+        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate${entry.assumption ? `, ${entry.assumption}` : ""})`,
+    ),
   ].join("\n");
 }
 
