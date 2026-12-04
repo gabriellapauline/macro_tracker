@@ -13,6 +13,9 @@ export const IMPLAUSIBLE_NUTRITION =
 export const TOO_MANY_FOODS =
   "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages.";
 
+export const TARGET_HOW_TO =
+  "To set your Target, give protein, carbohydrate and fat in grams, and Calories if you like, e.g. /target 160p 250c 70f or /target 160p 250c 70f 2200 kcal.";
+
 /** The "Logged:" block listing each Food Entry of a Meal. */
 export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
   return [
@@ -23,6 +26,20 @@ export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
 
 export function dayTotalLine(total: Nutrition): string {
   return `Day total: ${formatNutrition(total)}`;
+}
+
+/** What is left of the Day's Target; negative once the User has eaten more than it. */
+export function budgetLine(target: Nutrition, total: Nutrition): string {
+  return `Budget: ${formatNutrition({
+    protein: target.protein - total.protein,
+    carbohydrate: target.carbohydrate - total.carbohydrate,
+    fat: target.fat - total.fat,
+    calories: target.calories - total.calories,
+  })}`;
+}
+
+export function targetSet(day: string, target: Nutrition): string {
+  return `Target set from today (${day}): ${formatNutrition(target)}. Earlier Days keep their Target.`;
 }
 
 /** e.g. "30p 80c 20f · 620 kcal" */

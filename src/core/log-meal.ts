@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
+import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
@@ -14,8 +15,8 @@ import {
 } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
-/** Room kept for the Day total line, which is only known after saving. */
-const DAY_TOTAL_RESERVE = 100;
+/** Room kept for the Day total and Budget lines, which are only known after saving. */
+const DAY_TOTAL_RESERVE = 200;
 
 /** Turns a Meal described in text into logged Food Entries and a reply. */
 export async function logTextMeal(
@@ -35,8 +36,9 @@ export async function logTextMeal(
   const day = dayOf(meal.now, user.timeZone);
   await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
+  const budget = await budgetLines(db, user.id, day, total);
 
-  return [{ text: `${logged}\n\n${dayTotalLine(total)}` }];
+  return [{ text: [`${logged}\n\n${dayTotalLine(total)}`, ...budget].join("\n") }];
 }
 
 /**

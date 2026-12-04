@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+import { createTestBot, privateText } from "./harness.ts";
+
+// The scripted model throws when asked anything it has no script for, so these
+// tests also show that setting a Target makes no model call.
+
+describe("setting a Target", () => {
+  it("sets a Target with /target and works out Calories as 4/4/9", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, "/target 160p 250c 70f"), new Date("2026-12-04T05:00:00Z"));
+
+    // 160×4 + 250×4 + 70×9 = 2270
+    expect(replies).toEqual([
+      { text: "Target set from today (2026-12-04): 160p 250c 70f · 2270 kcal. Earlier Days keep their Target." },
+    ]);
+  });
+
+  it("uses the Calories the User gives instead of working them out", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(
+      privateText(111, "/target 160p 250c 70f 2200 kcal"),
+      new Date("2026-12-04T05:00:00Z"),
+    );
+
+    expect(replies[0]!.text).toContain("160p 250c 70f · 2200 kcal");
+  });
+
+  it.each([
+    ["/target 160p 250c 70f 2,200 kcal", "160p 250c 70f · 2200 kcal"],
+    ["/target 160g protein, 250g carbs, 70g fat", "160p 250c 70f · 2270 kcal"],
+    ["/target protein 160 carbs 250 fat 70 calories 2200", "160p 250c 70f · 2200 kcal"],
+    ["/target 70F 160P 250C", "160p 250c 70f · 2270 kcal"],
+    ["/target@macro_tracker_bot 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["my new target: protein 160g, carbohydrate 250g and fat 70g", "160p 250c 70f · 2270 kcal"],
+  ])("reads %j", async (message, expected) => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, message), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies[0]!.text).toContain(`Target set from today (2026-12-04): ${expected}.`);
+  });
+
+  it.each([
+    "/target",
+    "/target 160p 250c",
+    "/target 160p 250c 70f 80f",
+    "/target 160p 250c 70f please",
+    "/target 1600p 250c 70f",
+    "set my target to 160p 250c",
+  ])("explains how to set a Target when it can't read %j, and keeps the Target it had", async (message) => {
+    const bot = await createTestBot(chickenRice);
+    const now = new Date("2026-12-04T05:00:00Z");
+    await bot.handle(privateText(111, "/target 100p 100c 50f"), now);
+
+    const replies = await bot.handle(privateText(111, message), now);
+    const meal = await bot.handle(privateText(111, "chicken rice"), now);
+
+    expect(replies).toEqual([
+      {
+        text: "To set your Target, give protein, carbohydrate and fat in grams, and Calories if you like, e.g. /target 160p 250c 70f or /target 160p 250c 70f 2200 kcal.",
+      },
+    ]);
+    expect(meal[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
+  });
+
+  it("still logs a Meal that mentions protein but isn't a Target", async () => {
+    const bot = await createTestBot({
+      "shake with 30g protein": [
+        { name: "Protein shake", quantity: "1 shake", protein: 30, carbohydrate: 5, fat: 2, calories: 160 },
+      ],
+    });
+
+    const replies = await bot.handle(privateText(111, "shake with 30g protein"), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies[0]!.text).toContain("Logged:");
+  });
+
+  it("keeps the hint for other commands", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, "/targets"), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+  });
+
+  it("sets a Target from plain language", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(
+      privateText(111, "Set my target to 160p 250c 70f"),
+      new Date("2026-12-04T05:00:00Z"),
+    );
+
+    expect(replies).toEqual([
+      { text: "Target set from today (2026-12-04): 160p 250c 70f · 2270 kcal. Earlier Days keep their Target." },
+    ]);
+  });
+});
+
+const chickenRice = {
+  "chicken rice": [{ name: "Chicken rice", quantity: "1 plate", protein: 30, carbohydrate: 80, fat: 20, calories: 620 }],
+};
+
+describe("the Budget in Meal replies", () => {
+  it("shows the Day's Budget per Macro and for Calories after the Day total", async () => {
+    const bot = await createTestBot(chickenRice);
+    const now = new Date("2026-12-04T05:00:00Z");
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), now);
+
+    const replies = await bot.handle(privateText(111, "chicken rice"), now);
+
+    expect(replies[0]!.text).toBe(
+      [
+        "Logged:",
+        "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (estimate)",
+        "",
+        "Day total: 30p 80c 20f · 620 kcal",
+        "Budget: 130p 170c 50f · 1650 kcal",
+      ].join("\n"),
+    );
+  });
+
+  it("shows a negative Budget once the Day's total is over the Target", async () => {
+    const bot = await createTestBot(chickenRice);
+    const now = new Date("2026-12-04T05:00:00Z");
+    await bot.handle(privateText(111, "/target 20p 50c 10f"), now); // 20×4 + 50×4 + 10×9 = 370 kcal
+
+    const replies = await bot.handle(privateText(111, "chicken rice"), now);
+
+    expect(replies[0]!.text).toContain("Budget: -10p -30c -10f · -250 kcal");
+  });
+
+  it("shows the Day total and no Budget on a Day with no Target", async () => {
+    const bot = await createTestBot(chickenRice);
+
+    const replies = await bot.handle(privateText(111, "chicken rice"), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies[0]!.text).toContain("Day total: 30p 80c 20f · 620 kcal");
+    expect(replies[0]!.text).not.toContain("Budget");
+  });
+});
+
+describe("Target history", () => {
+  // Days are UTC+8 by default: 05:00Z is 13:00 the same Day.
+  const on4Dec = new Date("2026-12-04T05:00:00Z");
+  const on5Dec = new Date("2026-12-05T05:00:00Z");
+  const on6Dec = new Date("2026-12-06T05:00:00Z");
+
+  it("applies a changed Target to today and later Days, and past Days keep the Target they had", async () => {
+    const bot = await createTestBot(chickenRice);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), on4Dec);
+    await bot.handle(privateText(111, "/target 100p 100c 50f"), on5Dec); // 100×4 + 100×4 + 50×9 = 1250 kcal
+
+    // A Meal sent on 4 Dec that reaches the bot late, after the change (the core uses the time it was sent).
+    const past = await bot.handle(privateText(111, "chicken rice"), on4Dec);
+    const today = await bot.handle(privateText(111, "chicken rice"), on5Dec);
+    const later = await bot.handle(privateText(111, "chicken rice"), on6Dec);
+
+    expect(past[0]!.text).toContain("Budget: 130p 170c 50f · 1650 kcal");
+    expect(today[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
+    expect(later[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
+  });
+
+  it("leaves Days before the first Target without a Budget", async () => {
+    const bot = await createTestBot(chickenRice);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), on5Dec);
+
+    const before = await bot.handle(privateText(111, "chicken rice"), on4Dec);
+
+    expect(before[0]!.text).not.toContain("Budget");
+  });
+
+  it("replaces today's Target when it is set again on the same Day", async () => {
+    const bot = await createTestBot(chickenRice);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), on4Dec);
+    await bot.handle(privateText(111, "/target 100p 100c 50f"), on4Dec);
+
+    const replies = await bot.handle(privateText(111, "chicken rice"), on4Dec);
+
+    expect(replies[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
+  });
+
+  it("starts a Target at the User's midnight", async () => {
+    const bot = await createTestBot(chickenRice);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), new Date("2026-12-04T16:00:00Z")); // 00:00 on 5 Dec
+
+    const lastMinuteOf4Dec = await bot.handle(privateText(111, "chicken rice"), new Date("2026-12-04T15:59:00Z"));
+    const firstMinuteOf5Dec = await bot.handle(privateText(111, "chicken rice"), new Date("2026-12-04T16:00:00Z"));
+
+    expect(lastMinuteOf4Dec[0]!.text).not.toContain("Budget");
+    expect(firstMinuteOf5Dec[0]!.text).toContain("Budget: 130p 170c 50f · 1650 kcal");
+  });
+
+  it("keeps each User's Target separate", async () => {
+    const bot = await createTestBot(chickenRice);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), on4Dec);
+
+    const other = await bot.handle(privateText(222, "chicken rice"), on4Dec);
+
+    expect(other[0]!.text).not.toContain("Budget");
+  });
+});
