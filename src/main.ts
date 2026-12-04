@@ -47,12 +47,10 @@ if (config.transport.kind === "webhook") {
 
   // Finish the updates being handled before closing the database. The webhook
   // stays registered, so Telegram queues updates for the next instance.
-  const shutdown = async () => {
+  onStopSignal(async () => {
     await server.close();
     await db.close();
-  };
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+  });
 
   // Registered after the server is up, so the first update finds it listening.
   await bot.api.setWebhook(url, { secret_token: secretToken });
@@ -60,14 +58,25 @@ if (config.transport.kind === "webhook") {
 } else {
   // Stop cleanly so Telegram learns which updates were handled; otherwise it
   // sends them again on restart and Meals get logged twice.
-  const shutdown = async () => {
+  onStopSignal(async () => {
     await bot.stop();
     await db.close();
-  };
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+  });
 
   // Long polling for local runs. bot.start() removes any registered webhook,
   // so use a separate bot token from the deployed one.
   await bot.start({ onStart: (me) => console.log(`Running as @${me.username}`) });
+}
+
+/** Runs `stop` once, on the first SIGINT or SIGTERM: a second signal mustn't close the database twice. */
+function onStopSignal(stop: () => Promise<void>) {
+  let stopping: Promise<void> | undefined;
+  const shutdown = () => {
+    stopping ??= stop().catch((error: unknown) => {
+      console.error("Error shutting down", error);
+      process.exitCode = 1;
+    });
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
 }

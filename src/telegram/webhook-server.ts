@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { type Bot, webhookCallback } from "grammy";
+import { type Bot, BotError, webhookCallback } from "grammy";
 
 export interface WebhookServer {
   address(): AddressInfo | string | null;
@@ -15,15 +15,25 @@ export interface WebhookServer {
  */
 export async function startWebhookServer(
   bot: Bot,
-  options: { port: number; path: string; secretToken: string },
+  options: {
+    port: number;
+    path: string;
+    secretToken: string;
+    /** How long a request waits for its update before it's answered anyway; default 10s. */
+    timeoutMilliseconds?: number;
+  },
 ): Promise<WebhookServer> {
-  const inFlight = trackUpdates(bot);
+  const handled = handleUpdatesInOrder(bot);
+  // Fetch the bot's info now, so a bad token fails startup and a request is
+  // checked for the secret token before anything calls Telegram.
+  await bot.init();
   const handleWebhook = webhookCallback(bot, "http", {
     secretToken: options.secretToken,
-    // A slow Meal (the model can take a while) is answered 200 after 10s and
-    // finished in the background. Failing the request instead would make
-    // Telegram send the update again, and the Meal would be logged twice.
+    // A slow Meal (the model can take a while) is answered 200 after the
+    // timeout and finished in the background. Failing the request instead
+    // would make Telegram send the update again, and the Meal would be logged twice.
     onTimeout: "return",
+    timeoutMilliseconds: options.timeoutMilliseconds,
   });
 
   // Requests still being answered, so shutdown can drop their keep-alive
@@ -40,7 +50,8 @@ export async function startWebhookServer(
       res.writeHead(200, { "Content-Type": "text/plain" }).end("ok");
     } else if (req.method === "POST" && path === options.path) {
       handleWebhook(req, res).catch((error: unknown) => {
-        // Only reached for a request that passed the secret check, e.g. a body that isn't JSON.
+        // Update errors go to the bot's error handler, so this is a request that
+        // passed the secret check but couldn't be read, e.g. a body that isn't JSON.
         console.error("Webhook request failed", error);
         if (!res.headersSent) res.writeHead(error instanceof SyntaxError ? 400 : 500);
         res.end();
@@ -64,7 +75,7 @@ export async function startWebhookServer(
       closing ??= (async () => {
         for (const res of open) if (!res.headersSent) res.shouldKeepAlive = false;
         await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-        await Promise.allSettled(inFlight);
+        await handled();
       })();
       return closing;
     },
@@ -72,17 +83,31 @@ export async function startWebhookServer(
 }
 
 /**
- * Keeps the updates the bot is still handling, including ones answered early
- * after a timeout, so shutdown can wait for them before closing the database.
+ * Makes webhook mode handle updates the way long polling does: one at a time,
+ * in the order they arrive, with errors going to the bot's error handler
+ * (bot.catch), which grammY only calls when polling. Returns a function that
+ * resolves once every update queued so far is handled, including ones already
+ * answered early after a timeout, so shutdown can wait for them.
  */
-function trackUpdates(bot: Bot): Set<Promise<void>> {
-  const inFlight = new Set<Promise<void>>();
+function handleUpdatesInOrder(bot: Bot): () => Promise<void> {
+  let queue = Promise.resolve();
   const handleUpdate = bot.handleUpdate.bind(bot);
   bot.handleUpdate = (...args) => {
-    const handling = handleUpdate(...args);
-    inFlight.add(handling);
-    void handling.finally(() => inFlight.delete(handling)).catch(() => {});
+    // Never rejects: a failed update is answered 200 like any other, so
+    // Telegram doesn't send it again and the Meal isn't logged twice.
+    const handling = queue.then(() => handleUpdate(...args)).catch(handleError);
+    queue = handling;
     return handling;
   };
-  return inFlight;
+
+  async function handleError(error: unknown): Promise<void> {
+    try {
+      if (error instanceof BotError) await bot.errorHandler(error);
+      else console.error("Error handling update", error);
+    } catch (handlerError) {
+      console.error("Error in the bot's error handler", handlerError);
+    }
+  }
+
+  return () => queue;
 }

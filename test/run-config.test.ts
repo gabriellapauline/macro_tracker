@@ -74,5 +74,7 @@ describe("runConfigFromEnv", () => {
   it("rejects a PORT that isn't a port number", () => {
     expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "http" })).toThrow(/PORT/);
     expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "70000" })).toThrow(/PORT/);
+    expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "0" })).toThrow(/PORT/);
+    expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "0x1F90" })).toThrow(/PORT/);
   });
 });

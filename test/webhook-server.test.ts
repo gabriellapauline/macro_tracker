@@ -25,18 +25,18 @@ const ME = {
  * A real grammY bot behind the real HTTP server, with its Telegram API calls
  * captured instead of sent, so nothing leaves the machine.
  */
-async function startServer(core: BotCore) {
+async function startServer(core: BotCore, options: { timeoutMilliseconds?: number } = {}) {
   const bot = createTelegramBot("123:fake", core);
   const calls: { method: string; payload: Record<string, unknown> }[] = [];
   bot.api.config.use(async (_prev, method, payload) => {
     calls.push({ method, payload: payload as Record<string, unknown> });
     return { ok: true, result: method === "getMe" ? ME : true } as never;
   });
-  const server = await startWebhookServer(bot, { port: 0, path: PATH, secretToken: SECRET });
+  const server = await startWebhookServer(bot, { port: 0, path: PATH, secretToken: SECRET, ...options });
   onTestFinished(() => server.close());
   const { port } = server.address() as AddressInfo;
   const sent = () => calls.filter((c) => c.method === "sendMessage").map((c) => c.payload);
-  return { base: `http://127.0.0.1:${port}`, sent, server };
+  return { base: `http://127.0.0.1:${port}`, calls, sent, server };
 }
 
 const echoCore: BotCore = {
@@ -67,6 +67,9 @@ function post(base: string, body: string, headers: Record<string, string> = {}) 
 
 const withSecret = { "X-Telegram-Bot-Api-Secret-Token": SECRET };
 
+const APOLOGY = "Sorry, something went wrong. Please try again.";
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 describe("webhook server", () => {
   it("answers GET /health with 200", async () => {
     const { base } = await startServer(echoCore);
@@ -80,6 +83,13 @@ describe("webhook server", () => {
     expect(response.status).toBe(401);
     expect(core.handled).toBe(0);
     expect(sent()).toEqual([]);
+  });
+
+  it("checks the secret token without calling Telegram", async () => {
+    const { base, calls } = await startServer(countingCore());
+    const before = calls.length;
+    expect((await post(base, JSON.stringify(textUpdate("chicken rice")))).status).toBe(401);
+    expect(calls.length).toBe(before);
   });
 
   it("rejects an update with the wrong secret token", async () => {
@@ -132,5 +142,50 @@ describe("webhook server", () => {
     // Not held open by the client's keep-alive connection.
     expect(Date.now() - closeStarted).toBeLessThan(1000);
     expect((await response).status).toBe(200);
+  });
+
+  it("answers 200 and apologises when handling fails, so Telegram doesn't send the update again", async () => {
+    const { base, sent } = await startServer({
+      handle: async () => {
+        throw new Error("model is down");
+      },
+    });
+    const response = await post(base, JSON.stringify(textUpdate("chicken rice")), withSecret);
+    expect(response.status).toBe(200);
+    expect(sent()).toEqual([expect.objectContaining({ chat_id: 42, text: APOLOGY })]);
+  });
+
+  it("survives an update that fails after it was already answered for taking too long", async () => {
+    const { base, sent } = await startServer(
+      {
+        handle: async () => {
+          await sleep(100);
+          throw new Error("model timed out");
+        },
+      },
+      { timeoutMilliseconds: 20 },
+    );
+    const response = await post(base, JSON.stringify(textUpdate("chicken rice")), withSecret);
+    expect(response.status).toBe(200);
+    await sleep(200);
+    expect(sent()).toEqual([expect.objectContaining({ text: APOLOGY })]);
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+  });
+
+  it("handles updates one at a time, in the order they arrive", async () => {
+    const events: string[] = [];
+    const { base } = await startServer({
+      handle: async (incoming) => {
+        events.push(`start ${incoming.text}`);
+        if (incoming.text === "slow") await sleep(100);
+        events.push(`end ${incoming.text}`);
+        return [];
+      },
+    });
+    const slow = post(base, JSON.stringify(textUpdate("slow")), withSecret);
+    await sleep(20);
+    const fast = post(base, JSON.stringify(textUpdate("fast")), withSecret);
+    await Promise.all([slow, fast]);
+    expect(events).toEqual(["start slow", "end slow", "start fast", "end fast"]);
   });
 });

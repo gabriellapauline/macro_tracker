@@ -69,7 +69,9 @@ function webhookTransport(webhookUrl: string, secretToken: string | undefined, p
   }
 
   const port = portSetting === undefined ? 8080 : Number(portSetting);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT must be a port number, not ${portSetting}`);
+  if ((portSetting !== undefined && !/^\d+$/.test(portSetting)) || port < 1 || port > 65535) {
+    throw new Error(`PORT must be a port number from 1 to 65535, not ${portSetting}`);
+  }
 
   return { kind: "webhook", url: `${base.origin}${WEBHOOK_PATH}`, path: WEBHOOK_PATH, secretToken, port };
 }

@@ -33,7 +33,7 @@ Add a file to `src/db/migrations/` named `<14-digit UTC timestamp YYYYMMDDHHMMSS
 
 Deployed, the bot receives Telegram updates by webhook: with `WEBHOOK_URL` set it listens on `PORT`, registers `<WEBHOOK_URL>/telegram` with Telegram, and rejects any request without the `X-Telegram-Bot-Api-Secret-Token` header matching `WEBHOOK_SECRET`. `GET /health` answers 200. It refuses to start without `DATABASE_URL`, so it never keeps data in a PGlite file on the host. Migrations run on every start, before it takes updates. Secrets live in the host's variables, never in the repo.
 
-Railway is the primary target: it builds the `Dockerfile` and uses `/health` as the deploy health check (see `railway.json`).
+Railway is the primary target: it builds the `Dockerfile`, uses `/health` as the deploy health check, and gives a stopping deploy 60 seconds (`drainingSeconds`) to finish the Meals it is still handling before it is killed (see `railway.json`). Updates are handled one at a time, in order, as with long polling. A failed update gets the bot's apology and a 200, so Telegram doesn't send it again.
 
 1. In [Railway](https://railway.com), create a project with **New Project → Deploy from GitHub repo**, and pick this repo.
 2. In the project, add Postgres with **+ New → Database → PostgreSQL**.
