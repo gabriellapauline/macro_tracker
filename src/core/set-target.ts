@@ -7,14 +7,13 @@ import { saveTarget, type Target } from "./target-store.ts";
 import { ensureUser } from "./users.ts";
 
 /**
- * Whether a message asks to set a Target: the /target command; plain language
- * that mentions a Target and gives an amount, e.g. "set my target to 160p 250c 70f";
- * or a message that is nothing but a full Target, e.g. "160p 250c 70f".
+ * Whether a message asks to set a Target: the /target command, or plain
+ * language that starts by saying so, e.g. "set my target to 160p 250c 70f" or
+ * "my target is 160p 250c 70f". A message that only mentions a Target in
+ * passing, or only lists Macros, is a Meal.
  */
 export function isTargetRequest(text: string): boolean {
-  if (TARGET_COMMAND.test(text)) return true;
-  if (MENTIONS_TARGET.test(text)) return readAmounts(text).length > 0;
-  return parseTarget(text, { strict: true }) !== null;
+  return TARGET_COMMAND.test(text) || SET_TARGET_PHRASE.test(text);
 }
 
 /** Sets the User's Target from today on, or explains how to when the message can't be read. */
@@ -22,10 +21,7 @@ export async function setTarget(
   deps: { db: Db },
   request: { userId: number; text: string; now: Date },
 ): Promise<Reply[]> {
-  const isCommand = TARGET_COMMAND.test(request.text);
-  const body = request.text.replace(TARGET_COMMAND, "");
-  // Plain language may wrap the amounts in other words; a command or a bare Target may not.
-  const target = parseTarget(body, { strict: isCommand || !MENTIONS_TARGET.test(body) });
+  const target = parseTarget(request.text.replace(TARGET_COMMAND, "").replace(SET_TARGET_PHRASE, ""));
   if (!target) return [{ text: TARGET_HOW_TO }];
 
   const user = await ensureUser(deps.db, request.userId);
@@ -35,7 +31,14 @@ export async function setTarget(
 }
 
 const TARGET_COMMAND = /^\/target(@\w+)?(?=\s|$)/i;
-const MENTIONS_TARGET = /\btargets?\b/i;
+/**
+ * At the start of a message: a verb and the Target ("set my target to",
+ * "change my daily target to"), or the Target followed by "is", "=", ":" or a
+ * number ("my new target is", "target:", "target 160p"). "Target granola bar"
+ * and "my target was…" don't match.
+ */
+const SET_TARGET_PHRASE =
+  /^\s*(?:(?:please\s+)?(?:set|change|update|make)\s+(?:my\s+)?(?:new\s+)?(?:daily\s+)?target\b\s*(?:to\b|=|:|as\b)?|(?:my\s+)?(?:new\s+)?(?:daily\s+)?target\s*(?:is\b|=|:|(?=\d)))/i;
 
 type Part = keyof Target;
 
@@ -68,7 +71,7 @@ const AMOUNT = new RegExp(
   String.raw`\b${NUMBER}\s*(?:g\s*)?${LETTER_OR_WORD}\b|\b${WORD}\s*[:=]?\s*${NUMBER}\s*(?:g|kcal)?\b`,
   "gi",
 );
-/** What may sit between amounts in a command or a bare Target. */
+/** All that may sit between amounts. Anything else, such as a minus sign, makes the Target unreadable. */
 const SEPARATORS = /^(?:[\s,;/+&]|\band\b)*$/i;
 
 type Amount = { part: Part; value: number };
@@ -83,10 +86,10 @@ function readAmounts(text: string): Amount[] {
 /**
  * Reads a Target from text, deterministically. Protein, carbohydrate and fat
  * must each be given once; Calories are optional and default to 4/4/9.
- * When `strict`, nothing but amounts and separators may appear.
+ * Nothing but amounts and separators may appear.
  */
-function parseTarget(text: string, options: { strict: boolean }): Target | null {
-  if (options.strict && !SEPARATORS.test(text.replace(AMOUNT, " "))) return null;
+function parseTarget(text: string): Target | null {
+  if (!SEPARATORS.test(text.replace(AMOUNT, " "))) return null;
   const found: Partial<Target> = {};
   for (const { part, value } of readAmounts(text)) {
     if (found[part] !== undefined || !Number.isFinite(value) || value > MAX[part]) return null;

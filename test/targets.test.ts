@@ -33,8 +33,10 @@ describe("setting a Target", () => {
     ["/target protein 160 carbs 250 fat 70 calories 2200", "160p 250c 70f · 2200 kcal"],
     ["/target 70F 160P 250C", "160p 250c 70f · 2270 kcal"],
     ["/target@macro_tracker_bot 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
-    ["160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["my new target: protein 160g, carbohydrate 250g and fat 70g", "160p 250c 70f · 2270 kcal"],
+    ["Change my daily target to 160p/250c/70f", "160p 250c 70f · 2270 kcal"],
+    ["target 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["My target is 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
   ])("reads %j", async (message, expected) => {
     const bot = await createTestBot({});
 
@@ -50,6 +52,7 @@ describe("setting a Target", () => {
     "/target 160p 250c 70f please",
     "/target 1600p 250c 70f",
     "set my target to 160p 250c",
+    "set my target to 160p 250c -10f",
   ])("explains how to set a Target when it can't read %j, and keeps the Target it had", async (message) => {
     const bot = await createTestBot(chickenRice);
     const now = new Date("2026-12-04T05:00:00Z");
@@ -78,13 +81,37 @@ describe("setting a Target", () => {
     expect(replies[0]!.text).toContain("Logged:");
   });
 
-  it("keeps the hint for other commands", async () => {
-    const bot = await createTestBot({});
+  it.each([
+    // A Meal given as its Macros.
+    "30p 5c 2f",
+    // Meals that mention the Target in passing.
+    "Chicken breast, 40g protein, getting close to my target",
+    "Lunch was 40g protein, 60g carbs, 15g fat, still under target",
+    "Target granola bar, 40g protein",
+    "my target was too high so just a salad",
+  ])("logs %j as a Meal and leaves the Target alone", async (message) => {
+    const bot = await createTestBot({
+      [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],
+    });
+    const now = new Date("2026-12-04T05:00:00Z");
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), now);
 
-    const replies = await bot.handle(privateText(111, "/targets"), new Date("2026-12-04T05:00:00Z"));
+    const replies = await bot.handle(privateText(111, message), now);
 
-    expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+    expect(replies[0]!.text).toContain("Logged:");
+    expect(replies[0]!.text).toContain("Budget: 120p 190c 55f · 1735 kcal");
   });
+
+  it.each(["/targets", "/start my target is 160p 250c 70f", "/help target 2000 kcal"])(
+    "keeps the hint for other commands, such as %j",
+    async (message) => {
+      const bot = await createTestBot({});
+
+      const replies = await bot.handle(privateText(111, message), new Date("2026-12-04T05:00:00Z"));
+
+      expect(replies).toEqual([{ text: 'Tell me what you ate, e.g. "2 eggs and toast", and I\'ll log it.' }]);
+    },
+  );
 
   it("sets a Target from plain language", async () => {
     const bot = await createTestBot({});
