@@ -13,3 +13,14 @@ Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
 ## Test
 
 `npm test` runs the bot-core tests against an in-process Postgres (PGlite) and a scripted fake model. `npm run typecheck` runs the type checker.
+
+## Code layout
+
+- `src/core/bot.ts` routes each incoming message to a flow. Each flow has its own module, e.g. `log-meal.ts`.
+- `src/core/replies.ts` holds everything the bot says to Users.
+- `src/core/*-store.ts` and `users.ts` hold the SQL.
+- `src/model/` holds the model providers. `src/telegram/` holds the grammY adapter.
+
+## Adding a migration
+
+Add a file to `src/db/migrations/` named `<UTC timestamp YYYYMMDDHHMMSS>_<what>.sql`, for example `20261205093000_targets.sql`. Migrations run on startup, in version order, each in its own transaction. Never edit a migration that has been merged; add a new one.

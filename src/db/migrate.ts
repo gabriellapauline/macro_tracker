@@ -1,51 +1,45 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { Db } from "./db.ts";
 
-/** Ordered schema migrations. Append only: never edit one that has shipped. */
-const migrations: string[] = [
-  `
-  CREATE TABLE users (
-    telegram_id bigint PRIMARY KEY,
-    time_zone   text,
-    created_at  timestamptz NOT NULL DEFAULT now()
-  );
+/**
+ * Schema migrations are the `.sql` files in ./migrations, one per change.
+ * New files are named `<UTC timestamp YYYYMMDDHHMMSS>_<what>.sql`, so branches
+ * written in parallel never claim the same version. Never edit a file that has
+ * shipped; add a new one.
+ */
+const MIGRATIONS_DIR = new URL("./migrations/", import.meta.url);
 
-  CREATE TABLE meals (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    user_id     bigint NOT NULL REFERENCES users (telegram_id) ON DELETE CASCADE,
-    day         date NOT NULL,
-    received_at timestamptz NOT NULL
-  );
-  CREATE INDEX meals_user_day ON meals (user_id, day);
+type Migration = { version: bigint; name: string; sql: string };
 
-  CREATE TABLE food_entries (
-    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    meal_id      bigint NOT NULL REFERENCES meals (id) ON DELETE CASCADE,
-    position     int NOT NULL,
-    name         text NOT NULL,
-    quantity     text NOT NULL,
-    protein      numeric NOT NULL,
-    carbohydrate numeric NOT NULL,
-    fat          numeric NOT NULL,
-    calories     numeric NOT NULL,
-    provenance   text NOT NULL CHECK (provenance IN ('estimate', 'official', 'nutrition_correction', 'imported'))
-  );
-  `,
-  `
-  ALTER TABLE food_entries ADD CONSTRAINT food_entries_nutrition_non_negative
-    CHECK (protein >= 0 AND carbohydrate >= 0 AND fat >= 0 AND calories >= 0);
-  `,
-];
+export function loadMigrations(dir: URL = MIGRATIONS_DIR): Migration[] {
+  const migrations = readdirSync(dir)
+    .filter((file) => file.endsWith(".sql"))
+    .map((file) => {
+      const match = /^(\d+)_.+\.sql$/.exec(file);
+      if (!match) throw new Error(`Migration file must be named <number>_<name>.sql: ${file}`);
+      return { version: BigInt(match[1]!), name: file, sql: readFileSync(new URL(file, dir), "utf8") };
+    })
+    .sort((a, b) => (a.version < b.version ? -1 : a.version > b.version ? 1 : 0));
+  for (let i = 1; i < migrations.length; i++) {
+    if (migrations[i]!.version === migrations[i - 1]!.version) {
+      throw new Error(`Two migrations share a version: ${migrations[i - 1]!.name} and ${migrations[i]!.name}`);
+    }
+  }
+  return migrations;
+}
 
+/** Applies every migration not yet applied, each in its own transaction. Order of application follows version. */
 export async function migrate(db: Db): Promise<void> {
-  await db.query(`CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY)`);
-  const { rows } = await db.query<{ version: number }>(`SELECT version FROM schema_migrations`);
-  const applied = new Set(rows.map((r) => r.version));
-  for (const [index, sql] of migrations.entries()) {
-    const version = index + 1;
-    if (applied.has(version)) continue;
+  await db.query(`CREATE TABLE IF NOT EXISTS schema_migrations (version bigint PRIMARY KEY)`);
+  // Databases created before timestamped versions used int.
+  await db.query(`ALTER TABLE schema_migrations ALTER COLUMN version TYPE bigint`);
+  const { rows } = await db.query<{ version: string }>(`SELECT version::text AS version FROM schema_migrations`);
+  const applied = new Set(rows.map((r) => BigInt(r.version)));
+  for (const migration of loadMigrations()) {
+    if (applied.has(migration.version)) continue;
     await db.transaction(async (tx) => {
-      for (const statement of splitStatements(sql)) await tx.query(statement);
-      await tx.query(`INSERT INTO schema_migrations (version) VALUES ($1)`, [version]);
+      for (const statement of splitStatements(migration.sql)) await tx.query(statement);
+      await tx.query(`INSERT INTO schema_migrations (version) VALUES ($1)`, [migration.version.toString()]);
     });
   }
 }
