@@ -1,16 +1,24 @@
 /** A Meal description with any mention of a past Day taken out. */
-export type PastDayMention = {
-  /** What is left to send to the model. */
-  text: string;
-  /** 0 for today, 1 for yesterday, 2 for the day before yesterday. */
-  daysAgo: number;
-};
+export type PastDayMention =
+  | {
+      /** What is left to send to the model. */
+      text: string;
+      /** 0 for today, 1 for yesterday, 2 for the day before yesterday. */
+      daysAgo: number;
+    }
+  /** The message names two different Days, so no single Day is right. */
+  | { severalDays: true };
 
 const PUNCTUATION = String.raw`[\s,.:;!?-]*`;
-const PHRASE = String.raw`(?:on\s+|for\s+)?((?:the\s+)?day\s+before\s+yesterday|yesterday)(?!['’]s\b)\b`;
+const MEAL = String.raw`(?:breakfast|brunch|lunch|dinner|supper)`;
+// "yesterday's" and "yesterday-ish" are other words: "yesterday's leftover
+// pizza" was eaten today. A time of day or meal name may follow:
+// "2 eggs yesterday afternoon", "pizza yesterday for dinner".
+const PHRASE =
+  String.raw`(?:on\s+|for\s+)?((?:the\s+)?day\s+before\s+yesterday|yesterday)(?![-'’]\w)\b` +
+  String.raw`(?:\s+(?:morning|afternoon|evening|night|(?:for|at)\s+${MEAL}))?`;
 // Only at the start or the end of the message counts: "yesterday I had…",
 // "…2 eggs yesterday". In the middle it rarely says when the Meal was eaten.
-// "Yesterday's" is never a past Day: "yesterday's leftover pizza" was eaten today.
 const AT_START = new RegExp(String.raw`^${PUNCTUATION}${PHRASE}${PUNCTUATION}`, "i");
 // "…same as yesterday", "…like on yesterday", "…from the day before yesterday"
 // compare with an earlier Day instead. "before" stops "the day before
@@ -26,13 +34,21 @@ const NOT_A_PAST_MEAL = /\b(?:today|tonight|this\s+(?:morning|afternoon|evening)
 /**
  * Finds "yesterday" (or "the day before yesterday") in a Meal description,
  * deterministically, so the Day never depends on the model. When in doubt the
- * Meal stays on today; the reply always names the Day it was logged to.
+ * Meal stays on today.
  */
 export function readPastDay(description: string): PastDayMention {
-  const today = { text: description, daysAgo: 0 };
-  const match = AT_START.exec(description) ?? AT_END.exec(description);
-  if (!match || NOT_A_PAST_MEAL.test(description)) return today;
+  if (NOT_A_PAST_MEAL.test(description)) return { text: description, daysAgo: 0 };
+  const start = AT_START.exec(description);
+  const end = AT_END.exec(description);
+  if (!start && !end) return { text: description, daysAgo: 0 };
+
+  const [startDaysAgo, endDaysAgo] = [start, end].map((match) => match && daysAgoOf(match[1]!));
+  if (startDaysAgo && endDaysAgo && startDaysAgo !== endDaysAgo) return { severalDays: true };
 
   const text = description.replace(AT_START, "").replace(AT_END, "").trim();
-  return { text, daysAgo: /before/i.test(match[1]!) ? 2 : 1 };
+  return { text, daysAgo: (startDaysAgo ?? endDaysAgo)! };
+}
+
+function daysAgoOf(phrase: string): number {
+  return /before/i.test(phrase) ? 2 : 1;
 }

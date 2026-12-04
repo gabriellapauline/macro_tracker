@@ -6,15 +6,16 @@ const AREAS = ["Africa", "America", "Antarctica", "Arctic", "Asia", "Atlantic", 
 /**
  * Turns what a User typed after /timezone (a city such as "Kuala Lumpur", or an
  * IANA name such as "Europe/London") into an IANA time zone, with no network
- * call. Null when nothing matches. Abbreviations ("EST") and UTC offsets
- * ("+08:00") are refused on purpose: they don't follow daylight saving.
+ * call. Null when nothing matches. Abbreviations ("EST") and fixed offsets
+ * ("+08:00", "Etc/GMT+8", "SystemV/EST5") are refused on purpose: they don't
+ * follow daylight saving, and Etc/GMT+8 is UTC-8, the reverse of what it looks like.
  */
 export function resolveTimeZone(query: string): string | null {
-  const trimmed = query.trim();
+  const trimmed = withoutAccents(query.trim()); // "São Paulo" → "Sao Paulo"
   if (!trimmed) return null;
 
   const underscored = trimmed.replace(/\s+/g, "_"); // "America/New York" → "America/New_York"
-  if (trimmed.includes("/") || /^(utc|gmt)$/i.test(trimmed)) return validTimeZone(underscored);
+  if (trimmed.includes("/") || /^(utc|gmt)$/i.test(trimmed)) return placeTimeZone(underscored);
 
   const wanted = normalise(trimmed);
   const listed = Intl.supportedValuesOf("timeZone").find((zone) => normalise(zone.split("/").at(-1)!) === wanted);
@@ -23,7 +24,7 @@ export function resolveTimeZone(query: string): string | null {
   // The runtime's list can lag the IANA database (it has Asia/Calcutta, not
   // Asia/Kolkata), but the runtime still knows the newer names.
   for (const area of AREAS) {
-    const zone = validTimeZone(`${area}/${underscored}`);
+    const zone = placeTimeZone(`${area}/${underscored}`);
     if (zone) return zone;
   }
   return null;
@@ -42,14 +43,12 @@ export function timeZoneAt(latitude: number, longitude: number): string | null {
 }
 
 /**
- * The runtime's name for an IANA time zone, or null if it isn't one we accept.
- * Fixed offsets are refused: "+08:00" isn't an IANA name, and "Etc/GMT+8" is
- * UTC-8, the reverse of what it looks like.
+ * The runtime's name for the time zone of a place (one the runtime lists, which
+ * leaves out every fixed offset), or UTC. Null for anything else.
  */
-function validTimeZone(name: string): string | null {
-  if (!/^[A-Za-z]/.test(name)) return null;
+function placeTimeZone(name: string): string | null {
   const zone = runtimeName(name);
-  return zone && /^Etc\/GMT[+-]/i.test(zone) ? null : zone;
+  return zone && (zone === "UTC" || Intl.supportedValuesOf("timeZone").includes(zone)) ? zone : null;
 }
 
 /** The runtime's name for a time zone, or null if the runtime doesn't know it. */
@@ -64,4 +63,8 @@ function runtimeName(name: string): string | null {
 /** "Kuala Lumpur", "kuala_lumpur" and "KUALA-LUMPUR" all become "kualalumpur"; "St. John's" becomes "stjohns". */
 function normalise(name: string): string {
   return name.toLowerCase().replace(/[\s_.'’-]+/g, "");
+}
+
+function withoutAccents(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "");
 }

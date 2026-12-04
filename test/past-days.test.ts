@@ -113,6 +113,37 @@ describe("logging a Meal for a past Day", () => {
     }
   });
 
+  it("understands a time of day or a meal name after 'yesterday'", async () => {
+    const bot = await createTestBot({ "2 eggs": twoEggs, pizza: egg, "I had 2 eggs": twoEggs });
+    const now = new Date("2026-12-04T06:00:00Z");
+
+    for (const text of ["2 eggs yesterday afternoon", "pizza yesterday for dinner", "Yesterday morning, I had 2 eggs"]) {
+      const replies = await bot.handle(privateText(111, text), now);
+      expect(replies[0]!.text, text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
+    }
+  });
+
+  it("logs nothing and asks for one message per Day when a message names two different Days", async () => {
+    const bot = await createTestBot({}); // the scripted model throws if it is asked anything
+
+    const replies = await bot.handle(
+      privateText(111, "yesterday, eggs. Toast the day before yesterday"),
+      new Date("2026-12-04T06:00:00Z"),
+    );
+
+    expect(replies).toEqual([
+      { text: "That mentions more than one Day. Please send each Day's Meal as its own message." },
+    ]);
+  });
+
+  it("doesn't read a word that only starts with 'yesterday' as a past Day", async () => {
+    const bot = await createTestBot({ "yesterday-ish eggs": twoEggs });
+
+    const replies = await bot.handle(privateText(111, "yesterday-ish eggs"), new Date("2026-12-04T06:00:00Z"));
+
+    expect(replies[0]!.text).toMatch(/^Logged:/);
+  });
+
   it("takes out every mention of the past Day before asking the model", async () => {
     const bot = await createTestBot({ "2 eggs": twoEggs });
     const now = new Date("2026-12-04T06:00:00Z");

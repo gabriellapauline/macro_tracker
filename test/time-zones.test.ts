@@ -83,6 +83,25 @@ describe("setting a time zone", () => {
     expect(replies[0]!.text).toMatch(/^I couldn't find a time zone for "Etc\/GMT\+8"/);
   });
 
+  it("doesn't take the runtime's other fixed-offset zones either", async () => {
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, "/timezone SystemV/EST5"), new Date("2026-12-04T14:05:00Z"));
+
+    expect(replies[0]!.text).toMatch(/^I couldn't find a time zone for "SystemV\/EST5"/);
+  });
+
+  it("matches city names typed with accents", async () => {
+    const bot = await createTestBot({});
+    const now = new Date("2026-12-04T14:05:00Z");
+
+    const saoPaulo = await bot.handle(privateText(111, "/timezone São Paulo"), now);
+    const zurich = await bot.handle(privateText(111, "/timezone Zürich"), now);
+
+    expect(saoPaulo[0]!.text).toMatch(/^Your time zone is now America\/Sao_Paulo\./);
+    expect(zurich[0]!.text).toMatch(/^Your time zone is now Europe\/Zurich\./);
+  });
+
   it("still takes UTC by name", async () => {
     const bot = await createTestBot({});
 

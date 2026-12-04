@@ -10,6 +10,7 @@ import {
   IMPLAUSIBLE_NUTRITION,
   loggedFoodEntries,
   NO_FOOD_FOUND,
+  SEVERAL_DAYS,
   TELEGRAM_MAX_MESSAGE_LENGTH,
   TOO_MANY_FOODS,
 } from "./replies.ts";
@@ -24,7 +25,9 @@ export async function logTextMeal(
   meal: { userId: number; text: string; now: Date },
 ): Promise<Reply[]> {
   const { db, model } = deps;
-  const { text, daysAgo } = readPastDay(meal.text);
+  const mention = readPastDay(meal.text);
+  if ("severalDays" in mention) return [{ text: SEVERAL_DAYS }];
+  const { text, daysAgo } = mention;
   if (!text) return [{ text: NO_FOOD_FOUND }];
   const estimates = await model.splitMeal({ text });
   if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];

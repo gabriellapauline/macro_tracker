@@ -14,6 +14,8 @@ export const IMPLAUSIBLE_NUTRITION =
 export const TOO_MANY_FOODS =
   "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages.";
 
+export const SEVERAL_DAYS = "That mentions more than one Day. Please send each Day's Meal as its own message.";
+
 /** A Meal logged to an earlier Day than today. */
 export type PastDay = { day: string; daysAgo: number };
 
