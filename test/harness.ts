@@ -39,13 +39,14 @@ export async function createRecordingTestBot(
 
 /** Records every method call on `model`, whatever methods the port grows. */
 function recording(model: ModelPort, calls: { method: string; args: unknown[] }[]): ModelPort {
-  return new Proxy(model, {
-    get(target, property, receiver) {
-      const value: unknown = Reflect.get(target, property, receiver);
+  // An empty target, so a frozen model still works (a Proxy must return read-only properties unchanged).
+  return new Proxy({} as ModelPort, {
+    get(_, property) {
+      const value: unknown = Reflect.get(model, property, model);
       if (typeof value !== "function") return value;
       return (...args: unknown[]) => {
         calls.push({ method: String(property), args });
-        return value.apply(target, args);
+        return value.apply(model, args);
       };
     },
   });
