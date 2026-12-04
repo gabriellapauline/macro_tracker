@@ -27,3 +27,7 @@ export async function createTestBot(script: Record<string, FoodEntryEstimate[]>)
 export function privateText(userId: number, text: string): Incoming {
   return { kind: "text", chat: { type: "private" }, from: { id: userId }, text };
 }
+
+export function privateLocation(userId: number, latitude: number, longitude: number): Incoming {
+  return { kind: "location", chat: { type: "private" }, from: { id: userId }, latitude, longitude };
+}

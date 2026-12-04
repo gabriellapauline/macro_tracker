@@ -23,6 +23,15 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     for (const reply of replies) await ctx.reply(reply.text);
   });
 
+  bot.on("message:location", async (ctx) => {
+    const { latitude, longitude } = ctx.message.location;
+    const replies = await core.handle(
+      { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude },
+      new Date(ctx.message.date * 1000),
+    );
+    for (const reply of replies) await ctx.reply(reply.text);
+  });
+
   bot.catch((err) => {
     console.error("Error handling update", err.error);
     void err.ctx.reply("Sorry, something went wrong. Please try again.").catch(() => {});

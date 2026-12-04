@@ -13,3 +13,12 @@ export async function ensureUser(db: Queryable, userId: number): Promise<User> {
   );
   return { id: userId, timeZone: rows[0]?.time_zone ?? DEFAULT_TIME_ZONE };
 }
+
+/** Stores the User's IANA time zone, creating the User on first contact. */
+export async function setTimeZone(db: Queryable, userId: number, timeZone: string): Promise<void> {
+  await db.query(
+    `INSERT INTO users (telegram_id, time_zone) VALUES ($1, $2)
+     ON CONFLICT (telegram_id) DO UPDATE SET time_zone = EXCLUDED.time_zone`,
+    [userId, timeZone],
+  );
+}

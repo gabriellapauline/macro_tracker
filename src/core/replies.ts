@@ -1,3 +1,4 @@
+import { dayOf } from "./days.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { Macros, Nutrition } from "./nutrition.ts";
 
@@ -32,4 +33,34 @@ export function formatNutrition(n: Nutrition): string {
 
 function formatMacros(m: Macros): string {
   return `${Math.round(m.protein)}p ${Math.round(m.carbohydrate)}c ${Math.round(m.fat)}f`;
+}
+
+const TIME_ZONE_HOW_TO = 'send /timezone with a city, e.g. "/timezone London", or share your location.';
+
+export function timeZoneSet(timeZone: string, now: Date): string {
+  return `Your time zone is now ${timeZone}. ${localTime(timeZone, now)}`;
+}
+
+export function currentTimeZone(timeZone: string, now: Date): string {
+  return `Your time zone is ${timeZone}. ${localTime(timeZone, now)}\nTo change it, ${TIME_ZONE_HOW_TO}`;
+}
+
+export function unknownTimeZone(query: string): string {
+  return `I couldn't find a time zone for "${query}". Try the nearest big city, e.g. "/timezone London", or share your location.`;
+}
+
+export const LOCATION_WITHOUT_TIME_ZONE =
+  'I couldn\'t work out a time zone from that location. Send /timezone with a city instead, e.g. "/timezone London".';
+
+/** e.g. "It's 14:05 on Fri 4 Dec there." */
+function localTime(timeZone: string, now: Date): string {
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return `It's ${time.format(now)} on ${formatDay(dayOf(now, timeZone))} there.`;
+}
+
+/** A Day (YYYY-MM-DD) as Users read it, e.g. "Fri 4 Dec". */
+export function formatDay(day: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
 }
