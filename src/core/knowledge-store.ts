@@ -67,8 +67,12 @@ export async function findOfficialSource(db: Queryable, name: string): Promise<O
       LIMIT $3`,
     [words.join(" "), words.length, CANDIDATES],
   );
-  const match = rows.find((row) => isSameFood(name, { fullName: row.food_name, product: row.product }));
-  return match ? fromRow(match) : null;
+  // Among the names that are this Food, the newest source wins (ADR-0001).
+  const matches = rows
+    .filter((row) => isSameFood(name, { fullName: row.food_name, product: row.product }))
+    .map(fromRow)
+    .sort((a, b) => b.retrievedAt.getTime() - a.retrievedAt.getTime() || Number(b.id) - Number(a.id));
+  return matches[0] ?? null;
 }
 
 /**

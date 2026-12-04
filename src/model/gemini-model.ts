@@ -50,7 +50,8 @@ export function createGeminiModel(apiKey: string): ModelPort {
       if (!answer.facts) return null;
       const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
       const sourceLinks = chunks.flatMap((chunk) => (chunk.web?.uri ? [chunk.web.uri] : []));
-      const searchedUrls = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
+      const resolved = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
+      const searchedUrls = resolved.filter((url) => url !== null);
       const facts = toOfficialFacts(answer, searchedUrls);
       if (!facts) console.warn(`Gemini's URL for ${name} wasn't among its search results`, answer.facts.url, searchedUrls);
       return facts;
@@ -59,10 +60,11 @@ export function createGeminiModel(apiKey: string): ModelPort {
 }
 
 /**
- * Where a grounding redirect link leads; the link itself if it doesn't
- * redirect. Tries HEAD first, then GET, in case HEAD isn't answered with the redirect.
+ * Where a grounding redirect link leads; null if that can't be found out, so
+ * the expiring redirect link itself is never stored as a source. Tries HEAD
+ * first, then GET, in case HEAD isn't answered with the redirect.
  */
-async function followRedirect(link: string, signal?: AbortSignal): Promise<string> {
+async function followRedirect(link: string, signal?: AbortSignal): Promise<string | null> {
   for (const method of ["HEAD", "GET"]) {
     try {
       const timeout = AbortSignal.timeout(5000);
@@ -78,5 +80,5 @@ async function followRedirect(link: string, signal?: AbortSignal): Promise<strin
       // try the next method
     }
   }
-  return link;
+  return null;
 }

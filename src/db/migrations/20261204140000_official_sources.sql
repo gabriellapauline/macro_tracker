@@ -18,7 +18,9 @@ CREATE TABLE official_sources (
   -- Null when the source gives no Calories; they are then worked out as 4/4/9.
   calories     numeric CHECK (calories >= 0),
   url          text,
-  retrieved_at timestamptz NOT NULL
+  retrieved_at timestamptz NOT NULL,
+  -- A brand's or restaurant's published facts are always linked.
+  CHECK (kind <> 'brand' OR url IS NOT NULL)
 );
 -- Rows are never updated, so a Food Entry keeps the source it was logged with;
 -- when several match a Food, the newest wins.

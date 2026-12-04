@@ -24,18 +24,17 @@ export async function resolveFoodEntries(
   const { db, model } = deps;
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
-  const toSearch = new Map<string, string>();
+  const names = new Map<string, string>();
   for (const estimate of estimates) {
     const key = keyOf(estimate.name);
-    if (!canHaveOfficialSource(estimate) || key === "" || sources.has(key)) continue;
-    const stored = await lookUp(db, estimate.name);
-    sources.set(key, stored);
-    if (!stored) toSearch.set(key, estimate.name);
+    if (canHaveOfficialSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
   }
+  await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name))));
+  const toSearch = [...names].filter(([key]) => !sources.get(key));
 
   // Searches are slow and paid, so a Meal's searches run together and are capped.
   await Promise.all(
-    [...toSearch].slice(0, MAX_SEARCHES_PER_MEAL).map(async ([key, name]) => {
+    toSearch.slice(0, MAX_SEARCHES_PER_MEAL).map(async ([key, name]) => {
       const facts = await search(model, name);
       if (!facts) return;
       // Stored either way, since they are a brand's own facts; but a search can
@@ -109,6 +108,9 @@ async function save(db: Db, facts: OfficialFacts): Promise<OfficialSource | null
   const { brand, product, ...rest } = facts;
   const names = foodNames(brand, product);
   try {
+    // Facts already stored (e.g. a related Food found again) aren't stored twice.
+    const stored = await findOfficialSource(db, names.foodName);
+    if (stored && isSameFacts(stored, facts)) return stored;
     return await saveOfficialSource(db, { ...rest, ...names, retrievedAt: new Date() });
   } catch (error) {
     console.error(`Saving the Official Source for ${names.foodName} failed`, error);
@@ -127,7 +129,25 @@ function foodNames(brand: string, product: string): { foodName: string; product:
   const startsWithBrand =
     brandWords.length > 0 && brandWords.every((word, i) => productWords[i] === word);
   if (!startsWithBrand) return { foodName: brandWords.length > 0 ? `${brand} ${product}` : product, product };
+  // Cut the brand off the product name as the source spells it.
+  const tokens = product.trim().split(/\s+/);
+  for (let k = 1; k < tokens.length; k++) {
+    if (keyOf(tokens.slice(0, k).join(" ")) === brandWords.join(" ")) {
+      return { foodName: product, product: tokens.slice(k).join(" ") };
+    }
+  }
   return { foodName: product, product: productWords.slice(brandWords.length).join(" ") || product };
+}
+
+function isSameFacts(source: OfficialSource, facts: OfficialFacts): boolean {
+  return (
+    source.url === facts.url &&
+    source.serving === facts.serving &&
+    source.protein === facts.protein &&
+    source.carbohydrate === facts.carbohydrate &&
+    source.fat === facts.fat &&
+    source.calories === facts.calories
+  );
 }
 
 function isPlausible(facts: OfficialFacts): boolean {
