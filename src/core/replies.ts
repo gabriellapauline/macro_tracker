@@ -14,16 +14,23 @@ export const IMPLAUSIBLE_NUTRITION =
 export const TOO_MANY_FOODS =
   "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages.";
 
-/** The "Logged:" block listing each Food Entry of a Meal. */
-export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
+/** A Meal logged to an earlier Day than today. */
+export type PastDay = { day: string; daysAgo: number };
+
+/** The "Logged:" block listing each Food Entry of a Meal, naming the Day when it isn't today. */
+export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay): string {
   return [
-    "Logged:",
+    pastDay ? `Logged to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}:` : "Logged:",
     ...foodEntries.map((entry) => `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate)`),
   ].join("\n");
 }
 
-export function dayTotalLine(total: Nutrition): string {
-  return `Day total: ${formatNutrition(total)}`;
+export function dayTotalLine(total: Nutrition, pastDay?: PastDay): string {
+  return `Day total${pastDay ? ` (${formatDay(pastDay.day)})` : ""}: ${formatNutrition(total)}`;
+}
+
+function daysAgoName(daysAgo: number): string {
+  return daysAgo === 1 ? "yesterday" : daysAgo === 2 ? "the day before yesterday" : `${daysAgo} days ago`;
 }
 
 /** e.g. "30p 80c 20f · 620 kcal" */
