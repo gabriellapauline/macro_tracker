@@ -48,14 +48,26 @@ import {
  * command or "cancel", replaced by tapping another Edit, and expires after
  * EDIT_WINDOW_MS, so a forgotten tap can't swallow a Meal sent later. A late
  * reply that can only be an edit ("half", "delete") gets told the edit expired
- * instead of being logged as a Meal.
+ * instead of being logged as a Meal. If applying the edit fails (the model or
+ * database is down), the edit stays pending so the User can retry.
  */
 
 /** How long after tapping Edit the next message still counts as the edit. */
 export const EDIT_WINDOW_MS = 15 * 60_000;
 
+/** Allowed slack between Telegram's clock (messages) and ours (taps). */
+const CLOCK_SKEW_MS = 5_000;
+
 /** Longest quantity accepted from the model, so a runaway answer can't flood the reply. */
 const MAX_QUANTITY_LENGTH = 60;
+
+/**
+ * Plausible range for a Portion Correction's scale. Outside it the reading is
+ * almost certainly wrong (e.g. the model returning 300 for "300g" after
+ * "1 plate"), and a wrong Day total is worse than asking again.
+ */
+const MIN_SCALE = 0.01;
+const MAX_SCALE = 50;
 
 type Deps = { db: Db; model: ModelPort };
 
@@ -91,15 +103,32 @@ export async function continueEdit(
   const pending = await takePendingEdit(db, message.userId);
   // "half" or "remove the coke" without a tap is still an edit; never log it as a Meal.
   if (!pending) return isClearlyAnEdit(text) ? [{ text: TAP_EDIT_FIRST }] : null;
-  const expired = message.now.getTime() - pending.startedAt.getTime() > EDIT_WINDOW_MS;
-  const entry = expired ? null : await findFoodEntry(db, message.userId, pending.foodEntryId);
-  // A late "half" or "delete" is still meant as the edit; never log it as a Meal.
-  if (!entry) return isClearlyAnEdit(text) ? [{ text: EDIT_EXPIRED }] : null;
+
+  const elapsed = message.now.getTime() - pending.startedAt.getTime();
+  if (elapsed < -CLOCK_SKEW_MS) {
+    // Sent before the tap was handled (a backlog after downtime), so it can't be the
+    // reply to the edit prompt. Keep the edit for the message that is.
+    await startPendingEdit(db, message.userId, pending.foodEntryId, pending.startedAt);
+    return null;
+  }
+  const entry = await findFoodEntry(db, message.userId, pending.foodEntryId);
+  if (!entry || elapsed > EDIT_WINDOW_MS) {
+    if (isCancel(text)) return [{ text: EDIT_CANCELLED }];
+    // A late "half", "delete" or "2 plates" is still meant as the edit; never log it as a Meal.
+    const meantAsEdit = isClearlyAnEdit(text) || (entry !== null && readSimplePortion(entry.quantity, text) !== null);
+    return meantAsEdit ? [{ text: EDIT_EXPIRED }] : null;
+  }
 
   if (isCancel(text)) return [{ text: EDIT_CANCELLED }];
-  const deletion = readDelete(text);
-  if (deletion) return deleteFor(db, message.userId, entry, deletion);
-  return correctPortion(deps, message.userId, entry, text);
+  try {
+    const deletion = readDelete(text);
+    if (deletion) return await deleteFor(db, message.userId, entry, deletion);
+    return await correctPortion(deps, message.userId, entry, text);
+  } catch (error) {
+    // The model or database failed: keep the edit pending so "try again" retries the edit.
+    await startPendingEdit(db, message.userId, entry.id, pending.startedAt);
+    throw error;
+  }
 }
 
 async function deleteFor(
@@ -118,8 +147,8 @@ async function deleteFor(
   if (request.target === "named") {
     const matches = entriesNamed(await mealFoodEntries(db, userId, tapped.mealId), request.name);
     if (matches.length === 0) return [{ text: foodNotInMeal(request.name) }];
-    if (matches.length > 1 && !matches.some((e) => e.id === tapped.id)) return [{ text: severalFoodsMatch(request.name) }];
-    target = matches.length === 1 ? matches[0]! : tapped;
+    if (matches.length > 1) return [{ text: severalFoodsMatch(request.name) }];
+    target = matches[0]!;
   }
   if (!(await deleteFoodEntry(db, userId, target.id))) return [{ text: FOOD_ENTRY_NOT_FOUND }];
   return withDayTotal(db, userId, tapped.day, foodEntryDeleted(target));
@@ -145,7 +174,7 @@ function rescale(entry: Nutrition, portion: { quantity: string; scale: number })
   const quantity = portion.quantity.trim();
   if (!quantity || quantity.length > MAX_QUANTITY_LENGTH) return null;
   const { scale } = portion;
-  if (!Number.isFinite(scale) || scale <= 0) return null;
+  if (!Number.isFinite(scale) || scale < MIN_SCALE || scale > MAX_SCALE) return null;
   const nutrition = {
     protein: entry.protein * scale,
     carbohydrate: entry.carbohydrate * scale,

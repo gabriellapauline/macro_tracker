@@ -158,6 +158,15 @@ describe("a Portion Correction", () => {
     },
   );
 
+  it.each([300, 0.001])("leaves the Food Entry unchanged when the model gives an implausible scale of %s", async (scale) => {
+    const { bot, meal } = await logLunch({ "300g": { kind: "portion", quantity: "300 g", scale } });
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "300g"), later(2));
+
+    expect(replies[0]!.text).toContain("left Chicken rice as it was");
+  });
+
   it("says politely that Nutrition Corrections aren't supported yet, and changes nothing", async () => {
     const { bot, meal } = await logLunch({ "it has 40g protein": { kind: "nutrition" } });
 
@@ -251,6 +260,49 @@ describe("deleting", () => {
 
     expect(replies[0]!.text).toContain("Deleted Fried Eggs (2).");
   });
+
+  it("asks which food when a name matches several, even if the tapped one is among them", async () => {
+    const bot = await createTestBot({
+      "egg rice and coke": [
+        { name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 },
+        { name: "Rice", quantity: "1 bowl", protein: 4, carbohydrate: 45, fat: 0, calories: 200 },
+        { name: "Coke", quantity: "330 ml", protein: 0, carbohydrate: 35, fat: 0, calories: 140 },
+      ],
+    });
+    const [meal] = await bot.handle(privateText(111, "egg rice and coke"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "remove the egg and rice"), later(2));
+
+    expect(replies[0]!.text).toContain("More than one food");
+  });
+
+  it("matches names with accents", async () => {
+    const bot = await createTestBot({
+      "pao de queijo and pizza": [
+        { name: "Pão de queijo", quantity: "3", protein: 6, carbohydrate: 30, fat: 12, calories: 250 },
+        { name: "Pizza", quantity: "1 slice", protein: 12, carbohydrate: 35, fat: 10, calories: 285 },
+      ],
+    });
+    const [meal] = await bot.handle(privateText(111, "pao de queijo and pizza"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 1)), later(1));
+    const replies = await bot.handle(privateText(111, "remove the pao"), later(2));
+
+    expect(replies[0]!.text).toContain("Deleted Pão de queijo (3).");
+  });
+
+  it.each(["delete all", "remove the whole thing", "delete them", "delete it :)"])(
+    'reads "%s" as a deletion, not a food name',
+    async (reply) => {
+      const { bot, meal } = await logLunch();
+
+      await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+      const replies = await bot.handle(privateText(111, reply), later(2));
+
+      expect(replies[0]!.text).toMatch(/^Deleted /);
+    },
+  );
 
   it('understands "delete it, please"', async () => {
     const { bot, meal } = await logLunch();
@@ -353,6 +405,45 @@ describe("the pending edit", () => {
     expect(remove[0]!.text).toContain("tap Edit");
     expect(half[0]!.text).toContain("tap Edit");
     expect(constructor).toBeNull(); // an ordinary word goes on to be logged, and the fake model has no answer
+  });
+
+  it("says the edit expired when a late reply is a new amount in the Food Entry's unit", async () => {
+    const { bot, meal } = await logLunch(); // the scripted model throws if asked to split "2 plates"
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "2 plates"), later(17));
+
+    expect(replies[0]!.text).toContain("Tap Edit again");
+  });
+
+  it('acknowledges a late "cancel" without asking for a tap', async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "cancel"), later(17));
+
+    expect(replies[0]!.text).toBe("OK, nothing changed.");
+  });
+
+  it("doesn't take over a message sent before the tap was handled, e.g. from a backlog after downtime", async () => {
+    const { bot, meal } = await logLunch({ "300g": { kind: "portion", quantity: "300 g", scale: 1.5 } });
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(30)); // handled late, stamped with server time
+    const backlog = await bot.handle(privateText(111, "egg"), later(10)); // sent before the tap was handled
+    const reply = await bot.handle(privateText(111, "300g"), later(31));
+
+    expect(backlog[0]!.text).toContain("Logged:");
+    expect(reply[0]!.text).toContain("Updated the portion of Chicken rice to 300 g");
+  });
+
+  it("keeps the edit pending when reading the reply fails, so the User can retry", async () => {
+    const { bot, meal } = await logLunch(); // the scripted model throws on "300 g"
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    await expect(bot.handle(privateText(111, "300 g"), later(2))).rejects.toThrow();
+    const retry = await bot.handle(privateText(111, "half"), later(3));
+
+    expect(retry[0]!.text).toContain("Updated the portion of Chicken rice to 0.5 plate");
   });
 
   it("is replaced by tapping another Edit button", async () => {

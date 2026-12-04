@@ -30,7 +30,11 @@ export function readDelete(reply: string): DeleteRequest | null {
   if (!match) return null;
   const rest = match[1]!.trim();
   // Only a reply that is wholly about the Meal deletes it: "remove the egg from my meal" names the egg.
-  if (/^(?:(?:the|this|my) )?(?:(?:whole|entire) )?meal$|^everything$|^it all$|^all of it$/.test(rest)) {
+  if (
+    /^(?:(?:the|this|my) )?(?:(?:whole|entire) )?meal$/.test(rest) ||
+    /^(?:the )?(?:whole|entire) thing$/.test(rest) ||
+    /^(?:everything|it all|all|all of it|all of them|them|both)$/.test(rest)
+  ) {
     return { target: "meal" };
   }
   const name = rest
@@ -46,17 +50,24 @@ export function readDelete(reply: string): DeleteRequest | null {
  * matched by whole words. An exact name match wins over partial ones.
  */
 export function entriesNamed<T extends { name: string }>(entries: T[], named: string): T[] {
-  const exact = entries.filter((e) => e.name.toLowerCase() === named);
+  const exact = entries.filter((e) => plain(e.name) === plain(named));
   if (exact.length > 0) return exact;
   const namedWords = words(named);
   return entries.filter((e) => {
-    const entryWords = words(e.name.toLowerCase());
+    const entryWords = words(e.name);
     return containsAll(entryWords, namedWords) || containsAll(namedWords, entryWords);
   });
 }
 
+/** Lower case without accents, so "pao" matches "Pão". */
+function plain(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
 function words(text: string): string[] {
-  return text.split(/[^a-z0-9]+/).filter(Boolean);
+  return plain(text)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 }
 
 function containsAll(haystack: string[], needles: string[]): boolean {
@@ -65,12 +76,12 @@ function containsAll(haystack: string[], needles: string[]): boolean {
 }
 
 /**
- * Whether a reply can only be meant as an edit (a deletion, "cancel", or a
- * ratio like "half"), so it mustn't be logged as a Meal even when no edit is pending.
+ * Whether a reply can only be meant as an edit (a deletion, or a ratio like
+ * "half"), so it mustn't be logged as a Meal even when no edit is pending.
  */
 export function isClearlyAnEdit(reply: string): boolean {
   const text = normalise(reply);
-  return isCancel(text) || readDelete(text) !== null || RATIO_WORDS.has(text) || multiplier(text) !== undefined;
+  return readDelete(text) !== null || RATIO_WORDS.has(text) || multiplier(text) !== undefined;
 }
 
 // A Map, not an object literal, so replies like "constructor" don't find inherited keys.
@@ -132,11 +143,11 @@ function formatNumber(n: number): string {
   return String(Number(n.toFixed(2)));
 }
 
-/** Lower case, single spaces, no trailing punctuation. */
+/** Lower case, single spaces, no trailing punctuation or emoji. */
 function normalise(text: string): string {
   return text
     .toLowerCase()
     .replace(/\s+/g, " ")
-    .replace(/[.!?]+$/, "")
+    .replace(/[^\p{L}\p{N}×]+$/u, "")
     .trim();
 }
