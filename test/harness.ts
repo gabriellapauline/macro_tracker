@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { onTestFinished } from "vitest";
-import { createBotCore, type Incoming } from "../src/core/bot.ts";
+import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
 import type { FoodEntryEstimate, ModelPort } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
@@ -26,4 +26,13 @@ export async function createTestBot(script: Record<string, FoodEntryEstimate[]>)
 
 export function privateText(userId: number, text: string): Incoming {
   return { kind: "text", chat: { type: "private" }, from: { id: userId }, text };
+}
+
+export function privateLocation(
+  userId: number,
+  latitude: number,
+  longitude: number,
+  shared: LocationShare["shared"] = "once",
+): Incoming {
+  return { kind: "location", chat: { type: "private" }, from: { id: userId }, latitude, longitude, shared };
 }

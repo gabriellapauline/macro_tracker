@@ -1,14 +1,16 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
-import { dayOf } from "./days.ts";
+import { addDays, dayOf } from "./days.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
+import { readPastDay } from "./past-days.ts";
 import {
   dayTotalLine,
   IMPLAUSIBLE_NUTRITION,
   loggedFoodEntries,
   NO_FOOD_FOUND,
+  SEVERAL_DAYS,
   TELEGRAM_MAX_MESSAGE_LENGTH,
   TOO_MANY_FOODS,
 } from "./replies.ts";
@@ -23,20 +25,26 @@ export async function logTextMeal(
   meal: { userId: number; text: string; now: Date },
 ): Promise<Reply[]> {
   const { db, model } = deps;
-  const estimates = await model.splitMeal({ text: meal.text });
+  const mention = readPastDay(meal.text);
+  if ("severalDays" in mention) return [{ text: SEVERAL_DAYS }];
+  const { text, daysAgo } = mention;
+  if (!text) return [{ text: NO_FOOD_FOUND }];
+  const estimates = await model.splitMeal({ text });
   if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
   const foodEntries = estimates.map(toFoodEntry);
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
-  const logged = loggedFoodEntries(foodEntries);
+  const user = await ensureUser(db, meal.userId);
+  const day = addDays(dayOf(meal.now, user.timeZone), -daysAgo);
+  const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
+
+  const logged = loggedFoodEntries(foodEntries, pastDay);
   if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
 
-  const user = await ensureUser(db, meal.userId);
-  const day = dayOf(meal.now, user.timeZone);
   await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
 
-  return [{ text: `${logged}\n\n${dayTotalLine(total)}` }];
+  return [{ text: `${logged}\n\n${dayTotalLine(total, pastDay)}` }];
 }
 
 /**

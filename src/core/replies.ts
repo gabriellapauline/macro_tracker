@@ -1,3 +1,4 @@
+import { dayOf } from "./days.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { Macros, Nutrition } from "./nutrition.ts";
 
@@ -13,16 +14,25 @@ export const IMPLAUSIBLE_NUTRITION =
 export const TOO_MANY_FOODS =
   "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages.";
 
-/** The "Logged:" block listing each Food Entry of a Meal. */
-export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
+export const SEVERAL_DAYS = "That mentions more than one Day. Please send each Day's Meal as its own message.";
+
+/** A Meal logged to an earlier Day than today. */
+export type PastDay = { day: string; daysAgo: number };
+
+/** The "Logged:" block listing each Food Entry of a Meal, naming the Day when it isn't today. */
+export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay): string {
   return [
-    "Logged:",
+    pastDay ? `Logged to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}:` : "Logged:",
     ...foodEntries.map((entry) => `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate)`),
   ].join("\n");
 }
 
-export function dayTotalLine(total: Nutrition): string {
-  return `Day total: ${formatNutrition(total)}`;
+export function dayTotalLine(total: Nutrition, pastDay?: PastDay): string {
+  return `Day total${pastDay ? ` (${formatDay(pastDay.day)})` : ""}: ${formatNutrition(total)}`;
+}
+
+function daysAgoName(daysAgo: number): string {
+  return daysAgo === 1 ? "yesterday" : daysAgo === 2 ? "the day before yesterday" : `${daysAgo} days ago`;
 }
 
 /** e.g. "30p 80c 20f · 620 kcal" */
@@ -32,4 +42,46 @@ export function formatNutrition(n: Nutrition): string {
 
 function formatMacros(m: Macros): string {
   return `${Math.round(m.protein)}p ${Math.round(m.carbohydrate)}c ${Math.round(m.fat)}f`;
+}
+
+const TIME_ZONE_HOW_TO = 'send /timezone with a city, e.g. "/timezone London", or share your location.';
+
+export function timeZoneSet(timeZone: string, now: Date): string {
+  return `Your time zone is now ${timeZoneName(timeZone)}. ${localTime(timeZone, now)}`;
+}
+
+export function currentTimeZone(timeZone: string, now: Date): string {
+  return `Your time zone is ${timeZoneName(timeZone)}. ${localTime(timeZone, now)}\nTo change it, ${TIME_ZONE_HOW_TO}`;
+}
+
+/** Etc/GMT zones (set from a location at sea) read backwards: Etc/GMT-9 is UTC+9, so show that. */
+function timeZoneName(timeZone: string): string {
+  const offset = /^Etc\/GMT([+-])(\d+)$/.exec(timeZone);
+  return offset ? `UTC${offset[1] === "+" ? "-" : "+"}${offset[2]}` : timeZone;
+}
+
+export function unknownTimeZone(query: string): string {
+  // Echo only the start of it: Telegram refuses replies over 4096 characters.
+  const characters = Array.from(query);
+  const shown = characters.length > 50 ? `${characters.slice(0, 50).join("")}…` : query;
+  return `I couldn't find a time zone for "${shown}". Try the nearest big city, e.g. "/timezone London", or share your location.`;
+}
+
+export const LOCATION_NOT_SHARED_ONCE =
+  'To set your time zone from a location, share your current location once (not live), or send /timezone with a city, e.g. "/timezone London".';
+
+export const LOCATION_WITHOUT_TIME_ZONE =
+  'I couldn\'t work out a time zone from that location. Send /timezone with a city instead, e.g. "/timezone London".';
+
+/** e.g. "It's 14:05 on Fri 4 Dec there." */
+function localTime(timeZone: string, now: Date): string {
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return `It's ${time.format(now)} on ${formatDay(dayOf(now, timeZone))} there.`;
+}
+
+/** A Day (YYYY-MM-DD) as Users read it, e.g. "Fri 4 Dec". */
+export function formatDay(day: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
 }
