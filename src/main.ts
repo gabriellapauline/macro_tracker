@@ -13,6 +13,8 @@ import { queueUpdatesPerChat } from "./telegram/update-queue.ts";
 import { registerWebhook, startWebhookServer } from "./telegram/webhook-server.ts";
 
 const config = runConfigFromEnv(process.env);
+// Checked before touching the database, so a typo fails startup before migrations run.
+const modelCallsPerDay = modelCallsPerDayFromEnv();
 
 // Handlers go in first: in a container, node runs as PID 1, which ignores a
 // SIGTERM nothing handles. Until the bot is running a stop signal just exits,
@@ -59,7 +61,7 @@ await migrate(db);
 
 const bot = createTelegramBot(
   config.telegramBotToken,
-  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay: modelCallsPerDayFromEnv() }),
+  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay }),
 );
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.
