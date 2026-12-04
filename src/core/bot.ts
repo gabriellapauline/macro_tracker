@@ -1,6 +1,6 @@
 import type { Db } from "../db/db.ts";
 import { logTextMeal } from "./log-meal.ts";
-import { withModelLimit } from "./model-limit.ts";
+import { createModelLimit } from "./model-limit.ts";
 import type { ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 
@@ -27,10 +27,11 @@ export function createBotCore(deps: {
   /** Model-port calls each User may make per Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY. */
   modelCallsPerDay?: number;
 }): BotCore {
+  const modelLimit = createModelLimit(deps);
   return {
     handle: (incoming, now) =>
       // Every model call a flow makes for this User counts against their daily limit.
-      withModelLimit(deps, { userId: incoming.from.id, now }, (deps) => route(deps, incoming, now)),
+      modelLimit.run({ userId: incoming.from.id, now }, (deps) => route(deps, incoming, now)),
   };
 }
 
