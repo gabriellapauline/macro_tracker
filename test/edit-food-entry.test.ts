@@ -263,6 +263,21 @@ describe("deleting", () => {
 
   it("asks which food when a name matches several, even if the tapped one is among them", async () => {
     const bot = await createTestBot({
+      "two cokes": [
+        { name: "Coke Zero", quantity: "330 ml", protein: 0, carbohydrate: 0, fat: 0, calories: 2 },
+        { name: "Coke Light", quantity: "330 ml", protein: 0, carbohydrate: 0, fat: 0, calories: 1 },
+      ],
+    });
+    const [meal] = await bot.handle(privateText(111, "two cokes"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "remove the coke"), later(2));
+
+    expect(replies[0]!.text).toContain("More than one food");
+  });
+
+  it("deletes nothing when a reply names several foods at once", async () => {
+    const bot = await createTestBot({
       "egg rice and coke": [
         { name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 },
         { name: "Rice", quantity: "1 bowl", protein: 4, carbohydrate: 45, fat: 0, calories: 200 },
@@ -274,7 +289,19 @@ describe("deleting", () => {
     await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
     const replies = await bot.handle(privateText(111, "remove the egg and rice"), later(2));
 
-    expect(replies[0]!.text).toContain("More than one food");
+    expect(replies[0]!.text).toContain("nothing changed");
+  });
+
+  it('doesn\'t delete a Food Entry for a reply that only mentions it, e.g. "remove one of the eggs"', async () => {
+    const bot = await createTestBot(
+      { eggs: [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 0, fat: 10, calories: 140 }] },
+    );
+    const [meal] = await bot.handle(privateText(111, "eggs"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "remove one of the eggs"), later(2));
+
+    expect(replies[0]!.text).toContain("couldn't find");
   });
 
   it("matches names with accents", async () => {
@@ -407,6 +434,16 @@ describe("the pending edit", () => {
     expect(constructor).toBeNull(); // an ordinary word goes on to be logged, and the fake model has no answer
   });
 
+  it('logs a Meal that only starts like a delete, e.g. "Remove-the-crust pizza"', async () => {
+    const bot = await createTestBot({
+      "Remove-the-crust pizza": [{ name: "Pizza", quantity: "1 slice", protein: 12, carbohydrate: 30, fat: 10, calories: 260 }],
+    });
+
+    const replies = await bot.handle(privateText(111, "Remove-the-crust pizza"), NOON);
+
+    expect(replies[0]!.text).toContain("Logged:");
+  });
+
   it("says the edit expired when a late reply is a new amount in the Food Entry's unit", async () => {
     const { bot, meal } = await logLunch(); // the scripted model throws if asked to split "2 plates"
 
@@ -425,15 +462,56 @@ describe("the pending edit", () => {
     expect(replies[0]!.text).toBe("OK, nothing changed.");
   });
 
-  it("doesn't take over a message sent before the tap was handled, e.g. from a backlog after downtime", async () => {
-    const { bot, meal } = await logLunch({ "300g": { kind: "portion", quantity: "300 g", scale: 1.5 } });
+  // Taps are stamped with the server's clock and messages with Telegram's send time,
+  // so after downtime a backlog message can look older than the tap it follows.
+  it("doesn't take over a Meal sent long before the tap was handled, e.g. from a backlog after downtime", async () => {
+    const { bot, meal } = await logLunch();
 
-    await bot.handle(buttonTap(111, editData(meal, 0)), later(30)); // handled late, stamped with server time
-    const backlog = await bot.handle(privateText(111, "egg"), later(10)); // sent before the tap was handled
-    const reply = await bot.handle(privateText(111, "300g"), later(31));
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(60)); // handled late
+    const backlog = await bot.handle(privateText(111, "egg"), later(30)); // sent before it
 
     expect(backlog[0]!.text).toContain("Logged:");
-    expect(reply[0]!.text).toContain("Updated the portion of Chicken rice to 300 g");
+  });
+
+  it("doesn't log a backlog reply to the edit as a Meal", async () => {
+    const { bot, meal } = await logLunch(); // the scripted model throws if asked to split "half"
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(60)); // tapped at 1, handled at 60
+    const replies = await bot.handle(privateText(111, "half"), later(2));
+
+    expect(replies[0]!.text).toContain("Tap Edit again");
+  });
+
+  it("applies a reply that looks a few seconds older than the tap, from clock drift", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), new Date(later(1).getTime() + 10_000));
+    const replies = await bot.handle(privateText(111, "half"), new Date(later(1).getTime() + 3_000));
+
+    expect(replies[0]!.text).toContain("Updated the portion of Chicken rice to 0.5 plate");
+  });
+
+  it("applies an edit at most once when the same reply arrives twice at once", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    await Promise.all([bot.handle(privateText(111, "half"), later(2)), bot.handle(privateText(111, "half"), later(2))]);
+    const next = await bot.handle(privateText(111, "egg"), later(3));
+
+    expect(next[0]!.text).toContain("Day total: 21p 40c 15f · 372 kcal");
+  });
+
+  it("logs a Meal sent long after a forgotten Edit tap, even in the Food Entry's unit", async () => {
+    const bot = await createTestBot({
+      ...LUNCH,
+      "2 plates": [{ name: "Fried rice", quantity: "2 plates", protein: 20, carbohydrate: 120, fat: 30, calories: 830 }],
+    });
+    const [meal] = await bot.handle(privateText(111, "chicken rice and a coke zero"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "2 plates"), later(180));
+
+    expect(replies[0]!.text).toContain("Logged:");
   });
 
   it("keeps the edit pending when reading the reply fails, so the User can retry", async () => {

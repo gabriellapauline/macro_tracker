@@ -68,22 +68,23 @@ export async function updatePortion(
   return rows.length > 0;
 }
 
-/** Deletes one of the User's Food Entries, and its Meal if nothing is left in it. False if it isn't the User's. */
-export async function deleteFoodEntry(db: Db, userId: number, id: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const { rows } = await tx.query<{ meal_id: string }>(
-      `DELETE FROM food_entries f USING meals m
-        WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
-        RETURNING f.meal_id::text AS meal_id`,
-      [id, userId],
-    );
-    if (!rows[0]) return false;
-    await tx.query(
-      `DELETE FROM meals m WHERE m.id = $1 AND NOT EXISTS (SELECT 1 FROM food_entries f WHERE f.meal_id = m.id)`,
-      [rows[0].meal_id],
-    );
-    return true;
-  });
+/**
+ * Deletes one of the User's Food Entries, and its Meal if nothing is left in it.
+ * False if it isn't the User's. Run it in a transaction.
+ */
+export async function deleteFoodEntry(tx: Queryable, userId: number, id: string): Promise<boolean> {
+  const { rows } = await tx.query<{ meal_id: string }>(
+    `DELETE FROM food_entries f USING meals m
+      WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
+      RETURNING f.meal_id::text AS meal_id`,
+    [id, userId],
+  );
+  if (!rows[0]) return false;
+  await tx.query(
+    `DELETE FROM meals m WHERE m.id = $1 AND NOT EXISTS (SELECT 1 FROM food_entries f WHERE f.meal_id = m.id)`,
+    [rows[0].meal_id],
+  );
+  return true;
 }
 
 /** Deletes one of the User's Meals with all its Food Entries. False if it isn't the User's. */
@@ -101,18 +102,32 @@ export async function startPendingEdit(db: Queryable, userId: number, foodEntryI
   );
 }
 
-/**
- * Removes and returns the User's pending edit, if any. Taking it in one
- * statement means two quick replies can't both apply the same edit.
- */
-export async function takePendingEdit(
+/** The User's pending edit, if any, left in place. */
+export async function findPendingEdit(
   db: Queryable,
   userId: number,
 ): Promise<{ foodEntryId: string; startedAt: Date } | null> {
   const { rows } = await db.query<{ food_entry_id: string; started_at: string | Date }>(
-    `DELETE FROM pending_edits WHERE user_id = $1 RETURNING food_entry_id::text, started_at`,
+    `SELECT food_entry_id::text, started_at FROM pending_edits WHERE user_id = $1`,
     [userId],
   );
   const row = rows[0];
   return row ? { foodEntryId: row.food_entry_id, startedAt: new Date(row.started_at) } : null;
+}
+
+/**
+ * Uses up the User's pending edit of this Food Entry. False if it was already
+ * used up, e.g. by the same reply arriving twice; run it in the transaction
+ * that applies the edit, so the edit is applied at most once.
+ */
+export async function takePendingEdit(tx: Queryable, userId: number, foodEntryId: string): Promise<boolean> {
+  const { rows } = await tx.query(
+    `DELETE FROM pending_edits WHERE user_id = $1 AND food_entry_id = $2 RETURNING user_id`,
+    [userId, foodEntryId],
+  );
+  return rows.length > 0;
+}
+
+export async function clearPendingEdit(db: Queryable, userId: number): Promise<void> {
+  await db.query(`DELETE FROM pending_edits WHERE user_id = $1`, [userId]);
 }

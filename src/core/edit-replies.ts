@@ -26,9 +26,10 @@ export function isCancel(reply: string): boolean {
 export function readDelete(reply: string): DeleteRequest | null {
   // "Please delete it, please!" is "delete it".
   const polite = reply.replace(/\bplease\b/gi, " ").replace(/,/g, " ");
-  const match = /^(?:delete|remove)\b(.*)$/.exec(normalise(polite));
+  // The verb must stand alone: "remove-the-crust pizza" is a Meal.
+  const match = /^(?:delete|remove)(?: (.*))?$/.exec(normalise(polite));
   if (!match) return null;
-  const rest = match[1]!.trim();
+  const rest = (match[1] ?? "").trim();
   // Only a reply that is wholly about the Meal deletes it: "remove the egg from my meal" names the egg.
   if (
     /^(?:(?:the|this|my) )?(?:(?:whole|entire) )?meal$/.test(rest) ||
@@ -55,7 +56,8 @@ export function entriesNamed<T extends { name: string }>(entries: T[], named: st
   const namedWords = words(named);
   return entries.filter((e) => {
     const entryWords = words(e.name);
-    return containsAll(entryWords, namedWords) || containsAll(namedWords, entryWords);
+    // Only this way round: "remove one of the eggs" mentions Egg but doesn't name it.
+    return containsAll(entryWords, namedWords);
   });
 }
 
@@ -140,7 +142,8 @@ function scaleQuantity(quantity: string, scale: number): string {
 }
 
 function formatNumber(n: number): string {
-  return String(Number(n.toFixed(2)));
+  // Three decimals keep repeated halving ("0.125 plate") readable as the base for a later edit.
+  return String(Number(n.toFixed(3)));
 }
 
 /** Lower case, single spaces, no trailing punctuation or emoji. */
