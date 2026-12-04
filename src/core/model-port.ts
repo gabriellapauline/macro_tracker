@@ -11,8 +11,9 @@ export interface ModelPort {
    * Search the web for the brand's or restaurant's own published Nutrition
    * Facts for a Food, per serving as sold. Null when no Official Source turns
    * up. The URL is always one the search returned, never one the model wrote.
+   * `signal` aborts the search, e.g. when it takes too long.
    */
-  findOfficialFacts(input: { name: string }): Promise<OfficialFacts | null>;
+  findOfficialFacts(input: { name: string; signal?: AbortSignal }): Promise<OfficialFacts | null>;
 }
 
 /** One Food Entry as the model estimates it, before it is logged. */

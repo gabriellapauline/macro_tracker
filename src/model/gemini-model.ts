@@ -33,7 +33,7 @@ export function createGeminiModel(apiKey: string): ModelPort {
      * output. The grounding sources are Google redirect links, so each is
      * followed to its real URL before the model's URL is checked against them.
      */
-    async findOfficialFacts({ name }): Promise<OfficialFacts | null> {
+    async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
       const response = await ai.models.generateContent({
         model: MODEL,
         contents: findOfficialFactsPrompt(name),
@@ -41,6 +41,7 @@ export function createGeminiModel(apiKey: string): ModelPort {
           tools: [{ googleSearch: {} }],
           responseMimeType: "application/json",
           responseJsonSchema: officialFactsJsonSchema,
+          abortSignal: signal,
         },
       });
       const output = response.text;
@@ -49,19 +50,33 @@ export function createGeminiModel(apiKey: string): ModelPort {
       if (!answer.facts) return null;
       const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
       const sourceLinks = chunks.flatMap((chunk) => (chunk.web?.uri ? [chunk.web.uri] : []));
-      const searchedUrls = await Promise.all(sourceLinks.map(followRedirect));
-      return toOfficialFacts(answer, searchedUrls);
+      const searchedUrls = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
+      const facts = toOfficialFacts(answer, searchedUrls);
+      if (!facts) console.warn(`Gemini's URL for ${name} wasn't among its search results`, answer.facts.url, searchedUrls);
+      return facts;
     },
   };
 }
 
-/** Where a grounding redirect link leads; the link itself if it doesn't redirect. */
-async function followRedirect(link: string): Promise<string> {
-  try {
-    const response = await fetch(link, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(5000) });
-    const location = response.headers.get("location");
-    return location ? new URL(location, link).toString() : link;
-  } catch {
-    return link;
+/**
+ * Where a grounding redirect link leads; the link itself if it doesn't
+ * redirect. Tries HEAD first, then GET, in case HEAD isn't answered with the redirect.
+ */
+async function followRedirect(link: string, signal?: AbortSignal): Promise<string> {
+  for (const method of ["HEAD", "GET"]) {
+    try {
+      const timeout = AbortSignal.timeout(5000);
+      const response = await fetch(link, {
+        method,
+        redirect: "manual",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      await response.body?.cancel();
+      const location = response.headers.get("location");
+      if (location) return new URL(location, link).toString();
+    } catch {
+      // try the next method
+    }
   }
+  return link;
 }

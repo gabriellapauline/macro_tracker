@@ -41,7 +41,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
      * Called directly, every search result comes back for the URL check, and a
      * lookup needs only a few short pages, so filtering saves little.
      */
-    async findOfficialFacts({ name }): Promise<OfficialFacts | null> {
+    async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
       const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
       const searchedUrls = new Set<string>();
       const answer: string[] = [];
@@ -58,7 +58,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
               blocked_domains: THIRD_PARTY_NUTRITION_SITES,
             },
           ],
-        });
+        }, { signal });
         for (const block of response.content) {
           if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
             for (const result of block.content) searchedUrls.add(result.url);
@@ -82,7 +82,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           },
         ],
         output_config: { format: zodOutputFormat(OfficialFactsAnswer) },
-      });
+      }, { signal });
       if (!parsed.parsed_output) return null;
       return toOfficialFacts(parsed.parsed_output, searchedUrls);
     },

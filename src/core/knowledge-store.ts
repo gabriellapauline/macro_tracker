@@ -1,4 +1,5 @@
 import type { Queryable } from "../db/db.ts";
+import { isSameFood } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
 
 /**
@@ -22,13 +23,8 @@ export type OfficialSource = Macros & {
   retrievedAt: Date;
 };
 
-/**
- * How alike two names with the same number of words must be (trigram
- * similarity) to count as one Food. Typos pass ("Mcdonald's Big Mak" is 0.79,
- * "Big Mak" vs "Big Mac" 0.6); a sibling with as many words doesn't
- * ("McDonald's Big Breakfast" vs "McDonald's Big Mac" is 0.54).
- */
-const SAME_FOOD_SIMILARITY = 0.58;
+/** How many of the most similar stored names are checked word by word. */
+const CANDIDATES = 20;
 
 type Row = {
   id: string;
@@ -48,9 +44,9 @@ const COLUMNS = `id, food_name, product, serving, protein, carbohydrate, fat, ca
 /**
  * The stored brand or restaurant Official Source for the Food called `name`,
  * matched against its full name or its name without the brand ("Big Mac" for
- * "McDonald's Big Mac"), tolerating typos. Only names with the same number of
- * words match, so a name with an extra word is a different Food ("Big Mac
- * Meal", "Double Big Mac", "Coca-Cola" vs "Coca-Cola Zero Sugar").
+ * "McDonald's Big Mac"), tolerating typos but not a different word (see
+ * food-names.ts). Postgres finds the most similar names with as many words by
+ * trigram similarity; each is then checked word by word, most similar first.
  */
 export async function findOfficialSource(db: Queryable, name: string): Promise<OfficialSource | null> {
   const { rows } = await db.query<Row>(
@@ -65,12 +61,13 @@ export async function findOfficialSource(db: Queryable, name: string): Promise<O
              WHERE s.kind = 'brand' AND (s.name_key % q.key OR s.product_key % q.key)
           )
      SELECT ${COLUMNS} FROM scored
-      WHERE score >= $2
+      WHERE score > 0
       ORDER BY score DESC, retrieved_at DESC, id DESC
-      LIMIT 1`,
-    [name, SAME_FOOD_SIMILARITY],
+      LIMIT $2`,
+    [name, CANDIDATES],
   );
-  return rows[0] ? fromRow(rows[0]) : null;
+  const match = rows.find((row) => isSameFood(name, { fullName: row.food_name, product: row.product }));
+  return match ? fromRow(match) : null;
 }
 
 /**

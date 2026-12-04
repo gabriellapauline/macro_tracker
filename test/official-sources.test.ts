@@ -99,6 +99,42 @@ describe("Official Sources from web search", () => {
     expect(replies[0]!.text).toContain(`• ${name} (1 set): 20p 40c 20f · 500 kcal (estimate)`);
   });
 
+  it.each([
+    ["Starbucks Tall Caffe Latte", "Starbucks Venti Caffe Latte"],
+    ["Starbucks Iced Caffe Latte", "Starbucks Iced Caffe Mocha"],
+    ["KFC 6 pc Nuggets", "KFC 9 pc Nuggets"],
+  ])("doesn't match a different size or variant: %s vs %s", async (stored, other) => {
+    const drink = (name: string): FoodEntryEstimate => ({ ...bigMac(name), quantity: "1 cup", kind: "branded" });
+    const [brand, ...rest] = stored.split(" ");
+    const search = fakeOfficialFacts({
+      [stored]: { ...bigMacFacts, brand: brand!, product: rest.join(" "), url: "https://www.starbucks.com.sg/menu/x" },
+      [other]: null,
+    });
+    const bot = await createTestBot({ first: [drink(stored)], second: [drink(other)] }, { officialFacts: search });
+
+    await bot.handle(privateText(111, "first"), now);
+    const replies = await bot.handle(privateText(111, "second"), now);
+
+    expect(search.searches).toEqual([stored, other]);
+    expect(replies[0]!.text).toContain(`• ${other} (1 cup): 20p 40c 20f · 500 kcal (estimate)`);
+  });
+
+  it("doesn't apply a search result for a different Food, but keeps it as that Food's Official Source", async () => {
+    // Searching for the meal finds only the burger's page.
+    const search = fakeOfficialFacts({ "McDonald's Big Mac Meal": bigMacFacts });
+    const bot = await createTestBot(
+      { "a big mac meal": [{ ...bigMac("McDonald's Big Mac Meal"), quantity: "1 meal" }], "a big mac": [bigMac("Big Mac")] },
+      { officialFacts: search },
+    );
+
+    const meal = await bot.handle(privateText(111, "a big mac meal"), now);
+    const burger = await bot.handle(privateText(222, "a big mac"), now);
+
+    expect(meal[0]!.text).toContain("• McDonald's Big Mac Meal (1 meal): 20p 40c 20f · 500 kcal (estimate)");
+    expect(search.searches).toEqual(["McDonald's Big Mac Meal"]);
+    expect(burger[0]!.text).toContain(`• McDonald's Big Mac (1 burger): 26p 45c 28f · 563 kcal (source: ${BIG_MAC_URL})`);
+  });
+
   it("doesn't match a brand's other variant when only the brand is named", async () => {
     const zeroSugar: OfficialFacts = {
       brand: "Coca-Cola",

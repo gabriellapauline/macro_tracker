@@ -1,4 +1,5 @@
 import type { Db } from "../db/db.ts";
+import { isSameFood } from "./food-names.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
@@ -35,7 +36,12 @@ export async function resolveFoodEntries(
   await Promise.all(
     [...toSearch].slice(0, MAX_SEARCHES_PER_MEAL).map(async (name) => {
       const facts = await search(model, name);
-      if (facts) sources.set(name, await save(db, facts, now));
+      if (!facts) return;
+      // Stored either way, since they are a brand's own facts; but a search can
+      // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
+      // stand in for the one eaten.
+      const source = await save(db, facts, now);
+      if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(name, source);
     }),
   );
 
@@ -59,12 +65,17 @@ function servingsOf(estimate: FoodEntryEstimate): number | null {
 /** A failed, slow or implausible search leaves the Food Entry as an Estimate rather than failing the Meal. */
 async function search(model: ModelPort, name: string): Promise<OfficialFacts | null> {
   let facts: OfficialFacts | null;
+  const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`timed out after ${SEARCH_TIMEOUT_MS} ms`)), SEARCH_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        const error = new Error(`timed out after ${SEARCH_TIMEOUT_MS} ms`);
+        abort.abort(error); // stops further paid model calls in the provider
+        reject(error);
+      }, SEARCH_TIMEOUT_MS);
     });
-    facts = await Promise.race([model.findOfficialFacts({ name }), timeout]);
+    facts = await Promise.race([model.findOfficialFacts({ name, signal: abort.signal }), timeout]);
   } catch (error) {
     console.error(`Official Source search failed for ${name}`, error);
     return null;
