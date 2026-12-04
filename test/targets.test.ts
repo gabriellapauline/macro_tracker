@@ -41,6 +41,14 @@ describe("setting a Target", () => {
     ["160p 250c 70f 2200 kcals is my target.", "160p 250c 70f · 2200 kcal"],
     ["/target 160p 250c 70f 2200 kcals", "160p 250c 70f · 2200 kcal"],
     [" /target 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["My target is: 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["Can you set my target to 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["Set my target to be 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["I want my target to be 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["/target 160 grams protein 250 grams carbs 70 grams fat", "160p 250c 70f · 2270 kcal"],
+    ["/target 160g of protein, 250g of carbs, 70g of fat", "160p 250c 70f · 2270 kcal"],
+    ["/target 160p250c70f", "160p 250c 70f · 2270 kcal"],
+    ["/target 160p 250c 0.5f", "160p 250c 1f · 1645 kcal"],
     ["Set a target of 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["set my targets to 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
     ["my macro target is 160p 250c 70f", "160p 250c 70f · 2270 kcal"],
@@ -69,6 +77,7 @@ describe("setting a Target", () => {
     "/target 0p 0c 0f",
     "/target 160p 250c 70f 2.200 kcal",
     "/target 160p 250c 70f 0.01 kcal",
+    "/target 160p 250c .5f",
   ])("explains how to set a Target when it can't read %j, and keeps the Target it had", async (message) => {
     const bot = await createTestBot(chickenRice);
     const now = new Date("2026-12-04T05:00:00Z");
@@ -116,6 +125,9 @@ describe("setting a Target", () => {
     "Target 30p 5c 2f",
     "Target: protein 20g",
     "Target 40g protein bar",
+    "my Target 20g protein bar",
+    "the Target 30p 5c 2f snack",
+    "New target 40g protein bar",
   ])("logs %j as a Meal and leaves the Target alone", async (message) => {
     const bot = await createTestBot({
       [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],

@@ -12,7 +12,12 @@ import { ensureUser } from "./users.ts";
  * A message that only mentions a Target in passing, or only lists Macros, is a Meal.
  */
 export function isTargetRequest(text: string): boolean {
-  return TARGET_COMMAND.test(text) || plainLanguageAmounts(text) !== null;
+  if (TARGET_COMMAND.test(text)) return true;
+  const request = plainLanguageRequest(text);
+  if (!request) return false;
+  // "Set my target to …" is a request even when unreadable, so the User learns how to write it.
+  // "my Target 20g protein bar" counts only when it reads as a full Target; otherwise it's a Meal.
+  return request.explicit || parseTarget(request.amounts) !== null;
 }
 
 /** Sets the User's Target from today on, or explains how to when the message can't be read. */
@@ -22,7 +27,7 @@ export async function setTarget(
 ): Promise<Reply[]> {
   const amounts = TARGET_COMMAND.test(request.text)
     ? request.text.replace(TARGET_COMMAND, "")
-    : plainLanguageAmounts(request.text);
+    : (plainLanguageRequest(request.text)?.amounts ?? null);
   const target = amounts === null ? null : parseTarget(amounts);
   if (!target) return [{ text: TARGET_HOW_TO }];
 
@@ -34,30 +39,51 @@ export async function setTarget(
 
 const TARGET_COMMAND = /^\s*\/target(@\w+)?(?=\s|$)/i;
 
+/** "my daily macro target for today", the Target as named in a request (after any "my", "the" or "a"). */
+const TARGET_NOUN = String.raw`(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?\b(?:\s+for\s+(?:today|every\s+day|each\s+day))?`;
+/** What joins the Target to its amounts: "to", "to be", "of", "is", "is:", ":" or nothing. */
+const CONNECTOR = String.raw`\s*(?:(?:to(?:\s+be)?|of|is|are|as)\b\s*[:=]?\s*|[:=]\s*)?`;
+
 /**
- * The whole of what comes before the amounts in a plain-language Target
- * request: "set my target to", "Set a target of", "change my daily target to",
- * "my macro target is", "set my target for today to", "new targets:".
- * "Target" needs a verb or "my", "the" or "new" before it, so a snack from the
- * Target store ("Target 30p 5c 2f") is a Meal. Anything else, such as
- * "Lunch was" or "to hit my target I had", makes the message a Meal too.
+ * The whole of what comes before the amounts, with a verb: "set my target to",
+ * "Can you set my target to", "Set a target of", "change my daily target to be".
+ * Such a message is always a Target request.
  */
-const REQUEST_LEAD =
-  /^\s*(?:please\s+)?(?:(?:set|change|update|make)\s+(?:(?:my|a|the)\s+)?|(?:my|the)\s+|(?=new\s))(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?(?:\s+for\s+(?:today|every\s+day|each\s+day))?\s*(?:(?:to|of|is|are|as)\s+|[:=]\s*)?$/i;
+const VERB_LEAD = new RegExp(
+  String.raw`^\s*(?:(?:please|can\s+you|could\s+you|would\s+you)\s+)?(?:please\s+)?(?:set|change|update|make)\s+(?:(?:my|a|the)\s+)?${TARGET_NOUN}${CONNECTOR}$`,
+  "i",
+);
+
+/**
+ * The whole of what comes before the amounts, without a verb: "my target is",
+ * "my new target:", "I want my target to be", "new targets:". "Target" needs
+ * "my", "the" or "new" before it, so a snack from the Target store
+ * ("Target 30p 5c 2f") is a Meal.
+ */
+const NOUN_LEAD = new RegExp(
+  String.raw`^\s*(?:I\s+want\s+)?(?:(?:my|the)\s+|(?=new\s))${TARGET_NOUN}${CONNECTOR}$`,
+  "i",
+);
 
 /** The whole of what comes after the amounts when they come first: "is my new target", "are my targets." */
 const REQUEST_TAIL = /^\s*(?:is|are|as)\s+(?:my|the)\s+(?:new\s+)?(?:daily\s+)?(?:macros?\s+)?targets?\s*[.!]*\s*$/i;
 
-/** The amounts of a plain-language Target request; null when the message isn't one. */
-function plainLanguageAmounts(text: string): string | null {
+/**
+ * The amounts of a plain-language Target request, and whether it was asked for
+ * with a verb; null when the words around the amounts don't ask for a Target.
+ * Anything else, such as "Lunch was" or "to hit my target I had", makes the message a Meal.
+ */
+function plainLanguageRequest(text: string): { amounts: string; explicit: boolean } | null {
   const amounts = [...text.matchAll(AMOUNT)];
   const first = amounts[0];
   const last = amounts.at(-1);
   if (!first || !last) return null;
-  if (REQUEST_LEAD.test(text.slice(0, first.index))) return text.slice(first.index);
+  const lead = text.slice(0, first.index);
+  if (VERB_LEAD.test(lead)) return { amounts: text.slice(first.index), explicit: true };
+  if (NOUN_LEAD.test(lead)) return { amounts: text.slice(first.index), explicit: false };
   const lastEnd = last.index + last[0].length;
-  if (text.slice(0, first.index).trim() === "" && REQUEST_TAIL.test(text.slice(lastEnd))) {
-    return text.slice(0, lastEnd);
+  if (lead.trim() === "" && REQUEST_TAIL.test(text.slice(lastEnd))) {
+    return { amounts: text.slice(0, lastEnd), explicit: false };
   }
   return null;
 }
@@ -91,16 +117,23 @@ const NUMBER = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d{1,2})?)`;
 const MACRO_WORD = String.raw`(protein|carbs?|carbohydrates?|fats?)`;
 const MACRO_LETTER_OR_WORD = String.raw`(p|c|f|protein|carbs?|carbohydrates?|fats?)`;
 const CALORIE_WORD = String.raw`(kcals?|cals?|calories|calorie)`;
+const GRAMS = String.raw`(?:g|grams?)`;
+/** A number starts at neither a digit, "." nor ",", so ".5f" is unreadable rather than 5 g. */
+const NUMBER_START = String.raw`(?<![\d.,])`;
+/** A unit isn't followed by a letter; a number isn't followed by more of a number. */
+const UNIT_END = String.raw`(?![a-z])`;
+const NUMBER_END = String.raw`(?![a-z]|\.?\d)`;
 /**
- * One amount: "160p", "160 g protein", "2200 kcal", "protein 160", "protein: 160g"
- * or "calories 2200". Grams go only with a Macro, and kcal only with Calories.
+ * One amount: "160p", "160 g protein", "160 grams of protein", "2200 kcal",
+ * "protein 160", "protein: 160g" or "calories 2200". Grams go only with a
+ * Macro, and kcal only with Calories. Amounts may run together: "160p250c70f".
  */
 const AMOUNT = new RegExp(
   [
-    String.raw`\b${NUMBER}\s*(?:g\s*)?${MACRO_LETTER_OR_WORD}\b`,
-    String.raw`\b${NUMBER}\s*${CALORIE_WORD}\b`,
-    String.raw`\b${MACRO_WORD}\s*[:=]?\s*${NUMBER}(?:\s*g)?\b`,
-    String.raw`\b${CALORIE_WORD}\s*[:=]?\s*${NUMBER}(?:\s*(?:kcals?|cals?))?\b`,
+    String.raw`${NUMBER_START}${NUMBER}\s*(?:${GRAMS}(?:\s+of)?\s*)?${MACRO_LETTER_OR_WORD}${UNIT_END}`,
+    String.raw`${NUMBER_START}${NUMBER}\s*${CALORIE_WORD}${UNIT_END}`,
+    String.raw`\b${MACRO_WORD}\s*[:=]?\s*${NUMBER}(?:\s*${GRAMS})?${NUMBER_END}`,
+    String.raw`\b${CALORIE_WORD}\s*[:=]?\s*${NUMBER}(?:\s*(?:kcals?|cals?))?${NUMBER_END}`,
   ].join("|"),
   "gi",
 );
