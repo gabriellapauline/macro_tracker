@@ -2,8 +2,8 @@ import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
-import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
-import { caloriesFromMacros } from "./nutrition.ts";
+import type { ModelPort } from "./model-port.ts";
+import { resolveFoodEntries } from "./official-sources.ts";
 import {
   dayTotalLine,
   IMPLAUSIBLE_NUTRITION,
@@ -25,7 +25,7 @@ export async function logTextMeal(
   const { db, model } = deps;
   const estimates = await model.splitMeal({ text: meal.text });
   if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
-  const foodEntries = estimates.map(toFoodEntry);
+  const foodEntries = await resolveFoodEntries(deps, estimates, meal.now);
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const logged = loggedFoodEntries(foodEntries);
@@ -47,8 +47,4 @@ export async function logTextMeal(
 function isPlausible(entry: FoodEntry): boolean {
   const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
   return values.every((v) => Number.isFinite(v) && v >= 0);
-}
-
-function toFoodEntry(estimate: FoodEntryEstimate): FoodEntry {
-  return { ...estimate, calories: estimate.calories ?? caloriesFromMacros(estimate) };
 }

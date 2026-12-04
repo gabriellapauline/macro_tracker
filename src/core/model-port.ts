@@ -7,6 +7,12 @@ import type { Macros } from "./nutrition.ts";
 export interface ModelPort {
   /** Split a Meal description into Food Entries, each an Estimate. Empty if it isn't food. */
   splitMeal(input: { text: string }): Promise<FoodEntryEstimate[]>;
+  /**
+   * Search the web for the brand's or restaurant's own published Nutrition
+   * Facts for a Food, per serving as sold. Null when no Official Source turns
+   * up. The URL is always one the search returned, never one the model wrote.
+   */
+  findOfficialFacts(input: { name: string }): Promise<OfficialFacts | null>;
 }
 
 /** One Food Entry as the model estimates it, before it is logged. */
@@ -16,4 +22,21 @@ export type FoodEntryEstimate = Macros & {
   quantity: string;
   /** Calories, or null when the model can't say; then 4/4/9 applies. */
   calories: number | null;
+  /** Only branded and restaurant Foods have a brand's own Nutrition Facts to look up. Generic when absent. */
+  kind?: FoodKind;
+  /** How many servings as sold (one bar, one can, one burger) were eaten, e.g. 2 or 0.5. One when absent. */
+  servings?: number | null;
+};
+
+export type FoodKind = "generic" | "branded" | "restaurant";
+
+/** A brand's or restaurant's published Nutrition Facts for one serving as sold. */
+export type OfficialFacts = Macros & {
+  /** The Food's name as the source gives it, e.g. "McDonald's Big Mac". */
+  foodName: string;
+  /** The serving the facts are for, e.g. "1 burger (219 g)". */
+  serving: string;
+  /** Calories per serving, or null when the source doesn't give them; then 4/4/9 applies. */
+  calories: number | null;
+  url: string;
 };

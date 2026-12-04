@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
@@ -20,7 +21,8 @@ const db: Db = process.env.DATABASE_URL
 
 function localDb(): Db {
   mkdirSync("./.data", { recursive: true });
-  return fromPGlite(new PGlite("./.data/pglite"));
+  // pg_trgm backs name matching in the nutrition knowledge store.
+  return fromPGlite(new PGlite("./.data/pglite", { extensions: { pg_trgm } }));
 }
 await migrate(db);
 

@@ -1,9 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { FoodEntryEstimate, ModelPort } from "../core/model-port.ts";
+import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "../core/model-port.ts";
+import { findOfficialFactsPrompt, OfficialFactsAnswer, toOfficialFacts } from "./official-facts.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
 
 const MODEL = "claude-haiku-5-5";
+
+/** How often a paused search turn is resumed before giving up. */
+const MAX_SEARCH_CONTINUATIONS = 3;
 
 export function createAnthropicModel(client = new Anthropic()): ModelPort {
   return {
@@ -18,6 +22,57 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       if (response.stop_reason === "refusal") throw new Error("The model declined to estimate this Meal");
       if (!response.parsed_output) throw new Error(`Model returned no parseable output (stop_reason: ${response.stop_reason})`);
       return response.parsed_output.foodEntries;
+    },
+
+    /**
+     * Two steps, because web search always returns citations and structured
+     * output doesn't accept them: (1) search and answer in prose, (2) read that
+     * answer into JSON.
+     *
+     * Search stays on Haiku with the basic web_search_20250305 tool. Anthropic's
+     * docs list dynamic filtering (web_search_20260209 and later) for Claude 4.6
+     * and later models, which should include Haiku 5.5, but it runs searches
+     * inside code execution, so results can be filtered out of the response.
+     * Called directly, every search result comes back for the URL check, and a
+     * lookup needs only a few short pages, so filtering saves little.
+     */
+    async findOfficialFacts({ name }): Promise<OfficialFacts | null> {
+      const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
+      const searchedUrls = new Set<string>();
+      const answer: string[] = [];
+      for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
+        const response = await client.messages.create({
+          model: MODEL,
+          max_tokens: 4096,
+          messages,
+          tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }],
+        });
+        for (const block of response.content) {
+          if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
+            for (const result of block.content) searchedUrls.add(result.url);
+          }
+          if (block.type === "text") answer.push(block.text);
+        }
+        if (response.stop_reason !== "pause_turn") break;
+        messages.push({ role: "assistant", content: response.content });
+      }
+      if (searchedUrls.size === 0) return null;
+
+      const parsed = await client.messages.parse({
+        model: MODEL,
+        max_tokens: 1024,
+        system:
+          "Read the research notes into the requested JSON. The URL must be copied exactly from the list of searched URLs. Report no facts if the notes don't give the brand's or restaurant's own Nutrition Facts.",
+        messages: [
+          {
+            role: "user",
+            content: `Food: ${name}\n\nResearch notes:\n${answer.join("")}\n\nSearched URLs:\n${[...searchedUrls].join("\n")}`,
+          },
+        ],
+        output_config: { format: zodOutputFormat(OfficialFactsAnswer) },
+      });
+      if (!parsed.parsed_output) return null;
+      return toOfficialFacts(parsed.parsed_output, searchedUrls);
     },
   };
 }
