@@ -13,6 +13,15 @@ export const IMPLAUSIBLE_NUTRITION =
 export const TOO_MANY_FOODS =
   "That's too many foods for one message, so I didn't log it. Please send it as a few smaller messages.";
 
+/** The User has made all of today's model calls; they come back at their midnight. */
+export function modelLimitReached(limit: number, timeZone: string): string {
+  if (limit === 0) return "AI requests are turned off, so I couldn't handle that message.";
+  return (
+    `You've used all ${limit} of today's AI requests, so I couldn't handle that message. ` +
+    `They reset at midnight (00:00 ${timeZone} time).`
+  );
+}
+
 /** The "Logged:" block listing each Food Entry of a Meal. */
 export function loggedFoodEntries(foodEntries: FoodEntry[]): string {
   return [

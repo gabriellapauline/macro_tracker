@@ -57,7 +57,10 @@ async function localDb(): Promise<Db> {
 // makes two instances starting together safe.
 await migrate(db);
 
-const bot = createTelegramBot(config.telegramBotToken, createBotCore({ db, model: modelFromEnv() }));
+const bot = createTelegramBot(
+  config.telegramBotToken,
+  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay: config.modelCallsPerDay }),
+);
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.
 // Claims live in Postgres, so an update Telegram sends again is skipped even by a restarted instance.

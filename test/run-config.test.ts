@@ -12,7 +12,12 @@ const webhookEnv = {
 describe("runConfigFromEnv", () => {
   it("long-polls when WEBHOOK_URL is not set", () => {
     const config = runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token });
-    expect(config).toEqual({ telegramBotToken: token, databaseUrl: undefined, transport: { kind: "polling" } });
+    expect(config).toEqual({
+      telegramBotToken: token,
+      databaseUrl: undefined,
+      transport: { kind: "polling" },
+      modelCallsPerDay: undefined,
+    });
   });
 
   it("treats empty values (as copied from .env.example) as unset", () => {
@@ -33,6 +38,7 @@ describe("runConfigFromEnv", () => {
         secretToken: webhookEnv.WEBHOOK_SECRET,
         port: 3000,
       },
+      modelCallsPerDay: undefined,
     });
   });
 
@@ -93,5 +99,17 @@ describe("runConfigFromEnv", () => {
     expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "70000" })).toThrow(/PORT/);
     expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "0" })).toThrow(/PORT/);
     expect(() => runConfigFromEnv({ ...webhookEnv, PORT: "0x1F90" })).toThrow(/PORT/);
+  });
+
+  it("reads MODEL_CALLS_PER_DAY, leaving it unset when empty", () => {
+    expect(runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, MODEL_CALLS_PER_DAY: "20" }).modelCallsPerDay).toBe(20);
+    expect(runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, MODEL_CALLS_PER_DAY: "0" }).modelCallsPerDay).toBe(0);
+    expect(runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, MODEL_CALLS_PER_DAY: "" }).modelCallsPerDay).toBeUndefined();
+  });
+
+  it("rejects a MODEL_CALLS_PER_DAY that isn't a whole number from 0 to 2^31-1", () => {
+    for (const value of ["-1", "2.5", "1e3", "ten", " 5", "2147483648"]) {
+      expect(() => runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, MODEL_CALLS_PER_DAY: value })).toThrow(/MODEL_CALLS_PER_DAY/);
+    }
   });
 });
