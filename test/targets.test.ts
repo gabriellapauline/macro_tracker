@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TARGET_HOW_TO } from "../src/core/replies.ts";
 import { createTestBot, privatePhoto, privateText } from "./harness.ts";
 
 // The scripted model throws when asked anything it has no script for, so these
@@ -108,8 +109,19 @@ describe("setting a Target", () => {
     expect(replies).toEqual([{ text: `Target set from today (2026-12-04): ${expected}. Earlier Days are unchanged.` }]);
   });
 
-  it.each(["160p 250c", "160p 250c 70f and a coffee", "30p 5c 2f -"])(
-    "logs %j as a Meal: bare Macros that aren't a full Target",
+  it.each(["160p 250c", "160p 2500c 70f", "160p 250c 70f 2p", "160p, 250c, 70f, 0 kcal"])(
+    "explains how to set a Target for %j, bare Macros that aren't a valid Target, rather than logging a Meal",
+    async (message) => {
+      const bot = await createTestBot({});
+
+      const replies = await bot.handle(privateText(111, message), new Date("2026-12-04T05:00:00Z"));
+
+      expect(replies).toEqual([{ text: TARGET_HOW_TO }]);
+    },
+  );
+
+  it.each(["160p 250c 70f and a coffee", "30p 5c 2f -", "1 c yogurt"])(
+    "logs %j as a Meal: Macros with other words aren't a Target",
     async (message) => {
       const bot = await createTestBot({
         [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],

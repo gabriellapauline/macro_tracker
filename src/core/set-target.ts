@@ -86,9 +86,9 @@ function plainLanguageRequest(text: string): { amounts: string; explicit: boolea
   if (lead.trim() === "" && REQUEST_TAIL.test(text.slice(lastEnd))) {
     return { amounts: text.slice(0, lastEnd), explicit: false };
   }
-  // Bare Macros ("160p 250c 70f", optionally with kcal) are a Target: Users don't send a Meal as raw Macros.
-  // Not explicit, so it counts only when the whole message reads as a full Target.
-  if (lead.trim() === "") return { amounts: text, explicit: false };
+  // A message of nothing but amounts ("160p 250c 70f", optionally with kcal) asks for a Target:
+  // Users don't send a Meal as raw Macros. Explicit, so a mistyped one gets the how-to.
+  if (SEPARATORS.test(text.replace(AMOUNT, " "))) return { amounts: text, explicit: true };
   return null;
 }
 
