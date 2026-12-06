@@ -1,7 +1,8 @@
 import { PGlite } from "@electric-sql/pglite";
+import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
-import type { FoodEntryEstimate, MealImage, ModelPort, PortionReading } from "../src/core/model-port.ts";
+import type { FoodEntryEstimate, MealImage, ModelPort, OfficialFacts, PortionReading } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 
@@ -9,11 +10,12 @@ import { migrate } from "../src/db/migrate.ts";
  * A fake model port that answers from a script keyed by the message text (a
  * photo's caption, or "" for a photo without one). It records every Meal it
  * is asked to split in `calls`. `portions` scripts readings of replies to an
- * Edit, keyed by the reply.
+ * Edit, keyed by the reply, and `officialFacts` the web searches for Official Sources.
  */
 export function scriptedModel(
   script: Record<string, FoodEntryEstimate[]>,
   portions: Record<string, PortionReading> = {},
+  officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
 ) {
   const calls: Parameters<ModelPort["splitMeal"]>[0][] = [];
   const model: ModelPort & { calls: typeof calls } = {
@@ -29,12 +31,47 @@ export function scriptedModel(
       if (!reading) throw new Error(`No scripted portion reading for: ${reply}`);
       return reading;
     },
+    findOfficialFacts: officialFacts.find,
   };
   return model;
 }
 
-/** A bot core backed by a fresh, real (in-process) Postgres and a scripted model. */
-export async function createTestBot(script: Record<string, FoodEntryEstimate[]>, model?: ModelPort) {
+export type FakeOfficialFacts = {
+  find: ModelPort["findOfficialFacts"];
+  /** Every name the bot searched for, in order. */
+  searches: string[];
+};
+
+/** A fake web search for Official Sources, answering from a script keyed by Food name and recording each search. */
+export function fakeOfficialFacts(script: Record<string, OfficialFacts | null>): FakeOfficialFacts {
+  const searches: string[] = [];
+  return {
+    searches,
+    async find({ name }) {
+      searches.push(name);
+      if (!(name in script)) throw new Error(`No scripted Official Source search for: ${name}`);
+      return script[name]!;
+    },
+  };
+}
+
+/** A fresh, real (in-process) Postgres with the extensions the migrations need. */
+export function testDatabase() {
+  return fromPGlite(new PGlite({ extensions: { pg_trgm } }));
+}
+
+/**
+ * A bot core backed by a fresh, real (in-process) Postgres and a scripted model.
+ * The second argument is a model to use instead, or a fake web search for the scripted model.
+ */
+export async function createTestBot(
+  script: Record<string, FoodEntryEstimate[]>,
+  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts },
+) {
+  const model =
+    modelOrSearch && "splitMeal" in modelOrSearch
+      ? modelOrSearch
+      : scriptedModel(script, {}, modelOrSearch?.officialFacts);
   return (await createRecordingTestBot(script, { model })).bot;
 }
 
@@ -47,7 +84,7 @@ export async function createRecordingTestBot(
   script: Record<string, FoodEntryEstimate[]>,
   options: { model?: ModelPort; modelCallsPerDay?: number } = {},
 ) {
-  const db = fromPGlite(new PGlite());
+  const db = testDatabase();
   onTestFinished(() => db.close());
   await migrate(db);
   const modelCalls: { method: string; args: unknown[] }[] = [];

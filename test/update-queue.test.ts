@@ -1,11 +1,10 @@
-import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { BotCore } from "../src/core/bot.ts";
-import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { claimUpdate } from "../src/telegram/update-claims.ts";
 import { queueUpdatesPerChat } from "../src/telegram/update-queue.ts";
 import { APOLOGY, eventually, fakeTelegramBot, sleep, textUpdate } from "./fake-telegram.ts";
+import { testDatabase } from "./harness.ts";
 
 async function queuedBot(core: BotCore, options: Parameters<typeof queueUpdatesPerChat>[1] = {}) {
   const fake = fakeTelegramBot(core);
@@ -123,7 +122,7 @@ describe("queueUpdatesPerChat", () => {
   });
 
   it("handles an update only once across instances that claim in the same database", async () => {
-    const db = fromPGlite(new PGlite());
+    const db = testDatabase();
     onTestFinished(() => db.close());
     await migrate(db);
     let handled = 0;

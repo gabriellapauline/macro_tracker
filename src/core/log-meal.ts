@@ -4,8 +4,8 @@ import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
-import type { FoodEntryEstimate, MealImage, ModelPort } from "./model-port.ts";
-import { caloriesFromMacros } from "./nutrition.ts";
+import type { MealImage, ModelPort } from "./model-port.ts";
+import { resolveFoodEntries } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import {
   dayTotalLine,
@@ -45,8 +45,13 @@ export async function logMeal(
   if (!text && !meal.image) return [{ text: NO_FOOD_FOUND }];
   const estimates = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
   if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  // Before any paid Official Source search, which a refused Meal would waste.
+  if (estimates.length > MAX_FOOD_ENTRIES) return [{ text: TOO_MANY_FOODS }];
   // Assumptions are only asked for on photos; a text Meal says what was eaten.
-  const foodEntries = estimates.map((e) => toFoodEntry(meal.image ? e : { ...e, assumption: null }));
+  const foodEntries = await resolveFoodEntries(
+    deps,
+    meal.image ? estimates : estimates.map((e) => ({ ...e, assumption: null })),
+  );
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const user = await ensureUser(db, meal.userId);
@@ -54,9 +59,7 @@ export async function logMeal(
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
   const logged = loggedFoodEntries(foodEntries, pastDay);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE || foodEntries.length > MAX_FOOD_ENTRIES) {
-    return [{ text: TOO_MANY_FOODS }];
-  }
+  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
 
   const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
@@ -78,8 +81,4 @@ export async function logMeal(
 function isPlausible(entry: FoodEntry): boolean {
   const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
   return values.every((v) => Number.isFinite(v) && v >= 0);
-}
-
-function toFoodEntry(estimate: FoodEntryEstimate): FoodEntry {
-  return { ...estimate, calories: estimate.calories ?? caloriesFromMacros(estimate) };
 }

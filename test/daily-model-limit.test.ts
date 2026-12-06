@@ -1,9 +1,15 @@
-import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createBotCore } from "../src/core/bot.ts";
-import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
-import { buttonTap, createRecordingTestBot, privateLocation, privatePhoto, privateText, scriptedModel } from "./harness.ts";
+import {
+  buttonTap,
+  createRecordingTestBot,
+  privateLocation,
+  privatePhoto,
+  privateText,
+  scriptedModel,
+  testDatabase,
+} from "./harness.ts";
 
 const egg = [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }];
 
@@ -141,7 +147,7 @@ describe("the daily model-call limit", () => {
   });
 
   it("works with a model port whose methods are read-only", async () => {
-    const db = fromPGlite(new PGlite());
+    const db = testDatabase();
     onTestFinished(() => db.close());
     await migrate(db);
     const bot = createBotCore({ db, model: Object.freeze(scriptedModel({ egg })) });

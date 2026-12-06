@@ -41,9 +41,14 @@ export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay): 
     pastDay ? `Logged to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}:` : "Logged:",
     ...foodEntries.map(
       (entry) =>
-        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (estimate${entry.assumption ? `, ${entry.assumption}` : ""})`,
+        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry)}${entry.assumption ? `, ${entry.assumption}` : ""})`,
     ),
   ].join("\n");
+}
+
+/** Links the Official Source backing a Food Entry, or marks it as an Estimate. */
+function provenance(entry: FoodEntry): string {
+  return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
 }
 
 export function dayTotalLine(total: Nutrition, pastDay?: PastDay): string {

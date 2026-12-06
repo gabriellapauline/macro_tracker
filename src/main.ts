@@ -50,8 +50,10 @@ const db: Db = config.databaseUrl
 async function localDb(): Promise<Db> {
   // Imported only here: PGlite is a dev dependency, absent from the production image.
   const { PGlite } = await import("@electric-sql/pglite");
+  // pg_trgm backs name matching in the nutrition knowledge store.
+  const { pg_trgm } = await import("@electric-sql/pglite/contrib/pg_trgm");
   mkdirSync("./.data", { recursive: true });
-  return fromPGlite(new PGlite("./.data/pglite"));
+  return fromPGlite(new PGlite("./.data/pglite", { extensions: { pg_trgm } }));
 }
 // Runs on every start, so a deploy migrates before it takes updates; the lock
 // makes two instances starting together safe.

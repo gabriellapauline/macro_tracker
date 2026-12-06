@@ -1,12 +1,13 @@
 import type { Db, Queryable } from "../db/db.ts";
 import type { Nutrition } from "./nutrition.ts";
 
-/** A Food Entry ready to be logged. */
+/** A Food Entry ready to be logged. An Estimate unless an Official Source backs it. */
 export type FoodEntry = Nutrition & {
   name: string;
   quantity: string;
   /** What its Estimate assumes; shown in the reply, not stored. */
   assumption?: string | null;
+  officialSource?: { id: string; url: string };
 };
 
 /** Logs the Meal and returns the ids of its Food Entries, in order. */
@@ -24,10 +25,21 @@ export async function saveMeal(
     for (const [position, entry] of meal.foodEntries.entries()) {
       const inserted = await tx.query<{ id: string }>(
         `INSERT INTO food_entries
-           (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'estimate')
+           (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING id::text`,
-        [mealId, position, entry.name, entry.quantity, entry.protein, entry.carbohydrate, entry.fat, entry.calories],
+        [
+          mealId,
+          position,
+          entry.name,
+          entry.quantity,
+          entry.protein,
+          entry.carbohydrate,
+          entry.fat,
+          entry.calories,
+          entry.officialSource ? "official" : "estimate",
+          entry.officialSource?.id ?? null,
+        ],
       );
       ids.push(inserted.rows[0]!.id);
     }
