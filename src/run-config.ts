@@ -19,6 +19,8 @@ export interface RunConfig {
   /** Unset means a local PGlite database, which is only allowed for local development. */
   databaseUrl: string | undefined;
   transport: Transport;
+  /** Model calls each User may make per Day; unset means the bot core's default. */
+  modelCallsPerDay: number | undefined;
 }
 
 /** Telegram's rule for setWebhook's secret_token. */
@@ -55,7 +57,16 @@ export function runConfigFromEnv(env: Record<string, string | undefined>): RunCo
     throw new Error("Set DATABASE_URL: a deployed bot needs Postgres, not a local PGlite file");
   }
 
-  return { telegramBotToken, databaseUrl, transport };
+  return { telegramBotToken, databaseUrl, transport, modelCallsPerDay: modelCallsPerDay(get("MODEL_CALLS_PER_DAY")) };
+}
+
+/** MODEL_CALLS_PER_DAY caps each User's model calls per Day (resets at their midnight). */
+function modelCallsPerDay(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value) || Number(value) > 2_147_483_647) {
+    throw new Error(`MODEL_CALLS_PER_DAY must be a whole number of 0 or more, got: ${value}`);
+  }
+  return Number(value);
 }
 
 function webhookTransport(webhookUrl: string, secretToken: string | undefined, portSetting: string | undefined): Transport {
