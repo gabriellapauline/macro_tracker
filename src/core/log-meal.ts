@@ -45,6 +45,8 @@ export async function logMeal(
   if (!text && !meal.image) return [{ text: NO_FOOD_FOUND }];
   const estimates = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
   if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  // Before any paid Official Source search, which a refused Meal would waste.
+  if (estimates.length > MAX_FOOD_ENTRIES) return [{ text: TOO_MANY_FOODS }];
   // Assumptions are only asked for on photos; a text Meal says what was eaten.
   const foodEntries = await resolveFoodEntries(
     deps,
@@ -57,9 +59,7 @@ export async function logMeal(
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
   const logged = loggedFoodEntries(foodEntries, pastDay);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE || foodEntries.length > MAX_FOOD_ENTRIES) {
-    return [{ text: TOO_MANY_FOODS }];
-  }
+  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
 
   const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);

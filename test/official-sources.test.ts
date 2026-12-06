@@ -381,3 +381,16 @@ describe("Official Sources alongside other flows", () => {
     expect(replies[0]!.text).toContain("• McDonald's Big Mac (1 burger): 20p 40c 20f · 500 kcal (estimate)");
   });
 });
+
+describe("a Meal refused for too many foods", () => {
+  it("is refused before any search, so it costs no searches", async () => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts });
+    const tooMany = Array.from({ length: 51 }, (_, i) => bigMac(i === 0 ? "McDonald's Big Mac" : `Food ${i}`));
+    const bot = await createTestBot({ "a feast": tooMany }, { officialFacts: search });
+
+    const replies = await bot.handle(privateText(111, "a feast"), now);
+
+    expect(replies[0]!.text).toMatch(/^That's too many foods/);
+    expect(search.searches).toEqual([]);
+  });
+});
