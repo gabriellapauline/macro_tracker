@@ -27,7 +27,7 @@ async function startServer(
   return { base: `http://127.0.0.1:${port}`, port, calls, sent, server, queue };
 }
 
-const echoCore: BotCore = { handle: async (incoming) => [{ text: `got: ${incoming.text}` }] };
+const echoCore: BotCore = { handle: async (incoming) => [{ text: `got: ${incoming.kind === "text" ? incoming.text : incoming.kind}` }] };
 
 function countingCore() {
   const core = { handled: 0, handle: async () => (core.handled++, []) };

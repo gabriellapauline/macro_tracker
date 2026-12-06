@@ -19,9 +19,10 @@ function recordingCore() {
   const events: string[] = [];
   const core: BotCore = {
     handle: async (incoming) => {
-      events.push(`start ${incoming.text}`);
-      await sleep(Number(/\d+/.exec(incoming.text)?.[0] ?? 0));
-      events.push(`end ${incoming.text}`);
+      const text = incoming.kind === "text" ? incoming.text : incoming.kind;
+      events.push(`start ${text}`);
+      await sleep(Number(/\d+/.exec(text)?.[0] ?? 0));
+      events.push(`end ${text}`);
       return [];
     },
   };
@@ -81,7 +82,7 @@ describe("queueUpdatesPerChat", () => {
   });
 
   it("keeps handling updates after one that isn't an update at all", async () => {
-    const { bot, queue, sent } = await queuedBot({ handle: async (incoming) => [{ text: `got: ${incoming.text}` }] });
+    const { bot, queue, sent } = await queuedBot({ handle: async (incoming) => [{ text: `got: ${incoming.kind === "text" ? incoming.text : incoming.kind}` }] });
     await bot.handleUpdate(null as never);
     await bot.handleUpdate(textUpdate("chicken rice"));
     await queue.settled(1000);

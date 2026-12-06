@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { createBotCore } from "../src/core/bot.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
-import { createRecordingTestBot, privateText, scriptedModel } from "./harness.ts";
+import { createRecordingTestBot, privatePhoto, privateText, scriptedModel } from "./harness.ts";
 
 const egg = [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }];
 
@@ -22,6 +22,21 @@ describe("the daily model-call limit", () => {
 
     expect(replies).toEqual([{ text: limitReached(2) }]);
     expect(modelCalls).toHaveLength(2);
+  });
+
+  it("counts a food photo's model call too", async () => {
+    const { bot, modelCalls } = await createRecordingTestBot({ egg, "": egg }, { modelCallsPerDay: 1 });
+    const now = new Date("2026-12-04T05:00:00Z");
+    const image = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
+
+    const first = await bot.handle(privatePhoto(111, image), now);
+    const second = await bot.handle(privatePhoto(111, image), now);
+    const text = await bot.handle(privateText(111, "egg"), now);
+
+    expect(first[0]!.text).toContain("Logged:");
+    expect(second).toEqual([{ text: limitReached(1) }]);
+    expect(text).toEqual([{ text: limitReached(1) }]);
+    expect(modelCalls).toHaveLength(1);
   });
 
   it("resets at midnight in the User's time zone", async () => {
