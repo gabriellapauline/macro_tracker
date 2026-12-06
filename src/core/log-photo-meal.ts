@@ -24,11 +24,11 @@ export type PhotoMeal = {
  * tells the User to try again);
  * the rest of the album is skipped, so the same food is never counted twice.
  */
-export function createPhotoMealLogger(deps: { db: Db; model: ModelPort }) {
+export function createPhotoMealLogger() {
   /** Album id → when its first photo arrived. In memory: a restart mid-album is rare and only risks a second log. */
   const albumsSeen = new Map<string, number>();
 
-  return async function logPhotoMeal(photo: PhotoMeal): Promise<Reply[]> {
+  return async function logPhotoMeal(deps: { db: Db; model: ModelPort }, photo: PhotoMeal): Promise<Reply[]> {
     const caption = photo.caption?.trim() ?? "";
     if (photo.albumId !== undefined) {
       forgetOldAlbums(albumsSeen, photo.now);

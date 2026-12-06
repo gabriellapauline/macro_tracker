@@ -25,11 +25,42 @@ export function scriptedModel(script: Record<string, FoodEntryEstimate[]>) {
 }
 
 /** A bot core backed by a fresh, real (in-process) Postgres and a scripted model. */
-export async function createTestBot(script: Record<string, FoodEntryEstimate[]>, model: ModelPort = scriptedModel(script)) {
+export async function createTestBot(script: Record<string, FoodEntryEstimate[]>, model?: ModelPort) {
+  return (await createRecordingTestBot(script, { model })).bot;
+}
+
+/**
+ * Like `createTestBot`, but also returns every call the model received
+ * (method name and arguments), and can set the daily model-call limit.
+ * `model` replaces the scripted model built from `script`.
+ */
+export async function createRecordingTestBot(
+  script: Record<string, FoodEntryEstimate[]>,
+  options: { model?: ModelPort; modelCallsPerDay?: number } = {},
+) {
   const db = fromPGlite(new PGlite());
   onTestFinished(() => db.close());
   await migrate(db);
-  return createBotCore({ db, model });
+  const modelCalls: { method: string; args: unknown[] }[] = [];
+  const model = recording(options.model ?? scriptedModel(script), modelCalls);
+  return { bot: createBotCore({ db, model, modelCallsPerDay: options.modelCallsPerDay }), modelCalls };
+}
+
+/** Records every method call on `model`, whatever methods the port grows. */
+function recording(model: ModelPort, calls: { method: string; args: unknown[] }[]): ModelPort {
+  // An empty target, so a frozen model still works (a Proxy must return read-only properties unchanged).
+  return new Proxy({} as ModelPort, {
+    has: (_, property) => property in model,
+    get(_, property) {
+      const value: unknown = Reflect.get(model, property, model);
+      // Like the bot's counting, plain-object methods (toString, ...) aren't model calls.
+      if (typeof value !== "function" || property in Object.prototype) return value;
+      return (...args: unknown[]) => {
+        calls.push({ method: String(property), args });
+        return value.apply(model, args);
+      };
+    },
+  });
 }
 
 export function privateText(userId: number, text: string): Incoming {

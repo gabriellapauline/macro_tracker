@@ -1,6 +1,7 @@
 import type { Db } from "../db/db.ts";
 import { logMeal } from "./log-meal.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
+import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 
@@ -36,18 +37,34 @@ export interface BotCore {
  * The bot core: routes each incoming message to the flow that handles it.
  * Flows live in their own modules; this file only decides who gets the message.
  */
-export function createBotCore(deps: { db: Db; model: ModelPort }): BotCore {
-  const logPhotoMeal = createPhotoMealLogger(deps);
+export function createBotCore(deps: {
+  db: Db;
+  model: ModelPort;
+  /** Model-port calls each User may make per Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY. */
+  modelCallsPerDay?: number;
+}): BotCore {
+  const modelLimit = createModelLimit(deps);
+  // Remembers albums across messages; each message's model calls go through that message's counted port.
+  const logPhotoMeal = createPhotoMealLogger();
   return {
-    async handle(incoming, now) {
-      if (incoming.chat.type !== "private") return [];
-      if (incoming.kind === "photo") {
-        const { caption, albumId, loadImage } = incoming;
-        return logPhotoMeal({ userId: incoming.from.id, loadImage, caption, albumId, now });
-      }
-      // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
-      if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];
-      return logMeal(deps, { userId: incoming.from.id, text: incoming.text, now });
-    },
+    handle: (incoming, now) =>
+      // Every model call a flow makes for this User counts against their daily limit.
+      modelLimit.run({ userId: incoming.from.id, now }, (deps) => route(deps, incoming, now, logPhotoMeal)),
   };
+}
+
+async function route(
+  deps: { db: Db; model: ModelPort },
+  incoming: Incoming,
+  now: Date,
+  logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
+): Promise<Reply[]> {
+  if (incoming.chat.type !== "private") return [];
+  if (incoming.kind === "photo") {
+    const { caption, albumId, loadImage } = incoming;
+    return logPhotoMeal(deps, { userId: incoming.from.id, loadImage, caption, albumId, now });
+  }
+  // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
+  if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];
+  return logMeal(deps, { userId: incoming.from.id, text: incoming.text, now });
 }
