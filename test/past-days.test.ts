@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTestBot, privateText } from "./harness.ts";
+import { createTestBot, privatePhoto, privateText } from "./harness.ts";
 
 const egg = [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }];
 const twoEggs = [{ name: "Egg", quantity: "2 large", protein: 12, carbohydrate: 0, fat: 10, calories: 140 }];
@@ -24,6 +24,18 @@ describe("logging a Meal for a past Day", () => {
       },
     ]);
     expect(today[0]!.text).toContain("Day total: 12p 0c 10f · 140 kcal");
+  });
+
+  it("logs a photo captioned 'yesterday' on the previous Day, sending the model no caption", async () => {
+    const bot = await createTestBot({ "": twoEggs, "my lunch": egg });
+    const image = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
+    const now = new Date("2026-12-04T06:00:00Z");
+
+    const bare = await bot.handle(privatePhoto(111, image, "yesterday"), now);
+    const withMeal = await bot.handle(privatePhoto(111, image, "my lunch yesterday"), now);
+
+    expect(bare[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
+    expect(withMeal[0]!.text).toContain("Day total (Thu 3 Dec): 18p 0c 15f · 210 kcal");
   });
 
   it("understands 'yesterday' anywhere in the message, in any case", async () => {
