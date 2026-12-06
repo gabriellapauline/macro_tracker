@@ -4,6 +4,7 @@ import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
+import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
 
 export type Incoming =
   | {
@@ -25,7 +26,19 @@ export type Incoming =
       caption?: string;
       /** Set when the photo is one of an album (Telegram's media group). */
       albumId?: string;
-    };
+    }
+  | LocationShare;
+
+/** A one-time location share, used to set the User's time zone. */
+export type LocationShare = {
+  kind: "location";
+  chat: { type: "private" | "group" | "supergroup" | "channel" };
+  from: { id: number };
+  latitude: number;
+  longitude: number;
+  /** Only a one-time share says where the User is; a live location, venue or forwarded pin may not. */
+  shared: "once" | "live" | "venue" | "forwarded";
+};
 
 export type Reply = { text: string };
 
@@ -63,6 +76,14 @@ async function route(
   if (incoming.kind === "photo") {
     const { caption, albumId, loadImage } = incoming;
     return logPhotoMeal(deps, { userId: incoming.from.id, loadImage, caption, albumId, now });
+  }
+  if (incoming.kind === "location") {
+    const { latitude, longitude, shared } = incoming;
+    return setTimeZoneByLocation(deps.db, { userId: incoming.from.id, latitude, longitude, shared, now });
+  }
+  const timeZoneQuery = timeZoneCommand(incoming.text);
+  if (timeZoneQuery !== null) {
+    return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });
   }
   // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
   if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];

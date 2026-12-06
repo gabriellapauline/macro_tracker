@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { createBotCore } from "../src/core/bot.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
-import { createRecordingTestBot, privatePhoto, privateText, scriptedModel } from "./harness.ts";
+import { createRecordingTestBot, privateLocation, privatePhoto, privateText, scriptedModel } from "./harness.ts";
 
 const egg = [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }];
 
@@ -37,6 +37,22 @@ describe("the daily model-call limit", () => {
     expect(second).toEqual([{ text: limitReached(1) }]);
     expect(text).toEqual([{ text: limitReached(1) }]);
     expect(modelCalls).toHaveLength(1);
+  });
+
+  it("names a time zone set at sea as a UTC offset in the reset time", async () => {
+    const { bot: limited } = await createRecordingTestBot({ egg }, { modelCallsPerDay: 1 });
+    const now = new Date("2026-12-04T05:00:00Z");
+    await limited.handle(privateLocation(111, 0, -140), now); // Etc/GMT+9, which is UTC-9
+    await limited.handle(privateText(111, "egg"), now);
+    const replies = await limited.handle(privateText(111, "egg"), now);
+
+    expect(replies).toEqual([
+      {
+        text:
+          "You've used all 1 of today's AI requests, so I couldn't handle that message. " +
+          "They reset at midnight (00:00 UTC-9 time).",
+      },
+    ]);
   });
 
   it("resets at midnight in the User's time zone", async () => {
