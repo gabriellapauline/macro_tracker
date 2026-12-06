@@ -1,5 +1,7 @@
-import { Bot } from "grammy";
+import { type Api, Bot } from "grammy";
+import type { PhotoSize } from "grammy/types";
 import type { BotCore } from "../core/bot.ts";
+import type { MealImage } from "../core/model-port.ts";
 
 /**
  * Thin translation layer: Telegram updates in, bot-core replies out.
@@ -23,10 +25,76 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     for (const reply of replies) await ctx.reply(reply.text);
   });
 
+  // Private chats only, like photos: the core ignores the rest anyway.
+  bot.chatType("private").on("message:location", async (ctx) => {
+    const { message } = ctx;
+    const { latitude, longitude } = message.location;
+    // Venues and forwarded pins carry a location too; the bot core decides what counts.
+    const shared = message.venue ? "venue" : message.forward_origin ? "forwarded" : message.location.live_period ? "live" : "once";
+    const replies = await core.handle(
+      { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude, shared },
+      new Date(message.date * 1000),
+    );
+    for (const reply of replies) await ctx.reply(reply.text);
+  });
+
+  // Private chats only: the core ignores the rest anyway.
+  bot.chatType("private").on("message:photo", async (ctx) => {
+    const size = largestPhotoSize(ctx.message.photo);
+    const replies = await core.handle(
+      {
+        kind: "photo",
+        chat: { type: ctx.chat.type },
+        from: { id: ctx.from.id },
+        loadImage: () => downloadPhoto(ctx.api, token, size),
+        ...(ctx.message.caption === undefined ? {} : { caption: ctx.message.caption }),
+        ...(ctx.message.media_group_id === undefined ? {} : { albumId: ctx.message.media_group_id }),
+      },
+      new Date(ctx.message.date * 1000),
+    );
+    for (const reply of replies) await ctx.reply(reply.text);
+  });
+
   bot.catch((err) => {
     console.error("Error handling update", err.error);
     void err.ctx.reply("Sorry, something went wrong. Please try again.").catch(() => {});
   });
 
   return bot;
+}
+
+/** Downloads one size of a photo through the Bot API file URL. */
+async function downloadPhoto(api: Api, token: string, size: PhotoSize): Promise<MealImage> {
+  // grammY types its signal with an AbortSignal polyfill; Node's own works at runtime.
+  const getFileSignal = AbortSignal.timeout(30_000) as unknown as Parameters<Api["getFile"]>[1];
+  const file = await api.getFile(size.file_id, getFileSignal);
+  if (!file.file_path) throw new Error("Telegram gave no file path for the photo");
+  // This URL embeds the bot token: never log it or put it in an error.
+  const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Downloading the photo failed with HTTP ${response.status}`);
+  }
+  // Telegram re-encodes every photo (not a file sent as a document) as JPEG.
+  return { data: new Uint8Array(await response.arrayBuffer()), mimeType: "image/jpeg" };
+}
+
+/** Anthropic rejects images over 5 MB once base64-encoded (4/3 larger), so stay under 3.5 MB of bytes. */
+const MAX_PHOTO_BYTES = 3_500_000;
+
+/** Telegram's largest photo size is 2560 px a side, a JPEG far under MAX_PHOTO_BYTES. */
+const MAX_PHOTO_SIDE = 2560;
+
+/**
+ * The largest size of the photo that a model accepts. Telegram lists sizes
+ * smallest first; its photos are rarely near the limit, so this is a safeguard.
+ */
+function largestPhotoSize(sizes: PhotoSize[]): PhotoSize {
+  const fits = (s: PhotoSize) =>
+    s.file_size !== undefined
+      ? s.file_size <= MAX_PHOTO_BYTES
+      : s.width <= MAX_PHOTO_SIDE && s.height <= MAX_PHOTO_SIDE; // file_size is optional in the Bot API
+  return sizes.filter(fits).at(-1) ?? sizes[0]!;
 }

@@ -10,6 +10,8 @@ A Telegram bot that turns what you eat, described in text or photos, into macros
 
 Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
 
+Each User may make 50 model calls per Day, reset at midnight in their time zone. Set `MODEL_CALLS_PER_DAY` to change it (0 turns the model off).
+
 ## Test
 
 `npm test` runs the bot-core tests against an in-process Postgres (PGlite) and a scripted fake model. `npm run typecheck` runs the type checker.
@@ -28,3 +30,39 @@ Add a file to `src/db/migrations/` named `<14-digit UTC timestamp YYYYMMDDHHMMSS
 - Migrations run on startup, in version order, each in its own transaction and under a lock, so two instances starting together are safe. A file can hold several statements, comments and `DO` blocks.
 - Never edit a migration that has been merged; add a new one.
 - A migration must not depend on another branch's unmerged migration. Production applies parallel migrations in merge order, while a fresh database applies them in version order.
+
+## Deploy
+
+Deployed, the bot receives Telegram updates by webhook: with `WEBHOOK_URL` set it listens on `PORT`, registers `<WEBHOOK_URL>/telegram` with Telegram, and rejects any request without the `X-Telegram-Bot-Api-Secret-Token` header matching `WEBHOOK_SECRET`. `GET /health` answers 200. With `NODE_ENV=production` (set by the `Dockerfile`) it refuses to start without `WEBHOOK_URL` and `DATABASE_URL`, so it never long-polls or keeps data in a PGlite file on the host. Migrations run on every start, before it takes updates. Secrets live in the host's variables, never in the repo.
+
+The bot answers each update as soon as it has queued it, then handles it in the background. One User's updates are handled one at a time, in the order they were sent; different Users' updates run at the same time, so a slow Meal (Official Source searches can take minutes) never makes anyone else wait. Telegram never times out waiting, so it doesn't send the update again. Each update is recorded in Postgres as it is taken, so one Telegram does send again (even to a restarted or newer instance) is skipped, and a Meal is never logged twice. A failed update gets the bot's apology. An update still running after 3 minutes is logged; its User's next update keeps waiting for it. During a redeploy the old and new instance can briefly overlap, so order is only kept within one instance.
+
+The trade-off: an update is answered before it is handled, so if the process dies first (a crash, or a kill before shutdown finishes), that update is lost and the User gets no reply. A normal stop waits up to 170 seconds for the updates it has taken, which covers a slow Meal or two per User; if a User has more slow Meals queued than that, the rest are lost too.
+
+Railway is the primary target: it builds the `Dockerfile`, uses `/health` as the deploy health check, and gives a stopping deploy 180 seconds (`drainingSeconds`) to finish the updates it has taken before it is killed (see `railway.json`).
+
+1. In [Railway](https://railway.com), create a project with **New Project → Deploy from GitHub repo**, and pick this repo. The first deploy fails until step 5 sets every variable; that's expected.
+2. In the project, add Postgres with **+ New → Database → PostgreSQL**.
+3. In the bot service's **Settings → Networking**, click **Generate Domain**, and enter port `8080` when asked. Note the domain, e.g. `macro-tracker-production.up.railway.app`.
+4. Generate a webhook secret: `openssl rand -hex 32`.
+5. In the bot service's **Variables**, set:
+   - `TELEGRAM_BOT_TOKEN`: from @BotFather.
+   - `DATABASE_URL`: `${{Postgres.DATABASE_URL}}`, a reference to the Postgres service.
+   - `WEBHOOK_URL`: the domain from step 3 with `https://` and no path, e.g. `https://macro-tracker-production.up.railway.app`.
+   - `WEBHOOK_SECRET`: the secret from step 4 (`A-Z a-z 0-9 _ -`, up to 256 characters).
+   - `PORT`: `8080`, the port from step 3.
+   - `MODEL_PROVIDER`: `gemini` (default) or `anthropic`.
+   - `GEMINI_API_KEY`, or `ANTHROPIC_API_KEY` with `MODEL_PROVIDER=anthropic`.
+
+   Railway redeploys when variables change.
+
+Check it's working:
+
+- The deploy log shows `Receiving updates by webhook at https://…/telegram`.
+- `curl https://<your domain>/health` prints `ok`.
+- `curl https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getWebhookInfo` shows your URL and `max_connections: 1`, with no `last_error_message` and `pending_update_count` falling back to 0.
+- The bot answers a message in a private chat.
+
+Use a different bot (token) for `npm run dev`: long polling deletes the registered webhook, which stops the deployed bot receiving updates until it restarts.
+
+Other container hosts work the same way, given the same settings: Postgres for `DATABASE_URL`, the variables above as secrets, a health check on `GET /health`, and at least 180 seconds between the stop signal and the kill. On Fly.io, for example, `fly launch` builds the `Dockerfile`. Set the variables with `fly secrets set`, and in `fly.toml` set `kill_timeout = 180`, `internal_port = 8080`, and an `[[http_service.checks]]` entry with `path = "/health"`. Fly's default 5 seconds before the kill would cut off updates being handled.

@@ -7,12 +7,22 @@ const MODEL = "claude-haiku-5-5";
 
 export function createAnthropicModel(client = new Anthropic()): ModelPort {
   return {
-    async splitMeal({ text }): Promise<FoodEntryEstimate[]> {
+    async splitMeal({ text, image }): Promise<FoodEntryEstimate[]> {
+      const content: string | Anthropic.ContentBlockParam[] = image
+        ? [
+            {
+              type: "image",
+              source: { type: "base64", media_type: image.mimeType, data: Buffer.from(image.data).toString("base64") },
+            },
+            // The API rejects an empty text block, and a photo may have no caption.
+            ...(text ? [{ type: "text" as const, text }] : []),
+          ]
+        : text;
       const response = await client.messages.parse({
         model: MODEL,
         max_tokens: 4096,
         system: SPLIT_MEAL_SYSTEM,
-        messages: [{ role: "user", content: text }],
+        messages: [{ role: "user", content }],
         output_config: { format: zodOutputFormat(MealEstimate) },
       });
       if (response.stop_reason === "refusal") throw new Error("The model declined to estimate this Meal");

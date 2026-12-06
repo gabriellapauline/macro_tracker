@@ -7,3 +7,10 @@ export function dayOf(instant: Date, timeZone: string): string {
     instant,
   );
 }
+
+/** The Day `days` calendar days after `day` (negative goes back). */
+export function addDays(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}

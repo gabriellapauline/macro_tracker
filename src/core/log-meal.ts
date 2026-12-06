@@ -1,15 +1,18 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
-import { dayOf } from "./days.ts";
+import { addDays, dayOf } from "./days.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
-import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
+import type { FoodEntryEstimate, MealImage, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
+import { readPastDay } from "./past-days.ts";
 import {
   dayTotalLine,
   IMPLAUSIBLE_NUTRITION,
   loggedFoodEntries,
   NO_FOOD_FOUND,
+  NO_FOOD_IN_PHOTO,
+  SEVERAL_DAYS,
   TELEGRAM_MAX_MESSAGE_LENGTH,
   TOO_MANY_FOODS,
 } from "./replies.ts";
@@ -21,27 +24,35 @@ import { ensureUser } from "./users.ts";
  */
 const DAY_TOTAL_RESERVE = 150;
 
-/** Turns a Meal described in text into logged Food Entries and a reply. */
-export async function logTextMeal(
+/** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
+export async function logMeal(
   deps: { db: Db; model: ModelPort },
-  meal: { userId: number; text: string; now: Date },
+  meal: { userId: number; text: string; image?: MealImage; now: Date },
 ): Promise<Reply[]> {
   const { db, model } = deps;
-  const estimates = await model.splitMeal({ text: meal.text });
-  if (estimates.length === 0) return [{ text: NO_FOOD_FOUND }];
-  const foodEntries = estimates.map(toFoodEntry);
+  const mention = readPastDay(meal.text);
+  if ("severalDays" in mention) return [{ text: SEVERAL_DAYS }];
+  const { text, daysAgo } = mention;
+  // A photo needs no caption; a text Meal needs some text besides the Day.
+  if (!text && !meal.image) return [{ text: NO_FOOD_FOUND }];
+  const estimates = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
+  if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  // Assumptions are only asked for on photos; a text Meal says what was eaten.
+  const foodEntries = estimates.map((e) => toFoodEntry(meal.image ? e : { ...e, assumption: null }));
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
-  const logged = loggedFoodEntries(foodEntries);
+  const user = await ensureUser(db, meal.userId);
+  const day = addDays(dayOf(meal.now, user.timeZone), -daysAgo);
+  const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
+
+  const logged = loggedFoodEntries(foodEntries, pastDay);
   if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
 
-  const user = await ensureUser(db, meal.userId);
-  const day = dayOf(meal.now, user.timeZone);
   await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 
-  return [{ text: [`${logged}\n\n${dayTotalLine(total)}`, ...budget].join("\n") }];
+  return [{ text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n") }];
 }
 
 /**

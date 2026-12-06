@@ -1,29 +1,97 @@
 import { PGlite } from "@electric-sql/pglite";
 import { onTestFinished } from "vitest";
-import { createBotCore, type Incoming } from "../src/core/bot.ts";
-import type { FoodEntryEstimate, ModelPort } from "../src/core/model-port.ts";
+import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
+import type { FoodEntryEstimate, MealImage, ModelPort } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 
-/** A fake model port that answers from a script keyed by the message text. */
-export function scriptedModel(script: Record<string, FoodEntryEstimate[]>): ModelPort {
-  return {
-    async splitMeal({ text }) {
-      const foodEntries = script[text];
-      if (!foodEntries) throw new Error(`No scripted answer for: ${text}`);
+/**
+ * A fake model port that answers from a script keyed by the message text (a
+ * photo's caption, or "" for a photo without one). It records every Meal it
+ * is asked to split in `calls`.
+ */
+export function scriptedModel(script: Record<string, FoodEntryEstimate[]>) {
+  const calls: Parameters<ModelPort["splitMeal"]>[0][] = [];
+  const model: ModelPort & { calls: typeof calls } = {
+    calls,
+    async splitMeal(input) {
+      calls.push(input);
+      const foodEntries = script[input.text];
+      if (!foodEntries) throw new Error(`No scripted answer for: ${input.text}`);
       return foodEntries;
     },
   };
+  return model;
 }
 
 /** A bot core backed by a fresh, real (in-process) Postgres and a scripted model. */
-export async function createTestBot(script: Record<string, FoodEntryEstimate[]>) {
+export async function createTestBot(script: Record<string, FoodEntryEstimate[]>, model?: ModelPort) {
+  return (await createRecordingTestBot(script, { model })).bot;
+}
+
+/**
+ * Like `createTestBot`, but also returns every call the model received
+ * (method name and arguments), and can set the daily model-call limit.
+ * `model` replaces the scripted model built from `script`.
+ */
+export async function createRecordingTestBot(
+  script: Record<string, FoodEntryEstimate[]>,
+  options: { model?: ModelPort; modelCallsPerDay?: number } = {},
+) {
   const db = fromPGlite(new PGlite());
   onTestFinished(() => db.close());
   await migrate(db);
-  return createBotCore({ db, model: scriptedModel(script) });
+  const modelCalls: { method: string; args: unknown[] }[] = [];
+  const model = recording(options.model ?? scriptedModel(script), modelCalls);
+  return { bot: createBotCore({ db, model, modelCallsPerDay: options.modelCallsPerDay }), modelCalls };
+}
+
+/** Records every method call on `model`, whatever methods the port grows. */
+function recording(model: ModelPort, calls: { method: string; args: unknown[] }[]): ModelPort {
+  // An empty target, so a frozen model still works (a Proxy must return read-only properties unchanged).
+  return new Proxy({} as ModelPort, {
+    has: (_, property) => property in model,
+    get(_, property) {
+      const value: unknown = Reflect.get(model, property, model);
+      // Like the bot's counting, plain-object methods (toString, ...) aren't model calls.
+      if (typeof value !== "function" || property in Object.prototype) return value;
+      return (...args: unknown[]) => {
+        calls.push({ method: String(property), args });
+        return value.apply(model, args);
+      };
+    },
+  });
 }
 
 export function privateText(userId: number, text: string): Incoming {
   return { kind: "text", chat: { type: "private" }, from: { id: userId }, text };
+}
+
+export function privateLocation(
+  userId: number,
+  latitude: number,
+  longitude: number,
+  shared: LocationShare["shared"] = "once",
+): Incoming {
+  return { kind: "location", chat: { type: "private" }, from: { id: userId }, latitude, longitude, shared };
+}
+
+/** A photo in a private chat. `loads` counts how often the bot core downloaded it. */
+export function privatePhoto(
+  userId: number,
+  image: MealImage,
+  caption?: string,
+): Extract<Incoming, { kind: "photo" }> & { loads: () => number } {
+  let loads = 0;
+  return {
+    kind: "photo",
+    chat: { type: "private" },
+    from: { id: userId },
+    loadImage: async () => {
+      loads++;
+      return image;
+    },
+    ...(caption === undefined ? {} : { caption }),
+    loads: () => loads,
+  };
 }
