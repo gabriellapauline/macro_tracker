@@ -5,8 +5,17 @@ import type { Macros } from "./nutrition.ts";
  * a method here, so any one of them can move to a different model later.
  */
 export interface ModelPort {
-  /** Split a Meal description into Food Entries, each an Estimate. Empty if it isn't food. */
-  splitMeal(input: { text: string }): Promise<FoodEntryEstimate[]>;
+  /**
+   * Split a Meal into Food Entries, each an Estimate. Empty if it isn't food.
+   * The Meal is a text description, or a photo of the food with its caption
+   * as `text` ("" when there is no caption).
+   */
+  splitMeal(input: { text: string; image?: MealImage }): Promise<FoodEntryEstimate[]>;
+  /**
+   * Read a User's reply to an Edit as a new portion of the Food Entry, e.g.
+   * "300g" after "1 plate". Only asked for replies the bot can't work out itself.
+   */
+  readPortion(input: { foodEntry: { name: string; quantity: string }; reply: string }): Promise<PortionReading>;
   /**
    * Search the web for the brand's or restaurant's own published Nutrition
    * Facts for a Food, per serving as sold. Null when no Official Source turns
@@ -16,6 +25,21 @@ export interface ModelPort {
   findOfficialFacts(input: { name: string; signal?: AbortSignal }): Promise<OfficialFacts | null>;
 }
 
+/**
+ * A reply to an Edit, as the model reads it: a new portion, with the factor its
+ * Macros and Calories scale by; a change to the nutrition instead; or neither.
+ */
+export type PortionReading =
+  | { kind: "portion"; /** e.g. "300 g" */ quantity: string; scale: number }
+  | { kind: "nutrition" }
+  | { kind: "unclear" };
+
+/**
+ * A photo of food. The bot only passes it to the model and never stores it
+ * (ADR-0001); what the model provider keeps is up to its own terms.
+ */
+export type MealImage = { data: Uint8Array; mimeType: "image/jpeg" | "image/png" | "image/gif" | "image/webp" };
+
 /** One Food Entry as the model estimates it, before it is logged. */
 export type FoodEntryEstimate = Macros & {
   name: string;
@@ -23,6 +47,8 @@ export type FoodEntryEstimate = Macros & {
   quantity: string;
   /** Calories, or null when the model can't say; then 4/4/9 applies. */
   calories: number | null;
+  /** What the Estimate assumes that the Meal didn't say, e.g. "assumed 1 standard hawker plate". */
+  assumption?: string | null;
   /** Only branded and restaurant Foods have a brand's own Nutrition Facts to look up. Generic when absent. */
   kind?: FoodKind;
   /** How many servings as sold (one bar, one can, one burger) were eaten, e.g. 2 or 0.5. One when absent. */

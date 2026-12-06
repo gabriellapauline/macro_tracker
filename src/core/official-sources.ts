@@ -62,7 +62,11 @@ function servingsOf(estimate: FoodEntryEstimate): number | null {
   return Number.isFinite(servings) && servings > 0 ? servings : null;
 }
 
-/** A failed, slow or implausible search leaves the Food Entry as an Estimate rather than failing the Meal. */
+/**
+ * A failed, slow or implausible search leaves the Food Entry as an Estimate rather than failing the Meal.
+ * That includes reaching the daily model-call limit: the Meal's split was already counted, so the
+ * User gets their Meal as Estimates instead of the limit reply (an exception to ModelLimit's rule).
+ */
 async function search(model: ModelPort, name: string): Promise<OfficialFacts | null> {
   let facts: OfficialFacts | null;
   const abort = new AbortController();
@@ -168,6 +172,8 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     carbohydrate: source.carbohydrate * servings,
     fat: source.fat * servings,
     calories: (source.calories ?? caloriesFromMacros(source)) * servings,
+    // A photo's assumption (e.g. how many were eaten) still applies to the servings.
+    assumption: estimate.assumption ?? null,
     officialSource: { id: source.id, url: source.url },
   };
 }
@@ -180,5 +186,6 @@ function fromEstimate(estimate: FoodEntryEstimate): FoodEntry {
     carbohydrate: estimate.carbohydrate,
     fat: estimate.fat,
     calories: estimate.calories ?? caloriesFromMacros(estimate),
+    assumption: estimate.assumption ?? null,
   };
 }

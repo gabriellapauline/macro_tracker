@@ -1,24 +1,39 @@
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
-import { createBotCore, type Incoming } from "../src/core/bot.ts";
-import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "../src/core/model-port.ts";
+import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
+import type { FoodEntryEstimate, MealImage, ModelPort, OfficialFacts, PortionReading } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 
-/** A fake model port that answers from a script keyed by the message text. */
+/**
+ * A fake model port that answers from a script keyed by the message text (a
+ * photo's caption, or "" for a photo without one). It records every Meal it
+ * is asked to split in `calls`. `portions` scripts readings of replies to an
+ * Edit, keyed by the reply, and `officialFacts` the web searches for Official Sources.
+ */
 export function scriptedModel(
   script: Record<string, FoodEntryEstimate[]>,
+  portions: Record<string, PortionReading> = {},
   officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
-): ModelPort {
-  return {
-    async splitMeal({ text }) {
-      const foodEntries = script[text];
-      if (!foodEntries) throw new Error(`No scripted answer for: ${text}`);
+) {
+  const calls: Parameters<ModelPort["splitMeal"]>[0][] = [];
+  const model: ModelPort & { calls: typeof calls } = {
+    calls,
+    async splitMeal(input) {
+      calls.push(input);
+      const foodEntries = script[input.text];
+      if (!foodEntries) throw new Error(`No scripted answer for: ${input.text}`);
       return foodEntries;
+    },
+    async readPortion({ reply }) {
+      const reading = portions[reply];
+      if (!reading) throw new Error(`No scripted portion reading for: ${reply}`);
+      return reading;
     },
     findOfficialFacts: officialFacts.find,
   };
+  return model;
 }
 
 export type FakeOfficialFacts = {
@@ -40,17 +55,96 @@ export function fakeOfficialFacts(script: Record<string, OfficialFacts | null>):
   };
 }
 
-/** A bot core backed by a fresh, real (in-process) Postgres and a scripted model. */
-export async function createTestBot(
-  script: Record<string, FoodEntryEstimate[]>,
-  options: { officialFacts?: FakeOfficialFacts } = {},
-) {
-  const db = fromPGlite(new PGlite({ extensions: { pg_trgm } }));
-  onTestFinished(() => db.close());
-  await migrate(db);
-  return createBotCore({ db, model: scriptedModel(script, options.officialFacts) });
+/** A fresh, real (in-process) Postgres with the extensions the migrations need. */
+export function testDatabase() {
+  return fromPGlite(new PGlite({ extensions: { pg_trgm } }));
 }
 
-export function privateText(userId: number, text: string): Incoming {
-  return { kind: "text", chat: { type: "private" }, from: { id: userId }, text };
+/**
+ * A bot core backed by a fresh, real (in-process) Postgres and a scripted model.
+ * The second argument is a model to use instead, or a fake web search for the scripted model.
+ */
+export async function createTestBot(
+  script: Record<string, FoodEntryEstimate[]>,
+  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts },
+) {
+  const model =
+    modelOrSearch && "splitMeal" in modelOrSearch
+      ? modelOrSearch
+      : scriptedModel(script, {}, modelOrSearch?.officialFacts);
+  return (await createRecordingTestBot(script, { model })).bot;
+}
+
+/**
+ * Like `createTestBot`, but also returns every call the model received
+ * (method name and arguments), and can set the daily model-call limit.
+ * `model` replaces the scripted model built from `script`.
+ */
+export async function createRecordingTestBot(
+  script: Record<string, FoodEntryEstimate[]>,
+  options: { model?: ModelPort; modelCallsPerDay?: number } = {},
+) {
+  const db = testDatabase();
+  onTestFinished(() => db.close());
+  await migrate(db);
+  const modelCalls: { method: string; args: unknown[] }[] = [];
+  const model = recording(options.model ?? scriptedModel(script), modelCalls);
+  return { bot: createBotCore({ db, model, modelCallsPerDay: options.modelCallsPerDay }), modelCalls };
+}
+
+/** Records every method call on `model`, whatever methods the port grows. */
+function recording(model: ModelPort, calls: { method: string; args: unknown[] }[]): ModelPort {
+  // An empty target, so a frozen model still works (a Proxy must return read-only properties unchanged).
+  return new Proxy({} as ModelPort, {
+    has: (_, property) => property in model,
+    get(_, property) {
+      const value: unknown = Reflect.get(model, property, model);
+      // Like the bot's counting, plain-object methods (toString, ...) aren't model calls.
+      if (typeof value !== "function" || property in Object.prototype) return value;
+      return (...args: unknown[]) => {
+        calls.push({ method: String(property), args });
+        return value.apply(model, args);
+      };
+    },
+  });
+}
+
+let lastMessageId = 0;
+
+/** A text message in a private chat. Each gets a new Telegram message id unless one is given. */
+export function privateText(userId: number, text: string, messageId = ++lastMessageId): Incoming {
+  return { kind: "text", chat: { type: "private" }, from: { id: userId }, messageId, text };
+}
+
+export function buttonTap(userId: number, data: string): Incoming {
+  return { kind: "button", chat: { type: "private" }, from: { id: userId }, data };
+}
+
+export function privateLocation(
+  userId: number,
+  latitude: number,
+  longitude: number,
+  shared: LocationShare["shared"] = "once",
+): Incoming {
+  return { kind: "location", chat: { type: "private" }, from: { id: userId }, latitude, longitude, shared };
+}
+
+/** A photo in a private chat. `loads` counts how often the bot core downloaded it. */
+export function privatePhoto(
+  userId: number,
+  image: MealImage,
+  caption?: string,
+): Extract<Incoming, { kind: "photo" }> & { loads: () => number } {
+  let loads = 0;
+  return {
+    kind: "photo",
+    chat: { type: "private" },
+    from: { id: userId },
+    loadImage: async () => {
+      loads++;
+      return image;
+    },
+    ...(caption === undefined ? {} : { caption }),
+    loads: () => loads,
+  };
 }

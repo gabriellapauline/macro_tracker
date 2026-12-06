@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoodEntryEstimate, OfficialFacts } from "../src/core/model-port.ts";
-import { createTestBot, fakeOfficialFacts, privateText } from "./harness.ts";
+import { createRecordingTestBot, createTestBot, fakeOfficialFacts, privatePhoto, privateText, scriptedModel } from "./harness.ts";
 
 const now = new Date("2026-12-04T05:00:00Z");
 
@@ -329,5 +329,55 @@ describe("Official Sources from web search", () => {
 
     expect(first[0]!.text).toContain("(estimate)");
     expect(search.searches).toHaveLength(2);
+  });
+});
+
+describe("Official Sources alongside other flows", () => {
+  const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
+
+  it("keeps a photo's assumption next to the Official Source", async () => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts });
+    const bot = await createTestBot(
+      { "": [{ ...bigMac("McDonald's Big Mac"), assumption: "assumed 1 burger from the box" }] },
+      { officialFacts: search },
+    );
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain(
+      `• McDonald's Big Mac (1 burger): 26p 45c 28f · 563 kcal (source: ${BIG_MAC_URL}, assumed 1 burger from the box)`,
+    );
+  });
+
+  it("logs a 'yesterday' Meal backed by an Official Source on the previous Day", async () => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts });
+    const bot = await createTestBot({ "a big mac": [bigMac("McDonald's Big Mac")] }, { officialFacts: search });
+
+    const replies = await bot.handle(privateText(111, "yesterday a big mac"), now);
+
+    expect(replies[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:\n• McDonald's Big Mac .*\(source: /);
+  });
+
+  it("counts each search against the daily model-call limit", async () => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts });
+    const model = scriptedModel({ "a big mac": [bigMac("McDonald's Big Mac")] }, {}, search);
+    const { bot, modelCalls } = await createRecordingTestBot({}, { model, modelCallsPerDay: 2 });
+
+    await bot.handle(privateText(111, "a big mac"), now);
+    const replies = await bot.handle(privateText(222, "a big mac"), now); // reuses the stored source: one call
+
+    expect(modelCalls.map((call) => call.method)).toEqual(["splitMeal", "findOfficialFacts", "splitMeal"]);
+    expect(replies[0]!.text).toContain("(source: ");
+  });
+
+  it("falls back to an Estimate, rather than refusing the Meal, when the search would pass the limit", async () => {
+    const search = fakeOfficialFacts({ "McDonald's Big Mac": bigMacFacts });
+    const model = scriptedModel({ "a big mac": [bigMac("McDonald's Big Mac")] }, {}, search);
+    const { bot } = await createRecordingTestBot({}, { model, modelCallsPerDay: 1 });
+
+    const replies = await bot.handle(privateText(111, "a big mac"), now);
+
+    expect(search.searches).toEqual([]);
+    expect(replies[0]!.text).toContain("• McDonald's Big Mac (1 burger): 20p 40c 20f · 500 kcal (estimate)");
   });
 });

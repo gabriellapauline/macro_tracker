@@ -2,23 +2,32 @@ import type { Db, Queryable } from "../db/db.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /** A Food Entry ready to be logged. An Estimate unless an Official Source backs it. */
-export type FoodEntry = Nutrition & { name: string; quantity: string; officialSource?: { id: string; url: string } };
+export type FoodEntry = Nutrition & {
+  name: string;
+  quantity: string;
+  /** What its Estimate assumes; shown in the reply, not stored. */
+  assumption?: string | null;
+  officialSource?: { id: string; url: string };
+};
 
+/** Logs the Meal and returns the ids of its Food Entries, in order. */
 export async function saveMeal(
   db: Db,
   meal: { userId: number; day: string; receivedAt: Date; foodEntries: FoodEntry[] },
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<string[]> {
+  return db.transaction(async (tx) => {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO meals (user_id, day, received_at) VALUES ($1, $2, $3) RETURNING id`,
       [meal.userId, meal.day, meal.receivedAt.toISOString()],
     );
     const mealId = rows[0]!.id;
+    const ids: string[] = [];
     for (const [position, entry] of meal.foodEntries.entries()) {
-      await tx.query(
+      const inserted = await tx.query<{ id: string }>(
         `INSERT INTO food_entries
            (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id::text`,
         [
           mealId,
           position,
@@ -32,7 +41,9 @@ export async function saveMeal(
           entry.officialSource?.id ?? null,
         ],
       );
+      ids.push(inserted.rows[0]!.id);
     }
+    return ids;
   });
 }
 
