@@ -25,7 +25,8 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     for (const reply of replies) await ctx.reply(reply.text);
   });
 
-  bot.on("message:location", async (ctx) => {
+  // Private chats only, like photos: the core ignores the rest anyway.
+  bot.chatType("private").on("message:location", async (ctx) => {
     const { message } = ctx;
     const { latitude, longitude } = message.location;
     // Venues and forwarded pins carry a location too; the bot core decides what counts.
