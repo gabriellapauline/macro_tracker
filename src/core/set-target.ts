@@ -9,7 +9,8 @@ import { ensureUser } from "./users.ts";
 /**
  * Whether a message asks to set a Target: the /target command, or plain
  * language such as "set my target to 160p 250c 70f" or "my target is …", or
- * a message of nothing but a full set of Macros ("160p 250c 70f").
+ * a message of nothing but amounts ("160p 250c 70f", or a mistyped "160p 250c",
+ * which gets the how-to).
  * A message that only mentions a Target in passing is a Meal.
  */
 export function isTargetRequest(text: string): boolean {
