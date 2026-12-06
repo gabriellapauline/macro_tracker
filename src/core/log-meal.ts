@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
+import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
 import type { FoodEntryEstimate, MealImage, ModelPort } from "./model-port.ts";
@@ -17,8 +18,11 @@ import {
 } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
-/** Room kept for the Day total line, which is only known after saving. */
-const DAY_TOTAL_RESERVE = 100;
+/**
+ * Room kept for the Day total and Budget lines, which are only known after
+ * saving. With 7-digit amounts both lines and their line breaks take about 110 characters.
+ */
+const DAY_TOTAL_RESERVE = 150;
 
 /** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
 export async function logMeal(
@@ -46,8 +50,9 @@ export async function logMeal(
 
   await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
+  const budget = await budgetLines(db, user.id, day, total);
 
-  return [{ text: `${logged}\n\n${dayTotalLine(total, pastDay)}` }];
+  return [{ text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n") }];
 }
 
 /**

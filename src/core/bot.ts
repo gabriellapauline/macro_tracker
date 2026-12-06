@@ -4,6 +4,7 @@ import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
+import { isTargetRequest, setTarget } from "./set-target.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
 
 export type Incoming =
@@ -85,7 +86,9 @@ async function route(
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });
   }
-  // Commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
-  if (incoming.text.startsWith("/")) return [{ text: COMMAND_HINT }];
-  return logMeal(deps, { userId: incoming.from.id, text: incoming.text, now });
+  const message = { userId: incoming.from.id, text: incoming.text, now };
+  if (isTargetRequest(incoming.text)) return setTarget(deps, message);
+  // Other commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
+  if (incoming.text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
+  return logMeal(deps, message);
 }
