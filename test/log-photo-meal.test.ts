@@ -40,6 +40,7 @@ describe("logging a food photo", () => {
           "",
           "Day total: 30p 82c 21f · 635 kcal",
         ].join("\n"),
+        buttons: [[{ text: "Edit Chicken rice", data: "edit:1" }], [{ text: "Edit Chilli sauce", data: "edit:2" }]],
       },
     ]);
   });
@@ -95,6 +96,7 @@ describe("logging a food photo", () => {
           "",
           "Day total: 20p 60c 30f · 590 kcal",
         ].join("\n"),
+        buttons: [[{ text: "Edit Laksa", data: "edit:1" }]],
       },
       { text: "I only looked at the first photo of that album. To log more food, send it in its own message." },
     ]);

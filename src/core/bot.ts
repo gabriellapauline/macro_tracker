@@ -1,4 +1,5 @@
 import type { Db } from "../db/db.ts";
+import { continueEdit, startEdit } from "./edit-food-entry.ts";
 import { logMeal } from "./log-meal.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
@@ -7,17 +8,21 @@ import { COMMAND_HINT } from "./replies.ts";
 import { isTargetRequest, setTarget } from "./set-target.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
 
+type Chat = { type: "private" | "group" | "supergroup" | "channel" };
+
 export type Incoming =
   | {
       kind: "text";
-      chat: { type: "private" | "group" | "supergroup" | "channel" };
+      chat: Chat;
       from: { id: number };
+      /** Telegram's id for the message, unique within its chat. */
+      messageId: number;
       text: string;
     }
   | {
       /** A photo of food, with its optional caption. */
       kind: "photo";
-      chat: { type: "private" | "group" | "supergroup" | "channel" };
+      chat: Chat;
       from: { id: number };
       /**
        * Downloads the photo. Called only once the bot core knows it needs it,
@@ -28,12 +33,14 @@ export type Incoming =
       /** Set when the photo is one of an album (Telegram's media group). */
       albumId?: string;
     }
-  | LocationShare;
+  | LocationShare
+  /** A tap on an inline button; `data` is the button's callback data. */
+  | { kind: "button"; chat: Chat; from: { id: number }; data: string };
 
 /** A one-time location share, used to set the User's time zone. */
 export type LocationShare = {
   kind: "location";
-  chat: { type: "private" | "group" | "supergroup" | "channel" };
+  chat: Chat;
   from: { id: number };
   latitude: number;
   longitude: number;
@@ -41,7 +48,11 @@ export type LocationShare = {
   shared: "once" | "live" | "venue" | "forwarded";
 };
 
-export type Reply = { text: string };
+/** An inline button. Telegram limits `data` to 64 bytes. */
+export type InlineButton = { text: string; data: string };
+
+/** A message to the User, optionally with rows of inline buttons. */
+export type Reply = { text: string; buttons?: InlineButton[][] };
 
 export interface BotCore {
   handle(incoming: Incoming, now: Date): Promise<Reply[]>;
@@ -74,6 +85,7 @@ async function route(
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
   if (incoming.chat.type !== "private") return [];
+  if (incoming.kind === "button") return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
   if (incoming.kind === "photo") {
     const { caption, albumId, loadImage } = incoming;
     return logPhotoMeal(deps, { userId: incoming.from.id, loadImage, caption, albumId, now });
@@ -82,6 +94,10 @@ async function route(
     const { latitude, longitude, shared } = incoming;
     return setTimeZoneByLocation(deps.db, { userId: incoming.from.id, latitude, longitude, shared, now });
   }
+  // After an Edit tap, the next text message is the edit. A command cancels it and is handled below.
+  const { messageId, text } = incoming;
+  const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
+  if (edited) return edited;
   const timeZoneQuery = timeZoneCommand(incoming.text);
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });

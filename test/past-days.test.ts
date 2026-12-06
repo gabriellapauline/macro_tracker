@@ -21,6 +21,7 @@ describe("logging a Meal for a past Day", () => {
           "",
           "Day total (Thu 3 Dec): 18p 0c 15f · 210 kcal",
         ].join("\n"),
+        buttons: [[{ text: "Edit Egg", data: "edit:3" }]],
       },
     ]);
     expect(today[0]!.text).toContain("Day total: 12p 0c 10f · 140 kcal");

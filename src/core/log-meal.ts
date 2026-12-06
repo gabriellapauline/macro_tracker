@@ -2,6 +2,7 @@ import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
+import { editButton } from "./edit-food-entry.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
 import type { FoodEntryEstimate, MealImage, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
@@ -23,6 +24,13 @@ import { ensureUser } from "./users.ts";
  * saving. With 7-digit amounts both lines and their line breaks take about 110 characters.
  */
 const DAY_TOTAL_RESERVE = 150;
+
+/**
+ * Each Food Entry gets an Edit button, and Telegram rejects a reply with too
+ * many (about 100). Refusing before saving means a rejected reply can't leave
+ * a Meal logged that the User then sends again.
+ */
+const MAX_FOOD_ENTRIES = 50;
 
 /** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
 export async function logMeal(
@@ -46,13 +54,20 @@ export async function logMeal(
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
   const logged = loggedFoodEntries(foodEntries, pastDay);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
+  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE || foodEntries.length > MAX_FOOD_ENTRIES) {
+    return [{ text: TOO_MANY_FOODS }];
+  }
 
-  await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
+  const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 
-  return [{ text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n") }];
+  return [
+    {
+      text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
+      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
+    },
+  ];
 }
 
 /**

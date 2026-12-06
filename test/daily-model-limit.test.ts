@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { createBotCore } from "../src/core/bot.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
-import { createRecordingTestBot, privateLocation, privatePhoto, privateText, scriptedModel } from "./harness.ts";
+import { buttonTap, createRecordingTestBot, privateLocation, privatePhoto, privateText, scriptedModel } from "./harness.ts";
 
 const egg = [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }];
 
@@ -55,6 +55,18 @@ describe("the daily model-call limit", () => {
     ]);
   });
 
+  it("counts the model call that reads a reply to an Edit tap", async () => {
+    const { bot, modelCalls } = await createRecordingTestBot({ egg }, { modelCallsPerDay: 1 });
+    const now = new Date("2026-12-04T05:00:00Z");
+
+    const [meal] = await bot.handle(privateText(111, "egg"), now);
+    await bot.handle(buttonTap(111, meal!.buttons![0]![0]!.data), now);
+    const replies = await bot.handle(privateText(111, "a bigger one"), now);
+
+    expect(replies).toEqual([{ text: limitReached(1) }]);
+    expect(modelCalls.map((call) => call.method)).toEqual(["splitMeal"]);
+  });
+
   it("resets at midnight in the User's time zone", async () => {
     const { bot, modelCalls } = await createRecordingTestBot({ egg }, { modelCallsPerDay: 1 });
 
@@ -85,7 +97,7 @@ describe("the daily model-call limit", () => {
     const now = new Date("2026-12-04T05:00:00Z");
 
     await bot.handle(privateText(111, "/start"), now);
-    await bot.handle({ kind: "text", chat: { type: "group" }, from: { id: 111 }, text: "egg" }, now);
+    await bot.handle({ kind: "text", chat: { type: "group" }, from: { id: 111 }, messageId: 1, text: "egg" }, now);
     const replies = await bot.handle(privateText(111, "egg"), now);
 
     expect(replies[0]!.text).toContain("Logged:");

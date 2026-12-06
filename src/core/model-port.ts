@@ -11,7 +11,21 @@ export interface ModelPort {
    * as `text` ("" when there is no caption).
    */
   splitMeal(input: { text: string; image?: MealImage }): Promise<FoodEntryEstimate[]>;
+  /**
+   * Read a User's reply to an Edit as a new portion of the Food Entry, e.g.
+   * "300g" after "1 plate". Only asked for replies the bot can't work out itself.
+   */
+  readPortion(input: { foodEntry: { name: string; quantity: string }; reply: string }): Promise<PortionReading>;
 }
+
+/**
+ * A reply to an Edit, as the model reads it: a new portion, with the factor its
+ * Macros and Calories scale by; a change to the nutrition instead; or neither.
+ */
+export type PortionReading =
+  | { kind: "portion"; /** e.g. "300 g" */ quantity: string; scale: number }
+  | { kind: "nutrition" }
+  | { kind: "unclear" };
 
 /**
  * A photo of food. The bot only passes it to the model and never stores it

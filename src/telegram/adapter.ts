@@ -1,6 +1,6 @@
-import { type Api, Bot } from "grammy";
+import { type Api, Bot, type Context } from "grammy";
 import type { PhotoSize } from "grammy/types";
-import type { BotCore } from "../core/bot.ts";
+import type { BotCore, Reply } from "../core/bot.ts";
 import type { MealImage } from "../core/model-port.ts";
 
 /**
@@ -16,13 +16,29 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
         kind: "text",
         chat: { type: ctx.chat.type },
         from: { id: ctx.from.id },
+        messageId: ctx.message.message_id,
         text: ctx.message.text,
       },
       // When the User sent it, not when we got to it: a backlog after downtime
       // must still land on the Day it was sent.
       new Date(ctx.message.date * 1000),
     );
-    for (const reply of replies) await ctx.reply(reply.text);
+    for (const reply of replies) await send(ctx, reply);
+  });
+
+  bot.on("callback_query:data", async (ctx) => {
+    // Answer straight away so Telegram stops showing the button as loading. Best effort:
+    // Telegram rejects answers to taps that waited too long (e.g. while the bot was down),
+    // and the tap should still be handled.
+    await ctx.answerCallbackQuery().catch(() => {});
+    // Buttons on inline-mode messages have no chat; the bot never sends those.
+    if (!ctx.chat) return;
+    const replies = await core.handle(
+      { kind: "button", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, data: ctx.callbackQuery.data },
+      // A tap carries no timestamp of its own.
+      new Date(),
+    );
+    for (const reply of replies) await send(ctx, reply);
   });
 
   // Private chats only, like photos: the core ignores the rest anyway.
@@ -35,7 +51,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
       { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude, shared },
       new Date(message.date * 1000),
     );
-    for (const reply of replies) await ctx.reply(reply.text);
+    for (const reply of replies) await send(ctx, reply);
   });
 
   // Private chats only: the core ignores the rest anyway.
@@ -52,7 +68,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
       },
       new Date(ctx.message.date * 1000),
     );
-    for (const reply of replies) await ctx.reply(reply.text);
+    for (const reply of replies) await send(ctx, reply);
   });
 
   bot.catch((err) => {
@@ -61,6 +77,17 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   return bot;
+}
+
+function send(ctx: Context, reply: Reply) {
+  return ctx.reply(
+    reply.text,
+    reply.buttons && {
+      reply_markup: {
+        inline_keyboard: reply.buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))),
+      },
+    },
+  );
 }
 
 /** Downloads one size of a photo through the Bot API file URL. */

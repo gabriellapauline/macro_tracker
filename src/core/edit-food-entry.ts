@@ -1,0 +1,289 @@
+import type { Db, Queryable } from "../db/db.ts";
+import type { InlineButton, Reply } from "./bot.ts";
+import {
+  type DeleteRequest,
+  entriesNamed,
+  isCancel,
+  isClearlyAnEdit,
+  normalise,
+  readDelete,
+  readSimplePortion,
+} from "./edit-replies.ts";
+import {
+  clearPendingEdit,
+  deleteFoodEntry,
+  deleteMeal,
+  findFoodEntry,
+  findPendingEdit,
+  findEditReply,
+  latestEditReply,
+  mealFoodEntries,
+  recordEditReply,
+  startPendingEdit,
+  type StoredFoodEntry,
+  takePendingEdit,
+  updatePortion,
+} from "./edit-store.ts";
+import { budgetLines } from "./budget.ts";
+import { dayOf } from "./days.ts";
+import { dayTotal } from "./meal-store.ts";
+import type { ModelPort, PortionReading } from "./model-port.ts";
+import type { Nutrition } from "./nutrition.ts";
+import { isTargetRequest } from "./set-target.ts";
+import { ensureUser } from "./users.ts";
+import {
+  dayTotalLine,
+  EDIT_ALREADY_MADE,
+  EDIT_CANCELLED,
+  EDIT_EXPIRED,
+  editButtonLabel,
+  editPrompt,
+  FOOD_ENTRY_NOT_FOUND,
+  foodEntryDeleted,
+  foodNotInMeal,
+  mealDeleted,
+  nutritionCorrectionNotYet,
+  portionNotUnderstood,
+  portionUpdated,
+  severalFoodsMatch,
+  TAP_EDIT_FIRST,
+} from "./replies.ts";
+
+/**
+ * Editing a logged Food Entry. Tapping Edit starts a pending edit; the User's
+ * next text message is read as that edit: a Portion Correction, or deleting
+ * the Food Entry or its whole Meal.
+ *
+ * A pending edit is used up by the next text message, whatever it says, so an
+ * edit that isn't understood never traps later Meals. It is cancelled by any
+ * command or "cancel", replaced by tapping another Edit, and expires after
+ * EDIT_WINDOW_MS, so a forgotten tap can't swallow a Meal sent later. A late
+ * reply that can only be an edit ("half", "delete") gets told the edit expired
+ * instead of being logged as a Meal. If applying the edit fails before anything
+ * is written (the model or database is down), the edit stays pending so the
+ * User can retry; once written, it can't be applied twice.
+ *
+ * The message that uses up a pending edit is recorded, so it is handled once
+ * per Telegram message: if the same message reaches the bot again, it changes
+ * nothing and isn't logged as a Meal. (#28 already skips an update Telegram
+ * sends again; this also holds if the same message comes in another update.)
+ * If the User sends the same reply again soon after it changed something, they
+ * are told the change was already made, rather than it being logged as a Meal.
+ */
+
+/** How long after tapping Edit the next message still counts as the edit. */
+export const EDIT_WINDOW_MS = 15 * 60_000;
+
+/** How late a reply in the Food Entry's own unit ("2 plates") is still taken as a late edit, not a Meal. */
+const LATE_REPLY_MS = 60 * 60_000;
+
+/** Longest quantity accepted from the model, so a runaway answer can't flood the reply. */
+const MAX_QUANTITY_LENGTH = 60;
+
+/**
+ * Plausible range for a Portion Correction's scale. Outside it the reading is
+ * almost certainly wrong (e.g. the model returning 300 for "300g" after
+ * "1 plate"), and a wrong Day total is worse than asking again.
+ */
+const MIN_SCALE = 0.01;
+const MAX_SCALE = 50;
+
+type Deps = { db: Db; model: ModelPort };
+
+/** The User's message read as the edit. */
+type EditMessage = { userId: number; messageId: number; text: string; now: Date };
+
+/** The Edit button for a Food Entry. Its data stays well under Telegram's 64-byte limit. */
+export function editButton(entry: { id: string; name: string }): InlineButton {
+  return { text: editButtonLabel(entry.name), data: `edit:${entry.id}` };
+}
+
+/** Handles a tap on an Edit button: checks the Food Entry is the User's and asks what to change. */
+export async function startEdit(deps: Deps, tap: { userId: number; data: string; now: Date }): Promise<Reply[]> {
+  // Ids are bigint; more than 18 digits can't be one of ours and would overflow the query.
+  const match = /^edit:(\d{1,18})$/.exec(tap.data);
+  const entry = match ? await findFoodEntry(deps.db, tap.userId, match[1]!) : null;
+  if (!entry) return [{ text: FOOD_ENTRY_NOT_FOUND }];
+  await startPendingEdit(deps.db, tap.userId, entry.id, tap.now);
+  return [{ text: editPrompt(entry) }];
+}
+
+/**
+ * Applies the User's message as the edit they started, if one is pending.
+ * Returns null when there is none, so the message is handled as usual.
+ */
+export async function continueEdit(deps: Deps, message: EditMessage): Promise<Reply[] | null> {
+  const { db } = deps;
+  const { userId } = message;
+  const text = message.text.trim();
+  // The same message again: it was handled when it first came, and must not use up a newer tap.
+  const earlier = await findEditReply(db, userId, message.messageId);
+  if (earlier) return alreadyHandled(earlier);
+  const pending = await findPendingEdit(db, userId);
+  // Commands and Target requests aren't edits: they cancel a pending one and are handled as usual.
+  if (text.startsWith("/") || isTargetRequest(text)) {
+    if (pending) await clearPendingEdit(db, userId);
+    return null;
+  }
+  if (!pending) {
+    if (await isResentEdit(db, message)) return [{ text: EDIT_ALREADY_MADE }];
+    // "half" or "remove the coke" without a tap is still an edit; never log it as a Meal.
+    return isClearlyAnEdit(text) ? [{ text: TAP_EDIT_FIRST }] : null;
+  }
+
+  // Taps carry the server's time and messages Telegram's send time, so after
+  // downtime a reply can look older than its tap. Either way round, a big gap
+  // means the message isn't a fresh reply to the edit prompt.
+  const elapsed = Math.abs(message.now.getTime() - pending.startedAt.getTime());
+  const entry = await findFoodEntry(db, userId, pending.foodEntryId);
+  if (!entry || elapsed > EDIT_WINDOW_MS) {
+    // A late "half", "delete" or "2 plates" is still meant as the edit, so don't log it as a Meal.
+    // Past LATE_REPLY_MS, "2 plates" is more likely a new Meal.
+    const meantAsEdit =
+      isClearlyAnEdit(text) ||
+      (entry !== null && elapsed <= LATE_REPLY_MS && readSimplePortion(entry.quantity, text) !== null);
+    const replies = isCancel(text) ? [{ text: EDIT_CANCELLED }] : meantAsEdit ? [{ text: EDIT_EXPIRED }] : null;
+    await db.transaction(async (tx) => {
+      await clearPendingEdit(tx, userId);
+      // Logged as a Meal otherwise: that message didn't use the edit.
+      if (replies) await recordEditReply(tx, userId, editReply(message, false));
+    });
+    return replies;
+  }
+
+  // An edit that changes something uses up the pending edit in its own transaction
+  // (see writeOnce). Any other outcome uses it up here. If the model or database
+  // fails first, the edit stays pending, so the User's retry is still the edit.
+  const replies = isCancel(text) ? [{ text: EDIT_CANCELLED }] : await applyEdit(deps, message, entry);
+  // Only this Food Entry's edit: a newer tap made meanwhile must survive.
+  await db.transaction(async (tx) => {
+    if (await takePendingEdit(tx, userId, entry.id)) await recordEditReply(tx, userId, editReply(message, false));
+  });
+  return replies;
+}
+
+/** The answer to a message that already used up an edit. A change is confirmed, in case its first reply never arrived. */
+function alreadyHandled(earlier: { applied: boolean }): Reply[] {
+  return earlier.applied ? [{ text: EDIT_ALREADY_MADE }] : [];
+}
+
+function editReply(message: EditMessage, applied: boolean) {
+  return { messageId: message.messageId, reply: normalise(message.text), applied, receivedAt: message.now };
+}
+
+/**
+ * Whether the User sent the reply that last changed something again, soon
+ * after: most likely because the bot seemed slow, not as a new Meal.
+ */
+async function isResentEdit(db: Db, message: EditMessage): Promise<boolean> {
+  const last = await latestEditReply(db, message.userId);
+  if (!last?.applied || last.reply !== normalise(message.text)) return false;
+  return Math.abs(message.now.getTime() - last.receivedAt.getTime()) <= EDIT_WINDOW_MS;
+}
+
+function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntry): Promise<Reply[]> {
+  const text = message.text.trim();
+  const deletion = readDelete(text);
+  return deletion ? deleteFor(deps.db, message, entry, deletion) : correctPortion(deps, message, entry, text);
+}
+
+/**
+ * Runs `write` in one transaction with using up the pending edit of `tapped`,
+ * so the edit is applied at most once, even if the reply arrives twice.
+ * "used" means it was applied already or replaced by a newer tap; "missing"
+ * that the Food Entry is gone.
+ */
+async function writeOnce(
+  db: Db,
+  message: EditMessage,
+  tapped: StoredFoodEntry,
+  write: (tx: Queryable) => Promise<boolean>,
+): Promise<"written" | "used" | "missing"> {
+  return db.transaction(async (tx) => {
+    if (!(await takePendingEdit(tx, message.userId, tapped.id))) return "used";
+    const written = await write(tx);
+    await recordEditReply(tx, message.userId, editReply(message, written));
+    return written ? "written" : "missing";
+  });
+}
+
+/**
+ * The reply when writeOnce didn't write, so the User is never left without an
+ * answer. "used" by this same message, handled twice at once, isn't expired.
+ */
+async function unwritten(db: Db, message: EditMessage, outcome: "used" | "missing"): Promise<Reply[]> {
+  if (outcome === "missing") return [{ text: FOOD_ENTRY_NOT_FOUND }];
+  const earlier = await findEditReply(db, message.userId, message.messageId);
+  return earlier ? alreadyHandled(earlier) : [{ text: EDIT_EXPIRED }];
+}
+
+async function deleteFor(
+  db: Db,
+  message: EditMessage,
+  tapped: StoredFoodEntry,
+  request: DeleteRequest,
+): Promise<Reply[]> {
+  const { userId } = message;
+  if (request.target === "meal") {
+    const entries = await mealFoodEntries(db, userId, tapped.mealId);
+    const outcome = await writeOnce(db, message, tapped, (tx) => deleteMeal(tx, userId, tapped.mealId));
+    if (outcome !== "written") return unwritten(db, message, outcome);
+    return withDayTotal(db, message, tapped.day, mealDeleted(entries.map((e) => e.name)));
+  }
+
+  let target = tapped;
+  if (request.target === "named") {
+    const matches = entriesNamed(await mealFoodEntries(db, userId, tapped.mealId), request.name);
+    if (matches.length === 0) return [{ text: foodNotInMeal(request.name) }];
+    if (matches.length > 1) return [{ text: severalFoodsMatch(request.name) }];
+    target = matches[0]!;
+  }
+  const outcome = await writeOnce(db, message, tapped, (tx) => deleteFoodEntry(tx, userId, target.id));
+  if (outcome !== "written") return unwritten(db, message, outcome);
+  return withDayTotal(db, message, tapped.day, foodEntryDeleted(target));
+}
+
+async function correctPortion(deps: Deps, message: EditMessage, entry: StoredFoodEntry, reply: string): Promise<Reply[]> {
+  const { userId } = message;
+  const simple = readSimplePortion(entry.quantity, reply);
+  const reading: PortionReading = simple
+    ? { kind: "portion", ...simple }
+    : await deps.model.readPortion({ foodEntry: { name: entry.name, quantity: entry.quantity }, reply });
+
+  if (reading.kind === "nutrition") return [{ text: nutritionCorrectionNotYet(entry.name) }];
+  const corrected = reading.kind === "portion" ? rescale(entry, reading) : null;
+  if (!corrected) return [{ text: portionNotUnderstood(entry.name) }];
+
+  const outcome = await writeOnce(deps.db, message, entry, (tx) => updatePortion(tx, userId, entry.id, corrected));
+  if (outcome !== "written") return unwritten(deps.db, message, outcome);
+  const [updated] = await withDayTotal(deps.db, message, entry.day, portionUpdated({ name: entry.name, ...corrected }));
+  return [{ ...updated!, buttons: [[editButton(entry)]] }];
+}
+
+/** The Food Entry at its new portion, or null if the portion makes no sense. */
+function rescale(entry: Nutrition, portion: { quantity: string; scale: number }): (Nutrition & { quantity: string }) | null {
+  const quantity = portion.quantity.trim();
+  if (!quantity || quantity.length > MAX_QUANTITY_LENGTH) return null;
+  const { scale } = portion;
+  if (!Number.isFinite(scale) || scale < MIN_SCALE || scale > MAX_SCALE) return null;
+  const nutrition = {
+    protein: entry.protein * scale,
+    carbohydrate: entry.carbohydrate * scale,
+    fat: entry.fat * scale,
+    calories: entry.calories * scale,
+  };
+  if (!Object.values(nutrition).every(Number.isFinite)) return null;
+  return { quantity, ...nutrition };
+}
+
+/** A reply that says what changed, followed by the Day's updated total and Budget, as in a Meal reply. */
+async function withDayTotal(db: Db, message: EditMessage, day: string, changed: string): Promise<Reply[]> {
+  const { userId } = message;
+  const total = await dayTotal(db, userId, day);
+  const budget = await budgetLines(db, userId, day, total);
+  // Named, as in the Meal reply, when the Food Entry isn't on the User's today.
+  const today = dayOf(message.now, (await ensureUser(db, userId)).timeZone);
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
+  const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
+  return [{ text: [`${changed}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n") }];
+}
