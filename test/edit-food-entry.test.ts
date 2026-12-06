@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Reply } from "../src/core/bot.ts";
-import { EDIT_ALREADY_MADE } from "../src/core/replies.ts";
+import { EDIT_ALREADY_MADE, EDIT_EXPIRED } from "../src/core/replies.ts";
 import { buttonTap, createTestBot, privateText, scriptedModel } from "./harness.ts";
 
 const NOON = new Date("2026-12-04T04:00:00Z"); // 12:00 on 4 Dec, UTC+8
@@ -545,8 +545,22 @@ describe("a reply sent again", () => {
     const again = await bot.handle(privateText(111, "300g", 5001), later(2));
     const next = await bot.handle(privateText(111, "egg"), later(3));
 
-    expect(again).toEqual([]);
+    expect(again).toEqual([{ text: EDIT_ALREADY_MADE }]);
     expect(next[0]!.text).toContain("Day total: 51p 120c 35f · 972 kcal");
+  });
+
+  it("says the change was made, not that the edit expired, when the same message arrives twice at once", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const replies = await Promise.all([
+      bot.handle(privateText(111, "half", 5004), later(2)),
+      bot.handle(privateText(111, "half", 5004), later(2)),
+    ]);
+
+    const texts = replies.flat().map((r) => r.text);
+    expect(texts.filter((t) => t.startsWith("Updated the portion"))).toHaveLength(1);
+    expect(texts).not.toContain(EDIT_EXPIRED);
   });
 
   it("doesn't let a message that made an edit use up a newer Edit tap when it arrives again", async () => {
@@ -558,7 +572,7 @@ describe("a reply sent again", () => {
     const again = await bot.handle(privateText(111, "half", 5002), later(2));
     const replies = await bot.handle(privateText(111, "delete"), later(4));
 
-    expect(again).toEqual([]);
+    expect(again).toEqual([{ text: EDIT_ALREADY_MADE }]);
     expect(replies[0]!.text).toContain("Deleted Coke Zero");
     expect(replies[0]!.text).toContain("Day total: 15p 40c 10f · 300 kcal");
   });
@@ -615,6 +629,29 @@ describe("the Budget in edit replies", () => {
 
     expect(half[0]!.text).toContain("Day total: 15p 40c 10f · 302 kcal\nBudget: 145p 210c 60f · 1968 kcal");
     expect(deleted[0]!.text).toContain("Day total: 15p 40c 10f · 300 kcal\nBudget: 145p 210c 60f · 1970 kcal");
+  });
+});
+
+describe("an edit alongside other flows", () => {
+  it("names the Day in the Day total when the edited Food Entry is on a past Day", async () => {
+    const bot = await createTestBot({ egg: LUNCH.egg });
+    const [meal] = await bot.handle(privateText(111, "yesterday egg"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const replies = await bot.handle(privateText(111, "double"), later(2));
+
+    expect(replies[0]!.text).toContain("Day total (Thu 3 Dec): 12p 0c 10f · 140 kcal");
+  });
+
+  it("is cancelled by a Target request, which sets the Target", async () => {
+    const { bot, meal } = await logLunch(); // the scripted model throws if asked to read a portion
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    const target = await bot.handle(privateText(111, "set my target to 160p 250c 70f"), later(2));
+    const after = await bot.handle(privateText(111, "egg"), later(3));
+
+    expect(target[0]!.text).toMatch(/^Target set from today/);
+    expect(after[0]!.text).toContain("Logged:");
   });
 });
 

@@ -152,13 +152,17 @@ export async function recordEditReply(tx: Queryable, userId: number, reply: Edit
   ]);
 }
 
-/** Whether this message of the User's already used up a pending edit. */
-export async function isEditReply(db: Queryable, userId: number, messageId: number): Promise<boolean> {
-  const { rows } = await db.query(`SELECT 1 FROM edit_replies WHERE user_id = $1 AND message_id = $2`, [
-    userId,
-    messageId,
-  ]);
-  return rows.length > 0;
+/** How this message of the User's used up a pending edit: null if it didn't, else whether it changed something. */
+export async function findEditReply(
+  db: Queryable,
+  userId: number,
+  messageId: number,
+): Promise<{ applied: boolean } | null> {
+  const { rows } = await db.query<{ applied: boolean }>(
+    `SELECT applied FROM edit_replies WHERE user_id = $1 AND message_id = $2`,
+    [userId, messageId],
+  );
+  return rows[0] ? { applied: rows[0].applied } : null;
 }
 
 /** The latest message that used up one of the User's pending edits, if any. */

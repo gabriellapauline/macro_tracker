@@ -15,7 +15,7 @@ import {
   deleteMeal,
   findFoodEntry,
   findPendingEdit,
-  isEditReply,
+  findEditReply,
   latestEditReply,
   mealFoodEntries,
   recordEditReply,
@@ -25,9 +25,12 @@ import {
   updatePortion,
 } from "./edit-store.ts";
 import { budgetLines } from "./budget.ts";
+import { dayOf } from "./days.ts";
 import { dayTotal } from "./meal-store.ts";
 import type { ModelPort, PortionReading } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
+import { isTargetRequest } from "./set-target.ts";
+import { ensureUser } from "./users.ts";
 import {
   dayTotalLine,
   EDIT_ALREADY_MADE,
@@ -113,10 +116,12 @@ export async function continueEdit(deps: Deps, message: EditMessage): Promise<Re
   const { db } = deps;
   const { userId } = message;
   const text = message.text.trim();
-  // The message was handled when it first came, and answered then; it must not use up a newer tap.
-  if (await isEditReply(db, userId, message.messageId)) return [];
+  // The same message again: it was handled when it first came, and must not use up a newer tap.
+  const earlier = await findEditReply(db, userId, message.messageId);
+  if (earlier) return alreadyHandled(earlier);
   const pending = await findPendingEdit(db, userId);
-  if (text.startsWith("/")) {
+  // Commands and Target requests aren't edits: they cancel a pending one and are handled as usual.
+  if (text.startsWith("/") || isTargetRequest(text)) {
     if (pending) await clearPendingEdit(db, userId);
     return null;
   }
@@ -155,6 +160,11 @@ export async function continueEdit(deps: Deps, message: EditMessage): Promise<Re
     if (await takePendingEdit(tx, userId, entry.id)) await recordEditReply(tx, userId, editReply(message, false));
   });
   return replies;
+}
+
+/** The answer to a message that already used up an edit. A change is confirmed, in case its first reply never arrived. */
+function alreadyHandled(earlier: { applied: boolean }): Reply[] {
+  return earlier.applied ? [{ text: EDIT_ALREADY_MADE }] : [];
 }
 
 function editReply(message: EditMessage, applied: boolean) {
@@ -197,9 +207,14 @@ async function writeOnce(
   });
 }
 
-/** The reply when writeOnce didn't write, so the User is never left without an answer. */
-function unwritten(outcome: "used" | "missing"): Reply[] {
-  return [{ text: outcome === "used" ? EDIT_EXPIRED : FOOD_ENTRY_NOT_FOUND }];
+/**
+ * The reply when writeOnce didn't write, so the User is never left without an
+ * answer. "used" by this same message, handled twice at once, isn't expired.
+ */
+async function unwritten(db: Db, message: EditMessage, outcome: "used" | "missing"): Promise<Reply[]> {
+  if (outcome === "missing") return [{ text: FOOD_ENTRY_NOT_FOUND }];
+  const earlier = await findEditReply(db, message.userId, message.messageId);
+  return earlier ? alreadyHandled(earlier) : [{ text: EDIT_EXPIRED }];
 }
 
 async function deleteFor(
@@ -212,8 +227,8 @@ async function deleteFor(
   if (request.target === "meal") {
     const entries = await mealFoodEntries(db, userId, tapped.mealId);
     const outcome = await writeOnce(db, message, tapped, (tx) => deleteMeal(tx, userId, tapped.mealId));
-    if (outcome !== "written") return unwritten(outcome);
-    return withDayTotal(db, userId, tapped.day, mealDeleted(entries.map((e) => e.name)));
+    if (outcome !== "written") return unwritten(db, message, outcome);
+    return withDayTotal(db, message, tapped.day, mealDeleted(entries.map((e) => e.name)));
   }
 
   let target = tapped;
@@ -224,8 +239,8 @@ async function deleteFor(
     target = matches[0]!;
   }
   const outcome = await writeOnce(db, message, tapped, (tx) => deleteFoodEntry(tx, userId, target.id));
-  if (outcome !== "written") return unwritten(outcome);
-  return withDayTotal(db, userId, tapped.day, foodEntryDeleted(target));
+  if (outcome !== "written") return unwritten(db, message, outcome);
+  return withDayTotal(db, message, tapped.day, foodEntryDeleted(target));
 }
 
 async function correctPortion(deps: Deps, message: EditMessage, entry: StoredFoodEntry, reply: string): Promise<Reply[]> {
@@ -240,8 +255,8 @@ async function correctPortion(deps: Deps, message: EditMessage, entry: StoredFoo
   if (!corrected) return [{ text: portionNotUnderstood(entry.name) }];
 
   const outcome = await writeOnce(deps.db, message, entry, (tx) => updatePortion(tx, userId, entry.id, corrected));
-  if (outcome !== "written") return unwritten(outcome);
-  const [updated] = await withDayTotal(deps.db, userId, entry.day, portionUpdated({ name: entry.name, ...corrected }));
+  if (outcome !== "written") return unwritten(deps.db, message, outcome);
+  const [updated] = await withDayTotal(deps.db, message, entry.day, portionUpdated({ name: entry.name, ...corrected }));
   return [{ ...updated!, buttons: [[editButton(entry)]] }];
 }
 
@@ -262,8 +277,13 @@ function rescale(entry: Nutrition, portion: { quantity: string; scale: number })
 }
 
 /** A reply that says what changed, followed by the Day's updated total and Budget, as in a Meal reply. */
-async function withDayTotal(db: Db, userId: number, day: string, changed: string): Promise<Reply[]> {
+async function withDayTotal(db: Db, message: EditMessage, day: string, changed: string): Promise<Reply[]> {
+  const { userId } = message;
   const total = await dayTotal(db, userId, day);
   const budget = await budgetLines(db, userId, day, total);
-  return [{ text: [`${changed}\n\n${dayTotalLine(total)}`, ...budget].join("\n") }];
+  // Named, as in the Meal reply, when the Food Entry isn't on the User's today.
+  const today = dayOf(message.now, (await ensureUser(db, userId)).timeZone);
+  const daysAgo = Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000);
+  const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
+  return [{ text: [`${changed}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n") }];
 }
