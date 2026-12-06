@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Reply } from "../src/core/bot.ts";
-import { buttonTap, createTestBot, privateText } from "./harness.ts";
+import { EDIT_ALREADY_MADE } from "../src/core/replies.ts";
+import { buttonTap, createTestBot, privateText, scriptedModel } from "./harness.ts";
 
 const NOON = new Date("2026-12-04T04:00:00Z"); // 12:00 on 4 Dec, UTC+8
 const later = (minutes: number) => new Date(NOON.getTime() + minutes * 60_000);
@@ -19,7 +20,7 @@ function editData(reply: Reply, n: number): string {
 }
 
 async function logLunch(portions = {}) {
-  const bot = await createTestBot(LUNCH, portions);
+  const bot = await createTestBot(LUNCH, scriptedModel(LUNCH, portions));
   const [meal] = await bot.handle(privateText(111, "chicken rice and a coke zero"), NOON);
   return { bot, meal: meal! };
 }
@@ -123,10 +124,8 @@ describe("a Portion Correction", () => {
   });
 
   it("treats an ordinary word as needing the model, not as a ratio", async () => {
-    const bot = await createTestBot(
-      { laksa: [{ name: "Laksa", quantity: "a bowl", protein: 20, carbohydrate: 60, fat: 30, calories: 590 }] },
-      { constructor: { kind: "unclear" as const } },
-    );
+    const laksa = { laksa: [{ name: "Laksa", quantity: "a bowl", protein: 20, carbohydrate: 60, fat: 30, calories: 590 }] };
+    const bot = await createTestBot(laksa, scriptedModel(laksa, { constructor: { kind: "unclear" as const } }));
     const [meal] = await bot.handle(privateText(111, "laksa"), NOON);
 
     await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
@@ -532,6 +531,90 @@ describe("the pending edit", () => {
     const replies = await bot.handle(privateText(111, "delete"), later(3));
 
     expect(replies[0]!.text).toContain("Deleted Coke Zero");
+  });
+});
+
+describe("a reply sent again", () => {
+  // #28 skips an update Telegram sends again (same update_id). These cover the
+  // same message reaching the bot core again, and the User sending it again.
+  it("changes nothing when the message that made the edit arrives again", async () => {
+    const { bot, meal } = await logLunch({ "300g": { kind: "portion", quantity: "300 g", scale: 1.5 } });
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    await bot.handle(privateText(111, "300g", 5001), later(2));
+    const again = await bot.handle(privateText(111, "300g", 5001), later(2));
+    const next = await bot.handle(privateText(111, "egg"), later(3));
+
+    expect(again).toEqual([]);
+    expect(next[0]!.text).toContain("Day total: 51p 120c 35f · 972 kcal");
+  });
+
+  it("doesn't let a message that made an edit use up a newer Edit tap when it arrives again", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    await bot.handle(privateText(111, "half", 5002), later(2));
+    await bot.handle(buttonTap(111, editData(meal, 1)), later(3));
+    const again = await bot.handle(privateText(111, "half", 5002), later(2));
+    const replies = await bot.handle(privateText(111, "delete"), later(4));
+
+    expect(again).toEqual([]);
+    expect(replies[0]!.text).toContain("Deleted Coke Zero");
+    expect(replies[0]!.text).toContain("Day total: 15p 40c 10f · 300 kcal");
+  });
+
+  it("changes nothing when the message that cancelled an edit arrives again", async () => {
+    const { bot, meal } = await logLunch();
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    await bot.handle(privateText(111, "cancel", 5003), later(2));
+    const again = await bot.handle(privateText(111, "cancel", 5003), later(2));
+
+    expect(again).toEqual([]);
+  });
+
+  it("says the change was already made, and logs no Meal, when the User sends the same reply again", async () => {
+    const { bot, meal } = await logLunch({ "300g": { kind: "portion", quantity: "300 g", scale: 1.5 } });
+
+    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
+    await bot.handle(privateText(111, "300g"), later(2));
+    const again = await bot.handle(privateText(111, " 300G "), later(5));
+    const next = await bot.handle(privateText(111, "egg"), later(6));
+
+    expect(again).toEqual([{ text: EDIT_ALREADY_MADE }]);
+    expect(next[0]!.text).toContain("Day total: 51p 120c 35f · 972 kcal");
+  });
+
+  it("handles the same words as usual once the edit is long past", async () => {
+    const script = {
+      ...LUNCH,
+      "300g": [{ name: "Chicken breast", quantity: "300 g", protein: 90, carbohydrate: 0, fat: 10, calories: 450 }],
+    };
+    const portions = { "300g": { kind: "portion" as const, quantity: "300 g", scale: 1.5 } };
+    const bot = await createTestBot(script, scriptedModel(script, portions));
+    const [meal] = await bot.handle(privateText(111, "chicken rice and a coke zero"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    await bot.handle(privateText(111, "300g"), later(2));
+    const replies = await bot.handle(privateText(111, "300g"), later(20));
+
+    expect(replies[0]!.text).toContain("Logged:\n• Chicken breast (300 g)");
+  });
+});
+
+describe("the Budget in edit replies", () => {
+  it("follows the Day total, as in a Meal reply", async () => {
+    const bot = await createTestBot(LUNCH);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), NOON);
+    const [meal] = await bot.handle(privateText(111, "chicken rice and a coke zero"), NOON);
+
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    const half = await bot.handle(privateText(111, "half"), later(2));
+    await bot.handle(buttonTap(111, editData(meal!, 1)), later(3));
+    const deleted = await bot.handle(privateText(111, "delete"), later(4));
+
+    expect(half[0]!.text).toContain("Day total: 15p 40c 10f · 302 kcal\nBudget: 145p 210c 60f · 1968 kcal");
+    expect(deleted[0]!.text).toContain("Day total: 15p 40c 10f · 300 kcal\nBudget: 145p 210c 60f · 1970 kcal");
   });
 });
 

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { FoodEntryEstimate, ModelPort, PortionReading } from "../core/model-port.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
@@ -13,10 +13,17 @@ const portionOutputJsonSchema = z.toJSONSchema(PortionOutput);
 export function createGeminiModel(apiKey: string): ModelPort {
   const ai = new GoogleGenAI({ apiKey });
   return {
-    async splitMeal({ text }): Promise<FoodEntryEstimate[]> {
+    async splitMeal({ text, image }): Promise<FoodEntryEstimate[]> {
+      const contents: ContentListUnion = image
+        ? [
+            { inlineData: { mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") } },
+            // A photo may have no caption; send no empty text part.
+            ...(text ? [{ text }] : []),
+          ]
+        : text;
       const response = await ai.models.generateContent({
         model: MODEL,
-        contents: text,
+        contents,
         config: {
           systemInstruction: SPLIT_MEAL_SYSTEM,
           responseMimeType: "application/json",

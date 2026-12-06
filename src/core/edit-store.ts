@@ -131,3 +131,45 @@ export async function takePendingEdit(tx: Queryable, userId: number, foodEntryId
 export async function clearPendingEdit(db: Queryable, userId: number): Promise<void> {
   await db.query(`DELETE FROM pending_edits WHERE user_id = $1`, [userId]);
 }
+
+/** A message that used up a pending edit. */
+export type EditReply = { messageId: number; reply: string; applied: boolean; receivedAt: Date };
+
+/**
+ * Records the message that used up the User's pending edit. Run it in the
+ * transaction that uses the edit up. Forgets the User's records from more than
+ * 2 days before, as #28 does for Telegram updates.
+ */
+export async function recordEditReply(tx: Queryable, userId: number, reply: EditReply): Promise<void> {
+  await tx.query(
+    `INSERT INTO edit_replies (user_id, message_id, reply, applied, received_at) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id, message_id) DO NOTHING`,
+    [userId, reply.messageId, reply.reply, reply.applied, reply.receivedAt.toISOString()],
+  );
+  await tx.query(`DELETE FROM edit_replies WHERE user_id = $1 AND received_at < $2::timestamptz - interval '2 days'`, [
+    userId,
+    reply.receivedAt.toISOString(),
+  ]);
+}
+
+/** Whether this message of the User's already used up a pending edit. */
+export async function isEditReply(db: Queryable, userId: number, messageId: number): Promise<boolean> {
+  const { rows } = await db.query(`SELECT 1 FROM edit_replies WHERE user_id = $1 AND message_id = $2`, [
+    userId,
+    messageId,
+  ]);
+  return rows.length > 0;
+}
+
+/** The latest message that used up one of the User's pending edits, if any. */
+export async function latestEditReply(db: Queryable, userId: number): Promise<EditReply | null> {
+  const { rows } = await db.query<{ message_id: string; reply: string; applied: boolean; received_at: string | Date }>(
+    `SELECT message_id::text, reply, applied, received_at FROM edit_replies
+      WHERE user_id = $1 ORDER BY received_at DESC, message_id DESC LIMIT 1`,
+    [userId],
+  );
+  const row = rows[0];
+  return row
+    ? { messageId: Number(row.message_id), reply: row.reply, applied: row.applied, receivedAt: new Date(row.received_at) }
+    : null;
+}

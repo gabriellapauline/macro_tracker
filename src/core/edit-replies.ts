@@ -147,7 +147,8 @@ function formatNumber(n: number): string {
 }
 
 /** Lower case, single spaces, no trailing punctuation or emoji. */
-function normalise(text: string): string {
+/** Lowercase, single-spaced and without trailing punctuation, so replies compare as the User means them. */
+export function normalise(text: string): string {
   return text
     .toLowerCase()
     .replace(/\s+/g, " ")

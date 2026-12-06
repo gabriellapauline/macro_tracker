@@ -5,6 +5,7 @@ import {
   entriesNamed,
   isCancel,
   isClearlyAnEdit,
+  normalise,
   readDelete,
   readSimplePortion,
 } from "./edit-replies.ts";
@@ -14,17 +15,22 @@ import {
   deleteMeal,
   findFoodEntry,
   findPendingEdit,
+  isEditReply,
+  latestEditReply,
   mealFoodEntries,
+  recordEditReply,
   startPendingEdit,
   type StoredFoodEntry,
   takePendingEdit,
   updatePortion,
 } from "./edit-store.ts";
+import { budgetLines } from "./budget.ts";
 import { dayTotal } from "./meal-store.ts";
 import type { ModelPort, PortionReading } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
 import {
   dayTotalLine,
+  EDIT_ALREADY_MADE,
   EDIT_CANCELLED,
   EDIT_EXPIRED,
   editButtonLabel,
@@ -53,6 +59,13 @@ import {
  * instead of being logged as a Meal. If applying the edit fails before anything
  * is written (the model or database is down), the edit stays pending so the
  * User can retry; once written, it can't be applied twice.
+ *
+ * The message that uses up a pending edit is recorded, so it is handled once
+ * per Telegram message: if the same message reaches the bot again, it changes
+ * nothing and isn't logged as a Meal. (#28 already skips an update Telegram
+ * sends again; this also holds if the same message comes in another update.)
+ * If the User sends the same reply again soon after it changed something, they
+ * are told the change was already made, rather than it being logged as a Meal.
  */
 
 /** How long after tapping Edit the next message still counts as the edit. */
@@ -74,6 +87,9 @@ const MAX_SCALE = 50;
 
 type Deps = { db: Db; model: ModelPort };
 
+/** The User's message read as the edit. */
+type EditMessage = { userId: number; messageId: number; text: string; now: Date };
+
 /** The Edit button for a Food Entry. Its data stays well under Telegram's 64-byte limit. */
 export function editButton(entry: { id: string; name: string }): InlineButton {
   return { text: editButtonLabel(entry.name), data: `edit:${entry.id}` };
@@ -93,20 +109,22 @@ export async function startEdit(deps: Deps, tap: { userId: number; data: string;
  * Applies the User's message as the edit they started, if one is pending.
  * Returns null when there is none, so the message is handled as usual.
  */
-export async function continueEdit(
-  deps: Deps,
-  message: { userId: number; text: string; now: Date },
-): Promise<Reply[] | null> {
+export async function continueEdit(deps: Deps, message: EditMessage): Promise<Reply[] | null> {
   const { db } = deps;
   const { userId } = message;
   const text = message.text.trim();
+  // The message was handled when it first came, and answered then; it must not use up a newer tap.
+  if (await isEditReply(db, userId, message.messageId)) return [];
   const pending = await findPendingEdit(db, userId);
   if (text.startsWith("/")) {
     if (pending) await clearPendingEdit(db, userId);
     return null;
   }
-  // "half" or "remove the coke" without a tap is still an edit; never log it as a Meal.
-  if (!pending) return isClearlyAnEdit(text) ? [{ text: TAP_EDIT_FIRST }] : null;
+  if (!pending) {
+    if (await isResentEdit(db, message)) return [{ text: EDIT_ALREADY_MADE }];
+    // "half" or "remove the coke" without a tap is still an edit; never log it as a Meal.
+    return isClearlyAnEdit(text) ? [{ text: TAP_EDIT_FIRST }] : null;
+  }
 
   // Taps carry the server's time and messages Telegram's send time, so after
   // downtime a reply can look older than its tap. Either way round, a big gap
@@ -114,30 +132,49 @@ export async function continueEdit(
   const elapsed = Math.abs(message.now.getTime() - pending.startedAt.getTime());
   const entry = await findFoodEntry(db, userId, pending.foodEntryId);
   if (!entry || elapsed > EDIT_WINDOW_MS) {
-    await clearPendingEdit(db, userId);
-    if (isCancel(text)) return [{ text: EDIT_CANCELLED }];
     // A late "half", "delete" or "2 plates" is still meant as the edit, so don't log it as a Meal.
     // Past LATE_REPLY_MS, "2 plates" is more likely a new Meal.
     const meantAsEdit =
       isClearlyAnEdit(text) ||
       (entry !== null && elapsed <= LATE_REPLY_MS && readSimplePortion(entry.quantity, text) !== null);
-    return meantAsEdit ? [{ text: EDIT_EXPIRED }] : null;
+    const replies = isCancel(text) ? [{ text: EDIT_CANCELLED }] : meantAsEdit ? [{ text: EDIT_EXPIRED }] : null;
+    await db.transaction(async (tx) => {
+      await clearPendingEdit(tx, userId);
+      // Logged as a Meal otherwise: that message didn't use the edit.
+      if (replies) await recordEditReply(tx, userId, editReply(message, false));
+    });
+    return replies;
   }
 
   // An edit that changes something uses up the pending edit in its own transaction
   // (see writeOnce). Any other outcome uses it up here. If the model or database
   // fails first, the edit stays pending, so the User's retry is still the edit.
-  const replies = isCancel(text)
-    ? [{ text: EDIT_CANCELLED }]
-    : await applyEdit(deps, userId, entry, text);
+  const replies = isCancel(text) ? [{ text: EDIT_CANCELLED }] : await applyEdit(deps, message, entry);
   // Only this Food Entry's edit: a newer tap made meanwhile must survive.
-  await takePendingEdit(db, userId, entry.id);
+  await db.transaction(async (tx) => {
+    if (await takePendingEdit(tx, userId, entry.id)) await recordEditReply(tx, userId, editReply(message, false));
+  });
   return replies;
 }
 
-function applyEdit(deps: Deps, userId: number, entry: StoredFoodEntry, text: string): Promise<Reply[]> {
+function editReply(message: EditMessage, applied: boolean) {
+  return { messageId: message.messageId, reply: normalise(message.text), applied, receivedAt: message.now };
+}
+
+/**
+ * Whether the User sent the reply that last changed something again, soon
+ * after: most likely because the bot seemed slow, not as a new Meal.
+ */
+async function isResentEdit(db: Db, message: EditMessage): Promise<boolean> {
+  const last = await latestEditReply(db, message.userId);
+  if (!last?.applied || last.reply !== normalise(message.text)) return false;
+  return Math.abs(message.now.getTime() - last.receivedAt.getTime()) <= EDIT_WINDOW_MS;
+}
+
+function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntry): Promise<Reply[]> {
+  const text = message.text.trim();
   const deletion = readDelete(text);
-  return deletion ? deleteFor(deps.db, userId, entry, deletion) : correctPortion(deps, userId, entry, text);
+  return deletion ? deleteFor(deps.db, message, entry, deletion) : correctPortion(deps, message, entry, text);
 }
 
 /**
@@ -148,13 +185,15 @@ function applyEdit(deps: Deps, userId: number, entry: StoredFoodEntry, text: str
  */
 async function writeOnce(
   db: Db,
-  userId: number,
+  message: EditMessage,
   tapped: StoredFoodEntry,
   write: (tx: Queryable) => Promise<boolean>,
 ): Promise<"written" | "used" | "missing"> {
   return db.transaction(async (tx) => {
-    if (!(await takePendingEdit(tx, userId, tapped.id))) return "used";
-    return (await write(tx)) ? "written" : "missing";
+    if (!(await takePendingEdit(tx, message.userId, tapped.id))) return "used";
+    const written = await write(tx);
+    await recordEditReply(tx, message.userId, editReply(message, written));
+    return written ? "written" : "missing";
   });
 }
 
@@ -165,13 +204,14 @@ function unwritten(outcome: "used" | "missing"): Reply[] {
 
 async function deleteFor(
   db: Db,
-  userId: number,
+  message: EditMessage,
   tapped: StoredFoodEntry,
   request: DeleteRequest,
 ): Promise<Reply[]> {
+  const { userId } = message;
   if (request.target === "meal") {
     const entries = await mealFoodEntries(db, userId, tapped.mealId);
-    const outcome = await writeOnce(db, userId, tapped, (tx) => deleteMeal(tx, userId, tapped.mealId));
+    const outcome = await writeOnce(db, message, tapped, (tx) => deleteMeal(tx, userId, tapped.mealId));
     if (outcome !== "written") return unwritten(outcome);
     return withDayTotal(db, userId, tapped.day, mealDeleted(entries.map((e) => e.name)));
   }
@@ -183,12 +223,13 @@ async function deleteFor(
     if (matches.length > 1) return [{ text: severalFoodsMatch(request.name) }];
     target = matches[0]!;
   }
-  const outcome = await writeOnce(db, userId, tapped, (tx) => deleteFoodEntry(tx, userId, target.id));
+  const outcome = await writeOnce(db, message, tapped, (tx) => deleteFoodEntry(tx, userId, target.id));
   if (outcome !== "written") return unwritten(outcome);
   return withDayTotal(db, userId, tapped.day, foodEntryDeleted(target));
 }
 
-async function correctPortion(deps: Deps, userId: number, entry: StoredFoodEntry, reply: string): Promise<Reply[]> {
+async function correctPortion(deps: Deps, message: EditMessage, entry: StoredFoodEntry, reply: string): Promise<Reply[]> {
+  const { userId } = message;
   const simple = readSimplePortion(entry.quantity, reply);
   const reading: PortionReading = simple
     ? { kind: "portion", ...simple }
@@ -198,7 +239,7 @@ async function correctPortion(deps: Deps, userId: number, entry: StoredFoodEntry
   const corrected = reading.kind === "portion" ? rescale(entry, reading) : null;
   if (!corrected) return [{ text: portionNotUnderstood(entry.name) }];
 
-  const outcome = await writeOnce(deps.db, userId, entry, (tx) => updatePortion(tx, userId, entry.id, corrected));
+  const outcome = await writeOnce(deps.db, message, entry, (tx) => updatePortion(tx, userId, entry.id, corrected));
   if (outcome !== "written") return unwritten(outcome);
   const [updated] = await withDayTotal(deps.db, userId, entry.day, portionUpdated({ name: entry.name, ...corrected }));
   return [{ ...updated!, buttons: [[editButton(entry)]] }];
@@ -220,8 +261,9 @@ function rescale(entry: Nutrition, portion: { quantity: string; scale: number })
   return { quantity, ...nutrition };
 }
 
-/** A reply that says what changed, followed by the Day's updated total, as in a Meal reply. */
+/** A reply that says what changed, followed by the Day's updated total and Budget, as in a Meal reply. */
 async function withDayTotal(db: Db, userId: number, day: string, changed: string): Promise<Reply[]> {
   const total = await dayTotal(db, userId, day);
-  return [{ text: `${changed}\n\n${dayTotalLine(total)}` }];
+  const budget = await budgetLines(db, userId, day, total);
+  return [{ text: [`${changed}\n\n${dayTotalLine(total)}`, ...budget].join("\n") }];
 }

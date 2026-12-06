@@ -56,7 +56,7 @@ describe("logging a text Meal", () => {
     const bot = await createTestBot({});
 
     const replies = await bot.handle(
-      { kind: "text", chat: { type: "group" }, from: { id: 111 }, text: "chicken rice" },
+      { kind: "text", chat: { type: "group" }, from: { id: 111 }, messageId: 1, text: "chicken rice" },
       new Date("2026-12-04T05:00:00Z"),
     );
 
