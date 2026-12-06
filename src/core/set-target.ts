@@ -8,8 +8,9 @@ import { ensureUser } from "./users.ts";
 
 /**
  * Whether a message asks to set a Target: the /target command, or plain
- * language such as "set my target to 160p 250c 70f" or "my target is …".
- * A message that only mentions a Target in passing, or only lists Macros, is a Meal.
+ * language such as "set my target to 160p 250c 70f" or "my target is …", or
+ * a message of nothing but a full set of Macros ("160p 250c 70f").
+ * A message that only mentions a Target in passing is a Meal.
  */
 export function isTargetRequest(text: string): boolean {
   if (TARGET_COMMAND.test(text)) return true;
@@ -85,6 +86,9 @@ function plainLanguageRequest(text: string): { amounts: string; explicit: boolea
   if (lead.trim() === "" && REQUEST_TAIL.test(text.slice(lastEnd))) {
     return { amounts: text.slice(0, lastEnd), explicit: false };
   }
+  // Bare Macros ("160p 250c 70f", optionally with kcal) are a Target: Users don't send a Meal as raw Macros.
+  // Not explicit, so it counts only when the whole message reads as a full Target.
+  if (lead.trim() === "") return { amounts: text, explicit: false };
   return null;
 }
 

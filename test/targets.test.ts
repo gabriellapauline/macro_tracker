@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTestBot, privateText } from "./harness.ts";
+import { createTestBot, privatePhoto, privateText } from "./harness.ts";
 
 // The scripted model throws when asked anything it has no script for, so these
 // tests also show that setting a Target makes no model call.
@@ -94,6 +94,33 @@ describe("setting a Target", () => {
     expect(meal[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
   });
 
+  it.each([
+    ["160p 250c 70f", "160p 250c 70f · 2270 kcal"],
+    ["160p 250c 70f 2200 kcal", "160p 250c 70f · 2200 kcal"],
+    ["  160g protein, 250g carbs, 70g fat.", "160p 250c 70f · 2270 kcal"],
+    ["160p250c70f", "160p 250c 70f · 2270 kcal"],
+  ])("sets the Target from a message of bare Macros, %j, rather than logging a Meal", async (message, expected) => {
+    // The scripted model has no answers, so logging this as a Meal would throw.
+    const bot = await createTestBot({});
+
+    const replies = await bot.handle(privateText(111, message), new Date("2026-12-04T05:00:00Z"));
+
+    expect(replies).toEqual([{ text: `Target set from today (2026-12-04): ${expected}. Earlier Days are unchanged.` }]);
+  });
+
+  it.each(["160p 250c", "160p 250c 70f and a coffee", "30p 5c 2f -"])(
+    "logs %j as a Meal: bare Macros that aren't a full Target",
+    async (message) => {
+      const bot = await createTestBot({
+        [message]: [{ name: "Lunch", quantity: "1 plate", protein: 40, carbohydrate: 60, fat: 15, calories: 535 }],
+      });
+
+      const replies = await bot.handle(privateText(111, message), new Date("2026-12-04T05:00:00Z"));
+
+      expect(replies[0]!.text).toContain("Logged:");
+    },
+  );
+
   it("still logs a Meal that mentions protein but isn't a Target", async () => {
     const bot = await createTestBot({
       "shake with 30g protein": [
@@ -107,8 +134,6 @@ describe("setting a Target", () => {
   });
 
   it.each([
-    // A Meal given as its Macros.
-    "30p 5c 2f",
     // Meals that mention the Target in passing.
     "Chicken breast, 40g protein, getting close to my target",
     "Lunch was 40g protein, 60g carbs, 15g fat, still under target",
@@ -240,6 +265,27 @@ describe("Target history", () => {
     expect(past[0]!.text).toContain("Budget: 130p 170c 50f · 1650 kcal");
     expect(today[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
     expect(later[0]!.text).toContain("Budget: 70p 20c 30f · 630 kcal");
+  });
+
+  it("shows a 'yesterday' Meal's Budget against yesterday's Target", async () => {
+    const bot = await createTestBot(chickenRice);
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), on4Dec);
+    await bot.handle(privateText(111, "/target 100p 100c 50f"), on5Dec);
+
+    const replies = await bot.handle(privateText(111, "yesterday chicken rice"), on5Dec);
+
+    expect(replies[0]!.text).toMatch(/^Logged to yesterday, Fri 4 Dec:/);
+    expect(replies[0]!.text).toContain("Day total (Fri 4 Dec): 30p 80c 20f · 620 kcal\nBudget: 130p 170c 50f · 1650 kcal");
+  });
+
+  it("shows the Budget under a photo Meal too", async () => {
+    const bot = await createTestBot({ "": chickenRice["chicken rice"]! });
+    const image = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
+    await bot.handle(privateText(111, "/target 160p 250c 70f"), on4Dec);
+
+    const replies = await bot.handle(privatePhoto(111, image), on4Dec);
+
+    expect(replies[0]!.text).toContain("Budget: 130p 170c 50f · 1650 kcal");
   });
 
   it("leaves Days before the first Target without a Budget", async () => {
