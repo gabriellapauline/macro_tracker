@@ -39,5 +39,5 @@ export async function logMeal(
     deps,
     meal.image ? estimates : estimates.map((e) => ({ ...e, assumption: null })),
   );
-  return (await logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo })).replies;
+  return (await logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo }))!;
 }

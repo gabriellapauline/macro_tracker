@@ -53,39 +53,28 @@ export async function logAnswer(deps: Deps, tap: { userId: number; data: string;
   // Ids are bigint; more than 18 digits can't be one of ours and would overflow the query.
   const match = /^log:(\d{1,18})$/.exec(tap.data);
   if (!match) return null;
-  const { db } = deps;
-  const claimed = await claimAnswer(db, tap.userId, match[1]!, tap.now);
-  if (claimed === "logged") return [{ text: ALREADY_LOGGED }];
-  if (claimed === "missing") return [{ text: ANSWER_EXPIRED }];
-  let result: Awaited<ReturnType<typeof logFoodEntries>>;
-  let saved = false;
-  try {
+  const answerId = match[1]!;
+  const answer = await findAnswer(deps.db, tap.userId, answerId);
+  if (!answer) return [{ text: ANSWER_EXPIRED }];
+  if (answer.loggedAt) return [{ text: ALREADY_LOGGED }];
+  // The answer is marked logged in the same transaction as the Meal, so a failure
+  // leaves the button working and a success never lets it log twice.
+  const replies = await logFoodEntries(deps, {
+    userId: tap.userId,
+    foodEntries: answer.foodEntries,
+    daysAgo: answer.daysAgo,
+    now: tap.now,
     // A past Day is the one the answer promised, counted from when it was asked.
-    result = await logFoodEntries(deps, {
-      userId: tap.userId,
-      foodEntries: claimed.foodEntries,
-      daysAgo: claimed.daysAgo,
-      now: tap.now,
-      dayFrom: claimed.daysAgo > 0 ? claimed.answeredAt : undefined,
-      onSaved: () => (saved = true),
-    });
-  } catch (error) {
-    // If nothing was logged the button must work again; a Meal that was saved must not be logged twice.
-    if (!saved) await release(db, match[1]!);
-    throw error;
-  }
-  // Refused (nothing saved): the button must work again too.
-  if (!result.saved) await release(db, match[1]!);
-  return result.replies;
-}
-
-/** Makes the answer loggable again. If that fails too (the database is likely down), the original outcome still stands. */
-async function release(db: Db, answerId: string): Promise<void> {
-  try {
-    await db.query(`UPDATE answered_questions SET logged_at = NULL WHERE id = $1`, [answerId]);
-  } catch (error) {
-    console.error(`Releasing answer ${answerId} failed`, error);
-  }
+    dayFrom: answer.daysAgo > 0 ? answer.answeredAt : undefined,
+    claim: async (tx) =>
+      (
+        await tx.query(
+          `UPDATE answered_questions SET logged_at = $2 WHERE id = $1 AND logged_at IS NULL RETURNING id`,
+          [answerId, tap.now.toISOString()],
+        )
+      ).rows.length > 0,
+  });
+  return replies ?? [{ text: ALREADY_LOGGED }];
 }
 
 function logThisButton(answerId: string): InlineButton {
@@ -105,20 +94,23 @@ async function saveAnswer(
   return rows[0]!.id;
 }
 
-/** Marks the User's answer as logged and returns its Foods; only the first tap gets them. */
-async function claimAnswer(
-  db: Db,
-  userId: number,
-  answerId: string,
-  now: Date,
-): Promise<{ foodEntries: FoodEntry[]; daysAgo: number; answeredAt: Date } | "logged" | "missing"> {
-  const claimed = await db.query<{ food_entries: FoodEntry[]; days_ago: number; answered_at: Date }>(
-    `UPDATE answered_questions SET logged_at = $3
-      WHERE id = $1 AND user_id = $2 AND logged_at IS NULL
-      RETURNING food_entries, days_ago, answered_at`,
-    [answerId, userId, now.toISOString()],
+async function findAnswer(db: Db, userId: number, answerId: string) {
+  const { rows } = await db.query<{
+    food_entries: FoodEntry[];
+    days_ago: number;
+    answered_at: Date;
+    logged_at: Date | null;
+  }>(`SELECT food_entries, days_ago, answered_at, logged_at FROM answered_questions WHERE id = $1 AND user_id = $2`, [
+    answerId,
+    userId,
+  ]);
+  const row = rows[0];
+  return (
+    row && {
+      foodEntries: row.food_entries,
+      daysAgo: row.days_ago,
+      answeredAt: new Date(row.answered_at),
+      loggedAt: row.logged_at,
+    }
   );
-  if (claimed.rows[0]) return { foodEntries: claimed.rows[0].food_entries, daysAgo: claimed.rows[0].days_ago, answeredAt: new Date(claimed.rows[0].answered_at) };
-  const existing = await db.query(`SELECT 1 FROM answered_questions WHERE id = $1 AND user_id = $2`, [answerId, userId]);
-  return existing.rows.length > 0 ? "logged" : "missing";
 }

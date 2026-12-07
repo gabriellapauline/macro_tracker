@@ -1,9 +1,9 @@
-import type { Db } from "../db/db.ts";
+import type { Db, Queryable } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
-import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
+import { dayTotal, type FoodEntry, saveMeal, saveMealOnce } from "./meal-store.ts";
 import {
   dayTotalLine,
   IMPLAUSIBLE_NUTRITION,
@@ -21,7 +21,7 @@ const DAY_TOTAL_RESERVE = 150;
 
 /**
  * Logs Food Entries as a Meal on the User's Day (or one `daysAgo`) and replies with them, the Day total and Budget.
- * `saved` is false when the Meal was refused and nothing was logged.
+ * Null when `claim` was refused.
  */
 export async function logFoodEntries(
   deps: { db: Db },
@@ -32,14 +32,17 @@ export async function logFoodEntries(
     daysAgo?: number;
     /** Count `daysAgo` from this moment instead of `now`. */
     dayFrom?: Date;
-    /** Called once the Meal is saved, before anything that can still fail. */
-    onSaved?: () => void;
+    /**
+     * Runs in the same transaction as the save; when it returns false, nothing
+     * is logged and the result is null.
+     */
+    claim?: (tx: Queryable) => Promise<boolean>;
   },
-): Promise<{ replies: Reply[]; saved: boolean }> {
+): Promise<Reply[] | null> {
   const { db } = deps;
   const { foodEntries } = meal;
   const daysAgo = meal.daysAgo ?? 0;
-  if (!foodEntries.every(isPlausible)) return { replies: [{ text: IMPLAUSIBLE_NUTRITION }], saved: false };
+  if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const user = await ensureUser(db, meal.userId);
   const day = addDays(dayOf(meal.dayFrom ?? meal.now, user.timeZone), -daysAgo);
@@ -47,23 +50,21 @@ export async function logFoodEntries(
 
   const logged = loggedFoodEntries(foodEntries, pastDay);
   if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) {
-    return { replies: [{ text: TOO_MANY_FOODS }], saved: false };
+    return [{ text: TOO_MANY_FOODS }];
   }
 
-  const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
-  meal.onSaved?.();
+  const newMeal = { userId: user.id, day, receivedAt: meal.now, foodEntries };
+  const ids = meal.claim ? await saveMealOnce(db, newMeal, meal.claim) : await saveMeal(db, newMeal);
+  if (!ids) return null;
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 
-  return {
-    replies: [
-      {
-        text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
-        buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
-      },
-    ],
-    saved: true,
-  };
+  return [
+    {
+      text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
+      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
+    },
+  ];
 }
 
 /**
