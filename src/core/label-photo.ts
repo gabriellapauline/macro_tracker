@@ -56,9 +56,10 @@ export async function logLabelPhoto(
   await clearPendingLabel(deps.db, photo.userId);
   if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
+  // A label handled here replaces any Edit the User started, so their next message isn't read as that edit.
+  await clearPendingEdit(deps.db, photo.userId);
   const name = nameOf(reading);
   if (name) return logLabel(deps, { userId: photo.userId, reading, name, daysAgo: mention.daysAgo, now: photo.now });
-  // A new label question replaces any Edit the User started, so their next message answers this one.
   await clearPendingEdit(deps.db, photo.userId);
   await startPendingLabel(deps.db, photo.userId, { reading, daysAgo: mention.daysAgo, receivedAt: photo.now });
   return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
