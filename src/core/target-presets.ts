@@ -218,7 +218,11 @@ function parseMessage(text: string): Parsed | null {
   if (command) return { request: parseCommand(command[1]!, command[2]!), command: true };
 
   const save = SAVE_PLAIN.exec(text);
-  if (save && (save[1] || save[3] || save[4])) {
+  // Without the word "preset", only "set/edit/update/change <name> to ..." counts: "add shake: 30p 5c 2f" is a Meal.
+  const changesTo =
+    save?.[4]?.toLowerCase() === "to" &&
+    /^\s*(?:(?:please|can\s+you|could\s+you)\s+)*(?:set|edit|update|change)\b/i.test(text);
+  if (save && (save[1] || save[3] || changesTo)) {
     const name = save[2]!.toLowerCase();
     const target = parseTarget(save[5]!);
     if (target && validName(name)) return { request: { kind: "save", name, target }, command: false };
@@ -335,7 +339,14 @@ export async function handlePresetMessage(deps: Deps, message: Message): Promise
       const presets = await listPresets(db, user.id);
       return presets.length === 0
         ? [{ text: NO_PRESETS }]
-        : [overridePicker(request.dayWord, dayFor(request.dayWord, user, message.now), presets)];
+        : [
+            overridePicker(
+              request.dayWord,
+              dayFor(request.dayWord, user, message.now),
+              presets,
+              dayOf(message.now, user.timeZone),
+            ),
+          ];
     }
     case "override": {
       const preset = await findPreset(db, user.id, request.presetName);

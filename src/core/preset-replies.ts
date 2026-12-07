@@ -86,7 +86,8 @@ export function schedulePicker(weekday: Weekday, presets: Preset[]): Reply {
   };
 }
 
-export function overridePicker(dayWord: DayWord, day: string, presets: Preset[]): Reply {
+/** Buttons to pick a preset for `day`; a Day that has passed (before `today`) has no override to clear. */
+export function overridePicker(dayWord: DayWord, day: string, presets: Preset[], today: string): Reply {
   return {
     text: `🔁 Which preset for ${dayWord} (${day})?`,
     buttons: [
@@ -96,7 +97,7 @@ export function overridePicker(dayWord: DayWord, day: string, presets: Preset[])
           data: `tp:ov:${day}:${p.name}`,
         },
       ]),
-      [{ text: "↩️ Clear override", data: `tp:ov:${day}:-` }],
+      ...(day < today ? [] : [[{ text: "↩️ Clear override", data: `tp:ov:${day}:-` }]]),
     ],
   };
 }

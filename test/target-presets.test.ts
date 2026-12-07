@@ -443,3 +443,24 @@ describe("Day Override edge cases", () => {
     expect(await budgetOn(bot, tue)).toBe(LEFT_TRAINING);
   });
 });
+
+describe("Meals that look like presets", () => {
+  it.each(["add shake: 30p 5c 2f", "make oats = 40c 10p 5f", "create shake as 30p 5c 2f"])(
+    "%j is still a Meal",
+    async (message) => {
+      const bot = await createTestBot({ [message]: [] });
+
+      const replies = await bot.handle(privateText(111, message), mon);
+
+      expect(replies[0]!.text).toContain("couldn't find any food");
+    },
+  );
+
+  it("offers no Clear button for a Day that has passed", async () => {
+    const bot = await botWithPresets();
+
+    const picker = await bot.handle(privateText(111, "/override yesterday"), tue);
+
+    expect(picker[0]!.buttons!.flat().map((b) => b.text)).not.toContainEqual(expect.stringContaining("Clear"));
+  });
+});
