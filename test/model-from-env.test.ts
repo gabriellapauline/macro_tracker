@@ -57,6 +57,11 @@ describe("modelFromEnv", () => {
     expect(portionsReadBy).toBe("gemini");
   });
 
+  it("reads provider names in any case, with stray spaces", async () => {
+    const model = modelFromEnv({ GEMINI_API_KEY: "g", MODEL_PROVIDER: " Gemini", SEARCH_PROVIDER: "Anthropic " }, providers);
+    expect(await whoAnswers(model)).toEqual({ meals: "gemini:g", search: "anthropic" });
+  });
+
   it("refuses an unknown provider", () => {
     expect(() => modelFromEnv({ MODEL_PROVIDER: "openai" }, providers)).toThrow(/Unknown MODEL_PROVIDER: openai/);
     expect(() => modelFromEnv({ GEMINI_API_KEY: "g", SEARCH_PROVIDER: "bing" }, providers)).toThrow(

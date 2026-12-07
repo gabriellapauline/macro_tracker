@@ -78,6 +78,9 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           ],
         }, { signal });
         for (const block of response.content) {
+          if (block.type === "web_search_tool_result" && !Array.isArray(block.content)) {
+            console.warn(`Claude's web search for ${name} failed: ${block.content.error_code}`);
+          }
           if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
             for (const result of block.content) {
               if (!searched.has(result.url)) {

@@ -34,10 +34,16 @@ export function modelFromEnv(env: Env = process.env, providers: ModelProviders =
     return model;
   };
 
-  const model = make("MODEL_PROVIDER", env.MODEL_PROVIDER || "gemini");
-  if (!env.SEARCH_PROVIDER) return model;
-  const search = make("SEARCH_PROVIDER", env.SEARCH_PROVIDER);
+  const model = make("MODEL_PROVIDER", setting(env.MODEL_PROVIDER) || "gemini");
+  const searchProvider = setting(env.SEARCH_PROVIDER);
+  if (!searchProvider) return model;
+  const search = make("SEARCH_PROVIDER", searchProvider);
   return { ...model, findOfficialFacts: (input) => search.findOfficialFacts(input) };
+}
+
+/** "Anthropic " and "anthropic" name the same provider. */
+function setting(value: string | undefined): string {
+  return (value ?? "").trim().toLowerCase();
 }
 
 function geminiKey(env: Env, setting: string): string {
