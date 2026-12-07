@@ -71,15 +71,22 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       const sources = chunks.flatMap((chunk, index) =>
         chunk.web?.uri ? [{ link: chunk.web.uri, title: chunk.web.title, citation: index + 1 }] : [],
       );
-      if (!text || sources.length === 0) {
+      if (sources.length === 0) {
         console.warn(`${searchModel} answered without searching for ${name}`);
+        return null;
+      }
+      if (!text) {
+        console.warn(`${searchModel} searched for ${name} but wrote no answer`);
         return null;
       }
       const resolved = await Promise.all(
         sources.map(async ({ link, title, citation }) => ({ url: await followRedirect(link, signal), title, citation })),
       );
       const searchedPages = resolved.flatMap(({ url, title, citation }) => (url ? [{ url, title, citation }] : []));
-      if (searchedPages.length === 0) return null;
+      if (searchedPages.length === 0) {
+        console.warn(`None of the ${sources.length} search links for ${name} could be followed to a page`);
+        return null;
+      }
       const searchedUrls = searchedPages.map(({ url }) => url);
       const notes = withCitations(text, grounding?.groundingSupports ?? []);
 
