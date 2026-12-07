@@ -5,24 +5,8 @@ import { formatNutrition } from "./replies.ts";
 
 /** What the bot says about Target Presets, the Weekly Schedule and Day Overrides: bullet lines with emojis. */
 
-export const WEEKDAY_SHORT = [
-  "Mon",
-  "Tue",
-  "Wed",
-  "Thu",
-  "Fri",
-  "Sat",
-  "Sun",
-] as const;
-export const WEEKDAY_LONG = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
+export const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export const WEEKDAY_LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
 export const PRESET_HOW_TO = [
   "🎯 To make or change a Target Preset:",
@@ -38,16 +22,9 @@ export const SCHEDULE_HOW_TO = [
   '• 💬 Or just say it: "weekends are rest days"',
 ].join("\n");
 
-export const NO_PRESETS = [
-  "🎯 No Target Presets yet",
-  "• ➕ Make one: /preset training 160p 250c 70f",
-].join("\n");
+export const NO_PRESETS = ["🎯 No Target Presets yet", "• ➕ Make one: /preset training 160p 250c 70f"].join("\n");
 
-export function presetSaved(
-  name: PresetName,
-  target: Nutrition,
-  created: boolean,
-): string {
+export function presetSaved(name: PresetName, target: Nutrition, created: boolean): string {
   return [
     `✅ Preset "${name}" ${created ? "created" : "updated"}`,
     `• 🎯 ${formatNutrition(target)}`,
@@ -70,24 +47,17 @@ export function presetList(presets: Preset[]): string {
 export function unknownPreset(name: string, presets: Preset[]): string {
   return [
     `🤷 No preset called "${name}"`,
-    presets.length > 0
-      ? `• 🎯 Your presets: ${presets.map((p) => p.name).join(", ")}`
-      : "• 🎯 You have no presets yet",
+    presets.length > 0 ? `• 🎯 Your presets: ${presets.map((p) => p.name).join(", ")}` : "• 🎯 You have no presets yet",
     "• ➕ Make one: /preset training 160p 250c 70f",
   ].join("\n");
 }
 
 function scheduleLines(schedule: Map<Weekday, PresetName>): string[] {
-  return WEEKDAY_SHORT.map(
-    (short, i) => `• ${short}: ${schedule.get((i + 1) as Weekday) ?? "—"}`,
-  );
+  return WEEKDAY_SHORT.map((short, i) => `• ${short}: ${schedule.get((i + 1) as Weekday) ?? "—"}`);
 }
 
 /** The Weekly Schedule, with a button per weekday to pick its preset. */
-export function scheduleView(
-  schedule: Map<Weekday, PresetName>,
-  headline = "🗓️ Weekly Schedule",
-): Reply {
+export function scheduleView(schedule: Map<Weekday, PresetName>, headline = "🗓️ Weekly Schedule"): Reply {
   const buttons: InlineButton[] = WEEKDAY_SHORT.map((short, i) => ({
     text: `📅 ${short}`,
     data: `tp:wd:${i + 1}`,
@@ -116,32 +86,24 @@ export function schedulePicker(weekday: Weekday, presets: Preset[]): Reply {
   };
 }
 
-export function overridePicker(
-  dayWord: DayWord,
-  day: string,
-  presets: Preset[],
-): Reply {
+export function overridePicker(dayWord: DayWord, day: string, presets: Preset[]): Reply {
   return {
     text: `🔁 Which preset for ${dayWord} (${day})?`,
     buttons: [
       ...presets.map((p) => [
         {
           text: `🏷️ ${p.name} · ${formatNutrition(p.target)}`,
-          data: `tp:ov:${dayWord}:${p.name}`,
+          data: `tp:ov:${day}:${p.name}`,
         },
       ]),
-      [{ text: "↩️ Clear override", data: `tp:ov:${dayWord}:-` }],
+      [{ text: "↩️ Clear override", data: `tp:ov:${day}:-` }],
     ],
   };
 }
 
 export type DayWord = "today" | "tomorrow" | "yesterday";
 
-export function overrideSet(
-  dayWord: DayWord,
-  day: string,
-  preset: Preset,
-): string {
+export function overrideSet(dayWord: string, day: string, preset: Preset): string {
   return [
     `✅ Day Override set for ${dayWord} (${day})`,
     `• 🏷️ ${preset.name}: ${formatNutrition(preset.target)}`,
@@ -149,18 +111,26 @@ export function overrideSet(
   ].join("\n");
 }
 
-export function overrideCleared(
-  dayWord: DayWord,
-  day: string,
-  had: boolean,
-): string {
+export function overrideCleared(dayWord: string, day: string, had: boolean): string {
   return had
     ? `✅ Day Override cleared for ${dayWord} (${day})\n• 🗓️ Back to the Weekly Schedule`
     : `🤷 No Day Override on ${dayWord} (${day})`;
 }
 
-export const STALE_BUTTON =
-  "🤷 That button is out of date. Try /preset, /schedule or /override.";
+export const OVERRIDE_HOW_TO = [
+  "🔁 To switch one Day to a preset:",
+  "• ➕ /override rest (today)",
+  "• ➕ /override tomorrow rest",
+  "• ↩️ /override clear",
+  '• 💬 Or just say it: "today is a rest day"',
+].join("\n");
+
+/** A Day that has passed keeps the Target it had, so its Day Override can't be cleared. */
+export function pastDayKeepsTarget(day: string): string {
+  return `🔒 ${day} has passed, so it keeps its Target\n• 🔁 Switch it to another preset: /override yesterday rest`;
+}
+
+export const STALE_BUTTON = "🤷 That button is out of date. Try /preset, /schedule or /override.";
 
 /** /target while the Weekly Schedule or a Day Override decides today's Target. */
 export const TARGET_FROM_PRESETS = [

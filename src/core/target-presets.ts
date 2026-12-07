@@ -3,6 +3,8 @@ import type { Reply } from "./bot.ts";
 import { addDays, dayOf } from "./days.ts";
 import {
   NO_PRESETS,
+  OVERRIDE_HOW_TO,
+  pastDayKeepsTarget,
   overrideCleared,
   overridePicker,
   overrideSet,
@@ -23,6 +25,7 @@ import {
   getSchedule,
   listPresets,
   savePreset,
+  saveDayTarget,
   setDayOverride,
   setSchedule,
   type Preset,
@@ -56,6 +59,7 @@ type PresetRequest =
   | { kind: "schedule"; weekdays: Weekday[]; presetName: PresetName }
   | { kind: "schedule-unreadable" }
   | { kind: "override-pick"; dayWord: DayWord }
+  | { kind: "override-unreadable" }
   | { kind: "override"; dayWord: DayWord; presetName: PresetName }
   | { kind: "override-clear"; dayWord: DayWord };
 
@@ -63,9 +67,9 @@ type PresetRequest =
 type Parsed = { request: PresetRequest; command: boolean };
 
 const NAME = String.raw`[a-z][\w-]*`;
-const DAY_WORD = String.raw`(today|tomorrow|yesterday)`;
-const COMMAND =
-  /^\s*\/(presets?|schedule|override)(?:@\w+)?(?=\s|$)\s*([\s\S]*)$/i;
+/** Plain language names today or tomorrow; a past Day changes only by command, so "yesterday was keto" stays a Meal. */
+const DAY_WORD = String.raw`(today|tomorrow)`;
+const COMMAND = /^\s*\/(presets?|schedule|override)(?:@\w+)?(?=\s|$)\s*([\s\S]*)$/i;
 
 /** Words that can't name a preset, because they'd read as something else. */
 const RESERVED = new Set([
@@ -95,9 +99,7 @@ const RESERVED = new Set([
 ]);
 
 function validName(name: string): boolean {
-  return (
-    name.length <= 20 && /^[a-z][a-z0-9_-]*$/.test(name) && !RESERVED.has(name)
-  );
+  return name.length <= 20 && /^[a-z][a-z0-9_-]*$/.test(name) && !RESERVED.has(name);
 }
 
 function weekdayWords(): Record<string, Weekday> {
@@ -125,22 +127,14 @@ const WEEKDAY_WORDS = weekdayWords();
 function parseWeekdays(text: string): Weekday[] | null {
   const found = new Set<Weekday>();
   const whole = text.trim().toLowerCase().replace(/\s+/g, " ");
-  if (
-    /^(?:every ?day|each day|all days|daily|all week|every day of the week)$/.test(
-      whole,
-    )
-  ) {
+  if (/^(?:every ?day|each day|all days|daily|all week|every day of the week)$/.test(whole)) {
     return [1, 2, 3, 4, 5, 6, 7];
   }
   for (const part of whole.split(/\s*(?:,|&|\band\b|\/)\s*/)) {
-    if (/^weekdays?$/.test(part))
-      [1, 2, 3, 4, 5].forEach((d) => found.add(d as Weekday));
-    else if (/^weekends?$/.test(part))
-      [6, 7].forEach((d) => found.add(d as Weekday));
+    if (/^weekdays?$/.test(part)) [1, 2, 3, 4, 5].forEach((d) => found.add(d as Weekday));
+    else if (/^weekends?$/.test(part)) [6, 7].forEach((d) => found.add(d as Weekday));
     else {
-      const range = /^([a-z]+)\s*(?:-|–|to|through|until)\s*([a-z]+)$/.exec(
-        part,
-      );
+      const range = /^([a-z]+)\s*(?:-|–|to|through|until)\s*([a-z]+)$/.exec(part);
       const from = WEEKDAY_WORDS[range ? range[1]! : part];
       const to = range ? WEEKDAY_WORDS[range[2]!] : from;
       if (!from || !to) return null;
@@ -160,36 +154,26 @@ function parseCommand(name: string, args: string): PresetRequest {
     case "schedule": {
       if (words.length === 0) return { kind: "schedule-view" };
       const presetName = words.at(-1)!.toLowerCase();
-      const weekdays =
-        words.length > 1 ? parseWeekdays(words.slice(0, -1).join(" ")) : null;
+      const weekdays = words.length > 1 ? parseWeekdays(words.slice(0, -1).join(" ")) : null;
       return weekdays && validName(presetName)
         ? { kind: "schedule", weekdays, presetName }
         : { kind: "schedule-unreadable" };
     }
     case "override": {
       const first = words[0]?.toLowerCase();
-      const dayWord: DayWord =
-        first === "tomorrow" || first === "yesterday" || first === "today"
-          ? first
-          : "today";
-      const rest = (dayWord === first ? words.slice(1) : words).map((w) =>
-        w.toLowerCase(),
-      );
+      const dayWord: DayWord = first === "tomorrow" || first === "yesterday" || first === "today" ? first : "today";
+      const rest = (dayWord === first ? words.slice(1) : words).map((w) => w.toLowerCase());
       if (rest.length === 0) return { kind: "override-pick", dayWord };
-      if (rest.length === 1 && rest[0] === "clear")
-        return { kind: "override-clear", dayWord };
+      if (rest.length === 1 && rest[0] === "clear") return { kind: "override-clear", dayWord };
       return rest.length === 1 && validName(rest[0]!)
         ? { kind: "override", dayWord, presetName: rest[0]! }
-        : { kind: "override-pick", dayWord };
+        : { kind: "override-unreadable" };
     }
     default: {
       if (words.length === 0) return { kind: "list" };
       const presetName = words[0]!.toLowerCase();
-      const target =
-        words.length > 1 ? parseTarget(words.slice(1).join(" ")) : null;
-      return target && validName(presetName)
-        ? { kind: "save", name: presetName, target }
-        : { kind: "save-unreadable" };
+      const target = words.length > 1 ? parseTarget(words.slice(1).join(" ")) : null;
+      return target && validName(presetName) ? { kind: "save", name: presetName, target } : { kind: "save-unreadable" };
     }
   }
 }
@@ -231,15 +215,13 @@ const OVERRIDE_CLEAR = new RegExp(
 /** Reads a message as a request about presets, the Weekly Schedule or a Day Override; null when it isn't one. */
 function parseMessage(text: string): Parsed | null {
   const command = COMMAND.exec(text);
-  if (command)
-    return { request: parseCommand(command[1]!, command[2]!), command: true };
+  if (command) return { request: parseCommand(command[1]!, command[2]!), command: true };
 
   const save = SAVE_PLAIN.exec(text);
   if (save && (save[1] || save[3] || save[4])) {
     const name = save[2]!.toLowerCase();
     const target = parseTarget(save[5]!);
-    if (target && validName(name))
-      return { request: { kind: "save", name, target }, command: false };
+    if (target && validName(name)) return { request: { kind: "save", name, target }, command: false };
   }
   for (const pattern of SCHEDULE_PLAIN) {
     const match = pattern.exec(text);
@@ -298,9 +280,7 @@ function parseMessage(text: string): Parsed | null {
 /** The Day a word names, in the User's time zone. */
 function dayFor(word: DayWord, user: User, now: Date): string {
   const today = dayOf(now, user.timeZone);
-  return word === "today"
-    ? today
-    : addDays(today, word === "tomorrow" ? 1 : -1);
+  return word === "today" ? today : addDays(today, word === "tomorrow" ? 1 : -1);
 }
 
 /**
@@ -308,10 +288,7 @@ function dayFor(word: DayWord, user: User, now: Date): string {
  * Returns null when the message isn't one, so it is handled as usual (e.g. as a
  * Meal): plain language only counts when it names a preset the User has.
  */
-export async function handlePresetMessage(
-  deps: Deps,
-  message: Message,
-): Promise<Reply[] | null> {
+export async function handlePresetMessage(deps: Deps, message: Message): Promise<Reply[] | null> {
   const parsed = parseMessage(message.text);
   if (!parsed) return null;
   const { request, command } = parsed;
@@ -323,6 +300,8 @@ export async function handlePresetMessage(
       return [{ text: presetList(await listPresets(db, user.id)) }];
     case "save-unreadable":
       return [{ text: PRESET_HOW_TO }];
+    case "override-unreadable":
+      return [{ text: OVERRIDE_HOW_TO }];
     case "schedule-unreadable":
       return [{ text: SCHEDULE_HOW_TO }];
     case "save": {
@@ -346,28 +325,17 @@ export async function handlePresetMessage(
         return command
           ? [
               {
-                text: unknownPreset(
-                  request.presetName,
-                  await listPresets(db, user.id),
-                ),
+                text: unknownPreset(request.presetName, await listPresets(db, user.id)),
               },
             ]
           : null;
-      return [
-        await applySchedule(db, user, message.now, request.weekdays, preset),
-      ];
+      return [await applySchedule(db, user, message.now, request.weekdays, preset)];
     }
     case "override-pick": {
       const presets = await listPresets(db, user.id);
       return presets.length === 0
         ? [{ text: NO_PRESETS }]
-        : [
-            overridePicker(
-              request.dayWord,
-              dayFor(request.dayWord, user, message.now),
-              presets,
-            ),
-          ];
+        : [overridePicker(request.dayWord, dayFor(request.dayWord, user, message.now), presets)];
     }
     case "override": {
       const preset = await findPreset(db, user.id, request.presetName);
@@ -375,46 +343,26 @@ export async function handlePresetMessage(
         return command
           ? [
               {
-                text: unknownPreset(
-                  request.presetName,
-                  await listPresets(db, user.id),
-                ),
+                text: unknownPreset(request.presetName, await listPresets(db, user.id)),
               },
             ]
           : null;
       return [
         {
-          text: await applyOverride(
-            db,
-            user,
-            message.now,
-            request.dayWord,
-            preset,
-          ),
+          text: await applyOverride(db, user, message.now, dayFor(request.dayWord, user, message.now), preset),
         },
       ];
     }
     case "override-clear":
       return [
         {
-          text: await applyOverrideClear(
-            db,
-            user,
-            message.now,
-            request.dayWord,
-          ),
+          text: await applyOverrideClear(db, user, message.now, dayFor(request.dayWord, user, message.now)),
         },
       ];
   }
 }
 
-async function applySchedule(
-  db: Db,
-  user: User,
-  now: Date,
-  weekdays: Weekday[],
-  preset: Preset,
-): Promise<Reply> {
+async function applySchedule(db: Db, user: User, now: Date, weekdays: Weekday[], preset: Preset): Promise<Reply> {
   const today = dayOf(now, user.timeZone);
   await db.transaction(async (tx) => {
     // The new assignment applies from today; earlier Days keep the preset they had.
@@ -426,41 +374,40 @@ async function applySchedule(
       from: today,
     });
   });
-  return scheduleView(
-    await getSchedule(db, user.id),
-    "✅ Weekly Schedule updated",
-  );
+  return scheduleView(await getSchedule(db, user.id), "✅ Weekly Schedule updated");
 }
 
-async function applyOverride(
-  db: Db,
-  user: User,
-  now: Date,
-  dayWord: DayWord,
-  preset: Preset,
-): Promise<string> {
-  const day = dayFor(dayWord, user, now);
+/** "today", "tomorrow" or "yesterday" for those Days, else the date. */
+function dayLabel(day: string, today: string): string {
+  if (day === today) return "today";
+  if (day === addDays(today, 1)) return "tomorrow";
+  if (day === addDays(today, -1)) return "yesterday";
+  return day;
+}
+
+async function applyOverride(db: Db, user: User, now: Date, day: string, preset: Preset): Promise<string> {
+  const today = dayOf(now, user.timeZone);
   await db.transaction(async (tx) => {
-    await setDayOverride(tx, { userId: user.id, day, presetName: preset.name });
-    // An override on a Day that has passed is frozen at once.
-    await freezePastDays(tx, user.id, dayOf(now, user.timeZone));
+    if (day < today) {
+      // A Day that has passed takes the preset's Target as its frozen Target.
+      await saveDayTarget(tx, { userId: user.id, day, target: preset.target });
+    } else {
+      await setDayOverride(tx, {
+        userId: user.id,
+        day,
+        presetName: preset.name,
+      });
+    }
   });
-  return overrideSet(dayWord, day, preset);
+  return overrideSet(dayLabel(day, today), day, preset);
 }
 
-async function applyOverrideClear(
-  db: Db,
-  user: User,
-  now: Date,
-  dayWord: DayWord,
-): Promise<string> {
-  const day = dayFor(dayWord, user, now);
-  const had = await db.transaction(async (tx) => {
-    const cleared = await clearDayOverride(tx, user.id, day);
-    await freezePastDays(tx, user.id, dayOf(now, user.timeZone));
-    return cleared;
-  });
-  return overrideCleared(dayWord, day, had);
+async function applyOverrideClear(db: Db, user: User, now: Date, day: string): Promise<string> {
+  const today = dayOf(now, user.timeZone);
+  // A Day that has passed keeps the Target it had.
+  if (day < today) return pastDayKeepsTarget(day);
+  const had = await clearDayOverride(db, user.id, day);
+  return overrideCleared(dayLabel(day, today), day, had);
 }
 
 /** Handles a tap on one of the preset buttons (callback data starting "tp:"). */
@@ -472,8 +419,7 @@ export async function handlePresetButton(
   const user = await ensureUser(db, tap.userId);
   const parts = tap.data.split(":");
   const presetFor = async (name: string | undefined) => {
-    const preset =
-      name && validName(name) ? await findPreset(db, user.id, name) : null;
+    const preset = name && validName(name) ? await findPreset(db, user.id, name) : null;
     return (
       preset ?? {
         text: unknownPreset(name ?? "", await listPresets(db, user.id)),
@@ -489,28 +435,15 @@ export async function handlePresetButton(
   if (parts[1] === "sch" && /^[1-7]$/.test(parts[2] ?? "")) {
     const preset = await presetFor(parts[3]);
     if ("text" in preset) return [preset];
-    return [
-      await applySchedule(
-        db,
-        user,
-        tap.now,
-        [Number(parts[2]) as Weekday],
-        preset,
-      ),
-    ];
+    return [await applySchedule(db, user, tap.now, [Number(parts[2]) as Weekday], preset)];
   }
-  if (
-    parts[1] === "ov" &&
-    (parts[2] === "today" ||
-      parts[2] === "tomorrow" ||
-      parts[2] === "yesterday")
-  ) {
-    const dayWord = parts[2];
-    if (parts[3] === "-")
-      return [{ text: await applyOverrideClear(db, user, tap.now, dayWord) }];
+  // The Day is in the button, so a picker left open past midnight still changes the Day it showed.
+  if (parts[1] === "ov" && /^\d{4}-\d{2}-\d{2}$/.test(parts[2] ?? "")) {
+    const day = parts[2]!;
+    if (parts[3] === "-") return [{ text: await applyOverrideClear(db, user, tap.now, day) }];
     const preset = await presetFor(parts[3]);
     if ("text" in preset) return [preset];
-    return [{ text: await applyOverride(db, user, tap.now, dayWord, preset) }];
+    return [{ text: await applyOverride(db, user, tap.now, day, preset) }];
   }
   return [{ text: STALE_BUTTON }];
 }

@@ -38,23 +38,13 @@ export async function savePreset(
        SET protein = EXCLUDED.protein, carbohydrate = EXCLUDED.carbohydrate, fat = EXCLUDED.fat,
            calories = EXCLUDED.calories
      RETURNING (xmax = 0) AS inserted`,
-    [
-      userId,
-      name,
-      target.protein,
-      target.carbohydrate,
-      target.fat,
-      target.calories,
-    ],
+    [userId, name, target.protein, target.carbohydrate, target.fat, target.calories],
   );
   return { created: rows[0]?.inserted ?? true };
 }
 
 /** The User's presets, by name. */
-export async function listPresets(
-  db: Queryable,
-  userId: number,
-): Promise<Preset[]> {
+export async function listPresets(db: Queryable, userId: number): Promise<Preset[]> {
   const { rows } = await db.query<TargetRow & { name: string }>(
     `SELECT name, protein, carbohydrate, fat, calories FROM target_presets WHERE user_id = $1 ORDER BY name`,
     [userId],
@@ -62,11 +52,7 @@ export async function listPresets(
   return rows.map((row) => ({ name: row.name, target: toTarget(row) }));
 }
 
-export async function findPreset(
-  db: Queryable,
-  userId: number,
-  name: PresetName,
-): Promise<Preset | null> {
+export async function findPreset(db: Queryable, userId: number, name: PresetName): Promise<Preset | null> {
   const { rows } = await db.query<TargetRow>(
     `SELECT protein, carbohydrate, fat, calories FROM target_presets WHERE user_id = $1 AND name = $2`,
     [userId, name],
@@ -95,10 +81,7 @@ export async function setSchedule(
 }
 
 /** The preset assigned to each weekday. */
-export async function getSchedule(
-  db: Queryable,
-  userId: number,
-): Promise<Map<Weekday, PresetName>> {
+export async function getSchedule(db: Queryable, userId: number): Promise<Map<Weekday, PresetName>> {
   const { rows } = await db.query<{ weekday: number; preset_name: string }>(
     `SELECT weekday, preset_name FROM weekly_schedule WHERE user_id = $1`,
     [userId],
@@ -118,36 +101,21 @@ export async function setDayOverride(
     [userId, day, presetName],
   );
   // A frozen Day Target would hide the override.
-  await db.query(`DELETE FROM day_targets WHERE user_id = $1 AND day = $2`, [
-    userId,
-    day,
-  ]);
+  await db.query(`DELETE FROM day_targets WHERE user_id = $1 AND day = $2`, [userId, day]);
 }
 
 /** Removes the Day's Day Override. Returns whether it had one. */
-export async function clearDayOverride(
-  db: Queryable,
-  userId: number,
-  day: string,
-): Promise<boolean> {
-  const { rows } = await db.query(
-    `DELETE FROM day_overrides WHERE user_id = $1 AND day = $2 RETURNING day`,
-    [userId, day],
-  );
-  if (rows.length > 0)
-    await db.query(`DELETE FROM day_targets WHERE user_id = $1 AND day = $2`, [
-      userId,
-      day,
-    ]);
+export async function clearDayOverride(db: Queryable, userId: number, day: string): Promise<boolean> {
+  const { rows } = await db.query(`DELETE FROM day_overrides WHERE user_id = $1 AND day = $2 RETURNING day`, [
+    userId,
+    day,
+  ]);
+  if (rows.length > 0) await db.query(`DELETE FROM day_targets WHERE user_id = $1 AND day = $2`, [userId, day]);
   return rows.length > 0;
 }
 
 /** The name of the preset that a Day Override puts on `day`, if it has one. */
-export async function dayOverrideOn(
-  db: Queryable,
-  userId: number,
-  day: string,
-): Promise<PresetName | null> {
+export async function dayOverrideOn(db: Queryable, userId: number, day: string): Promise<PresetName | null> {
   const { rows } = await db.query<{ preset_name: string }>(
     `SELECT preset_name FROM day_overrides WHERE user_id = $1 AND day = $2`,
     [userId, day],
@@ -167,14 +135,7 @@ export async function saveDayTarget(
      ON CONFLICT (user_id, day) DO UPDATE
        SET protein = EXCLUDED.protein, carbohydrate = EXCLUDED.carbohydrate, fat = EXCLUDED.fat,
            calories = EXCLUDED.calories`,
-    [
-      userId,
-      day.day,
-      target.protein,
-      target.carbohydrate,
-      target.fat,
-      target.calories,
-    ],
+    [userId, day.day, target.protein, target.carbohydrate, target.fat, target.calories],
   );
 }
 
@@ -184,11 +145,7 @@ export async function saveDayTarget(
  * before anything that changes a preset, the schedule or an override, so past
  * Days keep the Target they had.
  */
-export async function freezePastDays(
-  db: Queryable,
-  userId: number,
-  today: string,
-): Promise<void> {
+export async function freezePastDays(db: Queryable, userId: number, today: string): Promise<void> {
   await db.query(
     `WITH first_day AS (
        SELECT LEAST(
@@ -217,11 +174,7 @@ export async function freezePastDays(
  * Day Override's preset, else its weekday's preset in the Weekly Schedule.
  * Null when none of those apply.
  */
-export async function presetTargetOn(
-  db: Queryable,
-  userId: number,
-  day: string,
-): Promise<Nutrition | null> {
+export async function presetTargetOn(db: Queryable, userId: number, day: string): Promise<Nutrition | null> {
   const { rows } = await db.query<TargetRow>(
     `SELECT protein, carbohydrate, fat, calories FROM (
        SELECT 1 AS rank, protein, carbohydrate, fat, calories

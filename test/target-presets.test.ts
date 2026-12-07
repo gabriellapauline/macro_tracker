@@ -31,11 +31,7 @@ async function botWithPresets() {
   return bot;
 }
 
-async function budgetOn(
-  bot: Awaited<ReturnType<typeof createTestBot>>,
-  now: Date,
-  userId = 111,
-) {
+async function budgetOn(bot: Awaited<ReturnType<typeof createTestBot>>, now: Date, userId = 111) {
   const replies = await bot.handle(privateText(userId, "chicken rice"), now);
   return replies[0]!.text.match(/Budget: .*/)?.[0] ?? null;
 }
@@ -44,10 +40,7 @@ describe("Target Presets", () => {
   it("creates a Target Preset, working out Calories as 4/4/9", async () => {
     const bot = await createTestBot({});
 
-    const replies = await bot.handle(
-      privateText(111, `/preset training ${TRAINING}`),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, `/preset training ${TRAINING}`), mon);
 
     expect(replies).toHaveLength(1);
     expect(replies[0]!.text).toContain('Preset "training" created');
@@ -57,10 +50,7 @@ describe("Target Presets", () => {
   it("uses the Calories the User gives", async () => {
     const bot = await createTestBot({});
 
-    const replies = await bot.handle(
-      privateText(111, "/preset rest 100p 100c 50f 1500 kcal"),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, "/preset rest 100p 100c 50f 1500 kcal"), mon);
 
     expect(replies[0]!.text).toContain("100p 100c 50f · 1500 kcal");
   });
@@ -82,10 +72,7 @@ describe("Target Presets", () => {
     const bot = await createTestBot({});
     await bot.handle(privateText(111, `/preset Training ${TRAINING}`), mon);
 
-    const replies = await bot.handle(
-      privateText(111, "/preset training 170p 250c 70f"),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, "/preset training 170p 250c 70f"), mon);
     const list = await bot.handle(privateText(111, "/preset"), mon);
 
     expect(replies[0]!.text).toContain('Preset "training" updated');
@@ -131,9 +118,7 @@ describe("Weekly Schedule", () => {
 
     expect(await budgetOn(bot, mon)).toBe(LEFT_TRAINING);
     expect(await budgetOn(bot, tue)).toBe(LEFT_REST);
-    expect(await budgetOn(bot, new Date("2026-12-14T05:00:00Z"))).toBe(
-      LEFT_TRAINING,
-    ); // next Monday
+    expect(await budgetOn(bot, new Date("2026-12-14T05:00:00Z"))).toBe(LEFT_TRAINING); // next Monday
     expect(await budgetOn(bot, wed)).toBeNull(); // nothing scheduled
   });
 
@@ -142,10 +127,7 @@ describe("Weekly Schedule", () => {
     ["/schedule weekdays training", ["Mon", "Tue", "Wed", "Thu", "Fri"]],
     ["/schedule sat, sun training", ["Sat", "Sun"]],
     ["/schedule weekends training", ["Sat", "Sun"]],
-    [
-      "/schedule every day training",
-      ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-    ],
+    ["/schedule every day training", ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]],
     ["mondays and wednesdays are training days", ["Mon", "Wed"]],
     ["Weekends are training", ["Sat", "Sun"]],
     ["set tuesday to training", ["Tue"]],
@@ -156,11 +138,8 @@ describe("Weekly Schedule", () => {
     const replies = await bot.handle(privateText(111, message), mon);
 
     expect(replies[0]!.text).toContain("Weekly Schedule");
-    for (const day of days)
-      expect(replies[0]!.text).toContain(`${day}: training`);
-    expect(replies[0]!.text.match(/: training/g) ?? []).toHaveLength(
-      days.length,
-    );
+    for (const day of days) expect(replies[0]!.text).toContain(`${day}: training`);
+    expect(replies[0]!.text.match(/: training/g) ?? []).toHaveLength(days.length);
   });
 
   it("shows the schedule with inline buttons, and a weekday button offers the presets", async () => {
@@ -176,21 +155,18 @@ describe("Weekly Schedule", () => {
     expect(view[0]!.text).toContain("Tue: —");
     expect(buttons).toHaveLength(7);
     expect(picker[0]!.text).toContain("Monday");
-    expect(picker[0]!.buttons!.flat().map((b) => b.text.toLowerCase())).toEqual(
-      [expect.stringContaining("rest"), expect.stringContaining("training")],
-    );
+    expect(picker[0]!.buttons!.flat().map((b) => b.text.toLowerCase())).toEqual([
+      expect.stringContaining("rest"),
+      expect.stringContaining("training"),
+    ]);
   });
 
   it("assigns the preset a button picks", async () => {
     const bot = await botWithPresets();
     const view = await bot.handle(privateText(111, "/schedule"), mon);
-    const tuesday = view[0]!
-      .buttons!.flat()
-      .find((b) => b.text.includes("Tue"))!;
+    const tuesday = view[0]!.buttons!.flat().find((b) => b.text.includes("Tue"))!;
     const picker = await bot.handle(buttonTap(111, tuesday.data), mon);
-    const rest = picker[0]!
-      .buttons!.flat()
-      .find((b) => b.text.includes("rest"))!;
+    const rest = picker[0]!.buttons!.flat().find((b) => b.text.includes("rest"))!;
 
     const replies = await bot.handle(buttonTap(111, rest.data), mon);
 
@@ -201,10 +177,7 @@ describe("Weekly Schedule", () => {
   it("does not guess when the preset doesn't exist: a Meal message is still a Meal", async () => {
     const bot = await createTestBot({ "tuesdays are pizza days": [] });
 
-    const replies = await bot.handle(
-      privateText(111, "tuesdays are pizza days"),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, "tuesdays are pizza days"), mon);
 
     expect(replies[0]!.text).toContain("couldn't find any food");
   });
@@ -212,10 +185,7 @@ describe("Weekly Schedule", () => {
   it("explains when a /schedule command names a preset that doesn't exist", async () => {
     const bot = await botWithPresets();
 
-    const replies = await bot.handle(
-      privateText(111, "/schedule mon pizza"),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, "/schedule mon pizza"), mon);
 
     expect(replies[0]!.text).toContain('No preset called "pizza"');
     expect(replies[0]!.text).toContain("training");
@@ -225,10 +195,7 @@ describe("Weekly Schedule", () => {
   it("explains how to set the schedule when it can't read the weekdays", async () => {
     const bot = await botWithPresets();
 
-    const replies = await bot.handle(
-      privateText(111, "/schedule someday training"),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, "/schedule someday training"), mon);
 
     expect(replies[0]!.text).toContain("/schedule mon-fri training");
   });
@@ -239,10 +206,7 @@ describe("Weekly Schedule", () => {
     await bot.handle(privateText(111, "/schedule wed rest"), wed);
 
     // Tue was a training day when it passed; a late Meal for it still shows that.
-    const tuesday = await bot.handle(
-      privateText(111, "yesterday chicken rice"),
-      wed,
-    );
+    const tuesday = await bot.handle(privateText(111, "yesterday chicken rice"), wed);
 
     expect(tuesday[0]!.text).toContain(LEFT_TRAINING);
     expect(await budgetOn(bot, wed)).toBe(LEFT_REST);
@@ -253,10 +217,7 @@ describe("Weekly Schedule", () => {
     await bot.handle(privateText(111, "/schedule weekdays training"), mon);
     await bot.handle(privateText(111, "/schedule weekdays rest"), wed);
 
-    const monday = await bot.handle(
-      privateText(111, "the day before yesterday chicken rice"),
-      wed,
-    );
+    const monday = await bot.handle(privateText(111, "the day before yesterday chicken rice"), wed);
 
     expect(monday[0]!.text).toContain(LEFT_TRAINING);
   });
@@ -343,10 +304,7 @@ describe("Day Override", () => {
     const bot = await scheduled();
     await bot.handle(privateText(111, "/override yesterday rest"), tue);
 
-    const replies = await bot.handle(
-      privateText(111, "yesterday chicken rice"),
-      tue,
-    );
+    const replies = await bot.handle(privateText(111, "yesterday chicken rice"), tue);
 
     expect(replies[0]!.text).toContain(LEFT_REST);
   });
@@ -355,18 +313,14 @@ describe("Day Override", () => {
     const bot = await scheduled();
 
     const picker = await bot.handle(privateText(111, "/override"), mon);
-    const rest = picker[0]!
-      .buttons!.flat()
-      .find((b) => b.text.includes("rest"))!;
+    const rest = picker[0]!.buttons!.flat().find((b) => b.text.includes("rest"))!;
     const replies = await bot.handle(buttonTap(111, rest.data), mon);
 
-    expect(picker[0]!.buttons!.flat().map((b) => b.text.toLowerCase())).toEqual(
-      [
-        expect.stringContaining("rest"),
-        expect.stringContaining("training"),
-        expect.stringContaining("clear"),
-      ],
-    );
+    expect(picker[0]!.buttons!.flat().map((b) => b.text.toLowerCase())).toEqual([
+      expect.stringContaining("rest"),
+      expect.stringContaining("training"),
+      expect.stringContaining("clear"),
+    ]);
     expect(replies[0]!.text).toContain("Day Override");
     expect(await budgetOn(bot, mon)).toBe(LEFT_REST);
   });
@@ -383,10 +337,7 @@ describe("Day Override", () => {
   it("leaves 'today is ...' alone when it names no preset: it is a Meal", async () => {
     const bot = await createTestBot({ "today is a good day": [] });
 
-    const replies = await bot.handle(
-      privateText(111, "today is a good day"),
-      mon,
-    );
+    const replies = await bot.handle(privateText(111, "today is a good day"), mon);
 
     expect(replies[0]!.text).toContain("couldn't find any food");
   });
@@ -398,10 +349,7 @@ describe("editing a preset", () => {
     await bot.handle(privateText(111, "/schedule mon-sun training"), mon);
     await bot.handle(privateText(111, "/preset training 100p 100c 50f"), wed);
 
-    const tuesday = await bot.handle(
-      privateText(111, "yesterday chicken rice"),
-      wed,
-    );
+    const tuesday = await bot.handle(privateText(111, "yesterday chicken rice"), wed);
 
     expect(tuesday[0]!.text).toContain(LEFT_TRAINING);
     expect(await budgetOn(bot, wed)).toBe(LEFT_REST);
@@ -412,10 +360,7 @@ describe("editing a preset", () => {
     await bot.handle(privateText(111, "/override training"), mon);
     await bot.handle(privateText(111, "/preset training 100p 100c 50f"), tue);
 
-    const monday = await bot.handle(
-      privateText(111, "yesterday chicken rice"),
-      tue,
-    );
+    const monday = await bot.handle(privateText(111, "yesterday chicken rice"), tue);
 
     expect(monday[0]!.text).toContain(LEFT_TRAINING);
   });
@@ -447,5 +392,54 @@ describe("/target with presets", () => {
 
     expect(replies[0]!.text).toContain("/preset");
     expect(await budgetOn(bot, mon)).toBe(LEFT_TRAINING);
+  });
+});
+
+describe("Day Override edge cases", () => {
+  async function scheduled() {
+    const bot = await botWithPresets();
+    await bot.handle(privateText(111, "/schedule mon-sun training"), mon);
+    return bot;
+  }
+
+  it("keeps a past Day's Target when its override is cleared, after the preset changed", async () => {
+    const bot = await scheduled();
+    await bot.handle(privateText(111, "/override yesterday rest"), tue);
+    await bot.handle(privateText(111, "/preset rest 1p 1c 1f"), tue);
+
+    const cleared = await bot.handle(privateText(111, "/override yesterday clear"), tue);
+    const monday = await bot.handle(privateText(111, "yesterday chicken rice"), tue);
+
+    expect(cleared[0]!.text).toContain("has passed");
+    expect(monday[0]!.text).toContain(LEFT_REST);
+  });
+
+  it("explains how to use /override when it can't read the arguments", async () => {
+    const bot = await scheduled();
+
+    const replies = await bot.handle(privateText(111, "/override rest tomorrow"), mon);
+
+    expect(replies[0]!.text).toContain("/override tomorrow rest");
+    expect(await budgetOn(bot, mon)).toBe(LEFT_TRAINING);
+  });
+
+  it("leaves a past Day alone in plain language: 'yesterday was rest' is a Meal", async () => {
+    const bot = await createTestBot({ "was rest": [] });
+    await bot.handle(privateText(111, `/preset rest ${REST}`), mon);
+
+    const replies = await bot.handle(privateText(111, "yesterday was rest"), tue);
+
+    expect(replies[0]!.text).toContain("couldn't find any food");
+  });
+
+  it("applies a button to the Day its picker showed, even after midnight", async () => {
+    const bot = await scheduled();
+    const picker = await bot.handle(privateText(111, "/override"), mon);
+    const rest = picker[0]!.buttons!.flat().find((b) => b.text.includes("rest"))!;
+
+    const replies = await bot.handle(buttonTap(111, rest.data), tue);
+
+    expect(replies[0]!.text).toContain("2026-12-07");
+    expect(await budgetOn(bot, tue)).toBe(LEFT_TRAINING);
   });
 });
