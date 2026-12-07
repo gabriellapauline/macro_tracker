@@ -105,6 +105,10 @@ describe("USDA FoodData Central adapter", () => {
     expect((await createUsdaDatabase({ apiKey: "k", fetch: eggs.fetch }).find({ name: "egg" }))!.description).toBe(
       "Egg, whole, raw, fresh",
     );
+    const rice = fakeFetch([food(1, "Rice, brown, long-grain, cooked"), food(2, "Rice, white, long-grain, cooked")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: rice.fetch }).find({ name: "rice" }))!.description).toBe(
+      "Rice, brown, long-grain, cooked",
+    );
     const white = fakeFetch([food(1, "Egg, white, raw, fresh")]);
     expect(await createUsdaDatabase({ apiKey: "k", fetch: white.fetch }).find({ name: "egg white" })).not.toBeNull();
   });

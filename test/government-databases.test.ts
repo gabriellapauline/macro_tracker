@@ -192,6 +192,15 @@ describe("Official Sources from government databases", () => {
     expect(replies[0]!.text).toContain(`(source: ${USDA_URL})`);
   });
 
+  it("looks a Food up once when a Meal names it in singular and plural", async () => {
+    const database = fakeGovernmentDatabase({ Apple: [usdaApple], Apples: [usdaApple] });
+    const bot = await createTestBot({ lunch: [generic("Apple", 100), generic("Apples", 100)] }, { governmentDatabase: database });
+
+    await bot.handle(privateText(111, "lunch"), now);
+
+    expect(database.lookups).toHaveLength(1);
+  });
+
   it("does not reuse a stored Official Source for a Food whose name differs by a typo, since that is another Food", async () => {
     const roast = { ...usdaApple, description: "Roast" };
     const database = fakeGovernmentDatabase({ Roast: [roast], Toast: [] });

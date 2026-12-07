@@ -30,7 +30,10 @@ export function governmentDatabases(lookups: DatabaseLookup[]): GovernmentDataba
           console.error(`Government database lookup failed for ${name}`, answer.reason);
         } else if (answer.value) found.push(answer.value);
       }
-      if (failed && answers.every((answer) => answer.status === "rejected")) downUntil = Date.now() + DOWN_MEMORY_MS;
+      // Not after a lookup the caller gave up on (a slow answer isn't a database that is down).
+      if (failed && !signal?.aborted && answers.every((answer) => answer.status === "rejected")) {
+        downUntil = Date.now() + DOWN_MEMORY_MS;
+      }
       if (found.length === 0 && !failed) {
         if (misses.size >= MAX_MISSES) misses.clear(); // Names come from Users, so the memory is bounded.
         misses.set(key, Date.now() + MISS_MEMORY_MS);

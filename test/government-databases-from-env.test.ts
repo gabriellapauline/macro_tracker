@@ -71,6 +71,22 @@ describe("the government database port", () => {
     expect(find).toHaveBeenCalledTimes(1);
   });
 
+  it("does not stop asking after a lookup the caller gave up on, which only means it was slow", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const find = vi.fn(async () => Promise.reject(new Error("timed out")));
+      const port = governmentDatabases([{ find }]);
+      const aborted = AbortSignal.abort();
+
+      await port.lookUp({ name: "apple", signal: aborted });
+      await port.lookUp({ name: "pear" });
+
+      expect(find).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("stops asking for a minute once every database has failed, but not for one that fails alone", async () => {
     vi.useFakeTimers();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

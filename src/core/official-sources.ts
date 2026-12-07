@@ -1,5 +1,5 @@
 import type { Db } from "../db/db.ts";
-import { isSameFood, nameWords } from "./food-names.ts";
+import { isSameFood, nameWords, singular } from "./food-names.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
@@ -55,7 +55,7 @@ export async function resolveFoodEntries(
 
   const governmentSources = await governmentLookups;
   return estimates.map((estimate) => {
-    const governmentFacts = governmentSources.get(keyOf(estimate.name));
+    const governmentFacts = governmentSources.get(governmentKeyOf(estimate.name));
     const fromDatabase = canHaveGovernmentSource(estimate) && governmentFacts ? fromGovernmentSource(governmentFacts, estimate) : null;
     if (fromDatabase) return fromDatabase;
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
@@ -77,7 +77,7 @@ async function lookUpGenericFoods(
 ): Promise<Map<string, OfficialSource>> {
   const names = new Map<string, string>();
   for (const estimate of estimates) {
-    const key = keyOf(estimate.name);
+    const key = governmentKeyOf(estimate.name);
     if (canHaveGovernmentSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
   }
   const sources = new Map<string, OfficialSource>();
@@ -126,6 +126,11 @@ async function search(model: ModelPort, name: string): Promise<OfficialFacts | n
     clearTimeout(timer);
   }
   return facts && isPlausible(facts) ? facts : null;
+}
+
+/** Like keyOf, with plurals folded: "apple" and "apples" are one Food in the databases. */
+function governmentKeyOf(name: string): string {
+  return nameWords(name).map(singular).join(" ");
 }
 
 function keyOf(name: string): string {

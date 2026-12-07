@@ -20,7 +20,7 @@ export const MealEstimate = z.object({
       grams: z
         .number()
         .nullable()
-        .describe("For a generic Food: the total weight in grams of the quantity eaten (e.g. 182 for one medium apple, 100 for two eggs). Null for branded and restaurant Foods, or if unsure."),
+        .describe("For a generic single-ingredient Food: the total weight in grams of the quantity eaten (e.g. 182 for one medium apple, 100 for two eggs). Null for composite dishes, branded and restaurant Foods, or if unsure."),
       assumption: z
         .string()
         .nullable()
@@ -33,6 +33,6 @@ export const SPLIT_MEAL_SYSTEM = `You estimate the nutrition of food a person in
 Split the message into one entry per distinct food or drink. When no quantity is given, assume one typical Singapore serving (e.g. a standard hawker plate).
 Give your best estimate of protein, carbohydrate and fat in grams, and calories in kcal, for the quantity eaten.
 For a branded product or a chain restaurant's menu item, name it in full with the brand first and the exact variant (e.g. "McDonald's Big Mac", "Coca-Cola Zero Sugar"), and count servings in items as sold.
-For a generic Food (anything that isn't a named brand's product or a chain's menu item), also give the total weight in grams of the quantity eaten.
+For a generic single-ingredient Food (an apple, two eggs, a chicken breast), also give the total weight in grams of the quantity eaten. Leave grams null for composite dishes (chicken rice, laksa), and for branded and restaurant items.
 The message may be a photo of the food, with or without a caption. For a photo, use both the photo and the caption (where they disagree, trust the caption), and for each entry state in a few words the main assumption behind your estimate, starting with "assumed", e.g. "assumed 1 standard hawker plate". For text without a photo, set assumption to null.
 If the message describes or shows no food or drink at all, return an empty list.`;

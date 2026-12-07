@@ -52,9 +52,11 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
 /** Words that make a food a different thing from the plain Food when the name doesn't say them. */
 const PROCESSED = new Set([
   "dried", "dehydrated", "babyfood", "juice", "powder", "flour", "mix", "canned", "frozen", "puffed", "substitute",
-  // Variants and parts of a Food that the plain name doesn't mean ("milk" isn't human milk, "egg" isn't the white).
-  "human", "white", "yolk", "goat", "sheep", "imitation", "infant", "formula",
+  // Variants and parts of a Food that the plain name doesn't mean ("milk" isn't human milk).
+  "human", "yolk", "goat", "sheep", "imitation", "infant", "formula",
 ]);
+/** "white" is a part of an egg but only a colour of rice, bread and potatoes. */
+const EGG_PARTS = new Set(["white"]);
 
 const COOKED = new Set(["cooked", "boiled", "steamed"]);
 /** Foods eaten cooked, whose raw facts differ a lot: with other Foods (tomato, spinach) raw is the plain form. */
@@ -95,7 +97,10 @@ function describe(description: string, wanted: Set<string>) {
   const all = new Set(words(description));
   const matches = head.length > 0 && head.every((word) => wanted.has(word)) && [...wanted].every((word) => all.has(word));
   const extra = [...all].filter((word) => !wanted.has(word)).length;
-  const processed = [...all].filter((word) => PROCESSED.has(word) && !wanted.has(word)).length;
+  const isEgg = head.includes("egg");
+  const processed = [...all].filter(
+    (word) => (PROCESSED.has(word) || (isEgg && EGG_PARTS.has(word))) && !wanted.has(word),
+  ).length;
   const cooked = [...all].some((word) => COOKED.has(word));
   const raw = [...all].some((word) => RAW.has(word));
   return { matches, extra, processed, cooked, raw };
