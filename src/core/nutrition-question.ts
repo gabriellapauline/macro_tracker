@@ -1,7 +1,7 @@
 import type { Db } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { addDays, dayOf } from "./days.ts";
-import { isPlausible, logFoodEntries } from "./log-meal.ts";
+import { isPlausible, logFoodEntries } from "./log-food-entries.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
 import { resolveFoodEntries } from "./official-sources.ts";
