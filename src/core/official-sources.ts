@@ -1,5 +1,7 @@
 import type { Db } from "../db/db.ts";
 import { isSameFood, nameWords } from "./food-names.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import { governmentSource } from "./government-sources.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
@@ -14,14 +16,16 @@ const SEARCH_TIMEOUT_MS = 45_000;
  * Backs each branded or restaurant Food Entry with an Official Source: a
  * stored one if its name matches, otherwise the brand's or restaurant's own
  * published Nutrition Facts found by web search, which are then stored for
- * every User. Anything left is an Estimate, which is never stored (ADR-0001).
- * Generic Foods stay Estimates here; government databases come separately.
+ * every User. Generic Foods, whose weight is known, are looked up in the
+ * government databases instead (free, so no web search is spent on them).
+ * Anything left is an Estimate, which is never stored (ADR-0001).
  */
 export async function resolveFoodEntries(
-  deps: { db: Db; model: ModelPort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   estimates: FoodEntryEstimate[],
 ): Promise<FoodEntry[]> {
   const { db, model } = deps;
+  const governmentSources = await lookUpGenericFoods(deps, estimates);
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
   const names = new Map<string, string>();
@@ -46,9 +50,37 @@ export async function resolveFoodEntries(
   );
 
   return estimates.map((estimate) => {
+    const governmentFacts = governmentSources.get(keyOf(estimate.name));
+    if (canHaveGovernmentSource(estimate) && governmentFacts) return fromGovernmentSource(governmentFacts, estimate);
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     return source ? fromOfficialSource(source, estimate) : fromEstimate(estimate);
   });
+}
+
+/** Generic Foods with a known weight, since the databases give facts per 100 g. */
+function canHaveGovernmentSource(estimate: FoodEntryEstimate): boolean {
+  const { kind, grams } = estimate;
+  return (kind === undefined || kind === "generic") && typeof grams === "number" && Number.isFinite(grams) && grams > 0;
+}
+
+/** Looked up once per name as spelled for matching, so spellings of one Food share a lookup. */
+async function lookUpGenericFoods(
+  deps: { db: Db; governmentDatabase?: GovernmentDatabasePort },
+  estimates: FoodEntryEstimate[],
+): Promise<Map<string, OfficialSource>> {
+  const names = new Map<string, string>();
+  for (const estimate of estimates) {
+    const key = keyOf(estimate.name);
+    if (canHaveGovernmentSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
+  }
+  const sources = new Map<string, OfficialSource>();
+  await Promise.all(
+    [...names].map(async ([key, name]) => {
+      const source = await governmentSource(deps, name);
+      if (source) sources.set(key, source);
+    }),
+  );
+  return sources;
 }
 
 /** Branded and restaurant Foods eaten in a countable number of servings as sold. */
@@ -173,6 +205,21 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     fat: source.fat * servings,
     calories: (source.calories ?? caloriesFromMacros(source)) * servings,
     // A photo's assumption (e.g. how many were eaten) still applies to the servings.
+    assumption: estimate.assumption ?? null,
+    officialSource: { id: source.id, url: source.url },
+  };
+}
+
+/** A government database's facts per 100 g, scaled to the weight eaten. Named as the User said it. */
+function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry {
+  const per100g = estimate.grams! / 100;
+  return {
+    name: estimate.name,
+    quantity: estimate.quantity,
+    protein: source.protein * per100g,
+    carbohydrate: source.carbohydrate * per100g,
+    fat: source.fat * per100g,
+    calories: (source.calories ?? caloriesFromMacros(source)) * per100g,
     assumption: estimate.assumption ?? null,
     officialSource: { id: source.id, url: source.url },
   };

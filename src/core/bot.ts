@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { logMeal } from "./log-meal.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
@@ -67,6 +68,8 @@ export function createBotCore(deps: {
   model: ModelPort;
   /** Model-port calls each User may make per Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY. */
   modelCallsPerDay?: number;
+  /** HPB and USDA lookups for generic Foods; without it they stay Estimates. */
+  governmentDatabase?: GovernmentDatabasePort;
 }): BotCore {
   const modelLimit = createModelLimit(deps);
   // Remembers albums across messages; each message's model calls go through that message's counted port.
@@ -74,12 +77,14 @@ export function createBotCore(deps: {
   return {
     handle: (incoming, now) =>
       // Every model call a flow makes for this User counts against their daily limit.
-      modelLimit.run({ userId: incoming.from.id, now }, (deps) => route(deps, incoming, now, logPhotoMeal)),
+      modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
+        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal),
+      ),
   };
 }
 
 async function route(
-  deps: { db: Db; model: ModelPort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   incoming: Incoming,
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,

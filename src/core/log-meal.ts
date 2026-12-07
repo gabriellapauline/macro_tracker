@@ -4,6 +4,7 @@ import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { resolveFoodEntries } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
@@ -34,7 +35,7 @@ const MAX_FOOD_ENTRIES = 50;
 
 /** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
 export async function logMeal(
-  deps: { db: Db; model: ModelPort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   meal: { userId: number; text: string; image?: MealImage; now: Date },
 ): Promise<Reply[]> {
   const { db, model } = deps;

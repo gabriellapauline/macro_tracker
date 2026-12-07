@@ -5,7 +5,7 @@ A Telegram bot that turns what you eat, described in text or photos, into macros
 ## Run locally
 
 1. `npm install`
-2. Copy `.env.example` to `.env`. Set `TELEGRAM_BOT_TOKEN` (from @BotFather) and `GEMINI_API_KEY` (free at https://aistudio.google.com/apikey). On Gemini's free tier, Google may use what you send to improve its products. Official Source searches need web search, which Gemini's free tier doesn't include. The cheapest way to get them: keep Gemini's free tier for Meals and set `SEARCH_PROVIDER=anthropic` with `ANTHROPIC_API_KEY` (prepaid credits; about $0.012 per new Food searched, and web search must be enabled in the Claude Console's organization settings). Or turn on billing for the Gemini key's project (5,000 free searches a month). Without either, Foods are logged as Estimates. `GEMINI_SEARCH_MODEL` picks the Gemini model for the web-search step. To check your key can search, run `node --env-file-if-exists=.env --experimental-strip-types scripts/check-gemini-search.ts`. To use Claude instead, set `MODEL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`, or run `ant auth login`.
+2. Copy `.env.example` to `.env`. Set `TELEGRAM_BOT_TOKEN` (from @BotFather) and `GEMINI_API_KEY` (free at https://aistudio.google.com/apikey). On Gemini's free tier, Google may use what you send to improve its products. Official Source searches need web search, which Gemini's free tier doesn't include. The cheapest way to get them: keep Gemini's free tier for Meals and set `SEARCH_PROVIDER=anthropic` with `ANTHROPIC_API_KEY` (prepaid credits; about $0.012 per new Food searched, and web search must be enabled in the Claude Console's organization settings). Or turn on billing for the Gemini key's project (5,000 free searches a month). Without either, Foods are logged as Estimates. For generic Foods, set `USDA_API_KEY` (free) so they are looked up in USDA FoodData Central instead. `GEMINI_SEARCH_MODEL` picks the Gemini model for the web-search step. To check your key can search, run `node --env-file-if-exists=.env --experimental-strip-types scripts/check-gemini-search.ts`. To use Claude instead, set `MODEL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`, or run `ant auth login`.
 3. `npm run dev`, then message your bot in a private chat.
 
 Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
@@ -54,6 +54,7 @@ Railway is the primary target: it builds the `Dockerfile`, uses `/health` as the
    - `MODEL_PROVIDER`: `gemini` (default) or `anthropic`.
    - `GEMINI_API_KEY`, or `ANTHROPIC_API_KEY` with `MODEL_PROVIDER=anthropic`.
    - `SEARCH_PROVIDER` (optional): `anthropic` or `gemini`, for Official Source searches only. Unset, searches use `MODEL_PROVIDER`.
+   - `USDA_API_KEY` (optional): a free key from https://fdc.nal.usda.gov/api-key-signup. Generic Foods (an apple, two eggs) are then looked up in USDA FoodData Central instead of a paid web search, and stored as Official Sources. Unset, the bot logs a warning at start and generic Foods are Estimates. Singapore's HPB database (SG FoodID) has no public API, so it isn't looked up yet.
 
    Railway redeploys when variables change.
 
