@@ -3,9 +3,7 @@ import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
-import type { ModelPort } from "./core/model-port.ts";
-import { createAnthropicModel } from "./model/anthropic-model.ts";
-import { createGeminiModel } from "./model/gemini-model.ts";
+import { modelFromEnv } from "./model/model-from-env.ts";
 import { runConfigFromEnv } from "./run-config.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
 import { claimUpdate, forgetOldUpdates } from "./telegram/update-claims.ts";
@@ -55,13 +53,15 @@ async function localDb(): Promise<Db> {
   mkdirSync("./.data", { recursive: true });
   return fromPGlite(new PGlite("./.data/pglite", { extensions: { pg_trgm } }));
 }
+// Checked before migrating, so a bad provider setting fails before touching the database.
+const model = modelFromEnv();
 // Runs on every start, so a deploy migrates before it takes updates; the lock
 // makes two instances starting together safe.
 await migrate(db);
 
 const bot = createTelegramBot(
   config.telegramBotToken,
-  createBotCore({ db, model: modelFromEnv(), modelCallsPerDay: config.modelCallsPerDay }),
+  createBotCore({ db, model, modelCallsPerDay: config.modelCallsPerDay }),
 );
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.
@@ -70,16 +70,6 @@ await forgetOldUpdates(db);
 const updates = queueUpdatesPerChat(bot, { claim: (updateId) => claimUpdate(db, updateId) });
 /** How long shutdown waits for queued updates; within Railway's drainingSeconds (180). */
 const DRAIN_MS = 170_000;
-
-/** MODEL_PROVIDER picks the model: "gemini" (default, free tier) or "anthropic". */
-function modelFromEnv(): ModelPort {
-  const provider = process.env.MODEL_PROVIDER || "gemini";
-  if (provider === "anthropic") return createAnthropicModel();
-  if (provider !== "gemini") throw new Error(`Unknown MODEL_PROVIDER: ${provider}`);
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("Set GEMINI_API_KEY (free at https://aistudio.google.com/apikey)");
-  return createGeminiModel(apiKey);
-}
 
 if (config.transport.kind === "webhook") {
   const { url, path, secretToken, port } = config.transport;

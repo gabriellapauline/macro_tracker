@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toOfficialFacts } from "../src/model/official-facts.ts";
+import { toOfficialFacts, withCitations } from "../src/model/official-facts.ts";
 
 /** The model providers share this check: an Official Source's URL must come from the search results. */
 describe("accepting an Official Source's URL", () => {
@@ -35,5 +35,29 @@ describe("accepting an Official Source's URL", () => {
 
   it("returns nothing when the model found nothing", () => {
     expect(toOfficialFacts({ facts: null }, searched)).toBeNull();
+  });
+});
+
+describe("withCitations", () => {
+  it("lists the searched pages credited for each claim after the notes", () => {
+    const notes = withCitations("A Big Mac has 563 kcal.", [
+      { text: "A Big Mac has 563 kcal.", citations: [2, 3] },
+      { text: "", citations: [1] },
+      { text: "Uncited claim", citations: [] },
+    ]);
+    expect(notes).toBe(
+      'A Big Mac has 563 kcal.\n\nWhich searched pages support each claim:\n- "A Big Mac has 563 kcal." [2, 3]',
+    );
+  });
+
+  it("cuts a long or multi-line claim to one line of 200 characters", () => {
+    const claim = `Big Mac:\n${"protein 26 g, ".repeat(30)}`;
+    const line = withCitations("Notes.", [{ text: claim, citations: [1] }]).split("\n").at(-1) ?? "";
+    expect(line).toMatch(/^- "Big Mac: protein 26 g, .*…" \[1\]$/);
+    expect(line.length).toBeLessThanOrEqual(200 + '- "" [1]'.length);
+  });
+
+  it("leaves notes without citations as they are", () => {
+    expect(withCitations("No facts found.", [])).toBe("No facts found.");
   });
 });

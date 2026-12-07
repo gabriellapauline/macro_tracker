@@ -3,9 +3,13 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
+  matchSearchedUrl,
   OfficialFactsAnswer,
+  READ_RESEARCH_NOTES_SYSTEM,
+  researchNotesPrompt,
   THIRD_PARTY_NUTRITION_SITES,
   toOfficialFacts,
+  withCitations,
 } from "./official-facts.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
@@ -54,8 +58,11 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
      */
     async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
       const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
-      const searchedUrls = new Set<string>();
+      /** Searched pages by URL, numbered in the order the search returned them. */
+      const searched = new Map<string, { title?: string; citation: number }>();
       const answer: string[] = [];
+      /** Each passage of Claude's answer, with the URLs of the searched pages it cites. */
+      const cited: { text: string; urls: string[] }[] = [];
       for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
         const response = await client.messages.create({
           model: MODEL,
@@ -71,25 +78,47 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           ],
         }, { signal });
         for (const block of response.content) {
-          if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
-            for (const result of block.content) searchedUrls.add(result.url);
+          if (block.type === "web_search_tool_result" && !Array.isArray(block.content)) {
+            console.warn(`Claude's web search for ${name} failed: ${block.content.error_code}`);
           }
-          if (block.type === "text") answer.push(block.text);
+          if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
+            for (const result of block.content) {
+              if (!searched.has(result.url)) {
+                searched.set(result.url, { title: result.title ?? undefined, citation: searched.size + 1 });
+              }
+            }
+          }
+          if (block.type === "text") {
+            answer.push(block.text);
+            const urls = (block.citations ?? []).flatMap((c) => (c.type === "web_search_result_location" ? [c.url] : []));
+            if (urls.length) cited.push({ text: block.text, urls });
+          }
         }
         if (response.stop_reason !== "pause_turn") break;
         messages.push({ role: "assistant", content: response.content });
       }
-      if (searchedUrls.size === 0) return null;
+      if (searched.size === 0) {
+        console.warn(`Claude answered without searching for ${name}; is web search enabled in the Claude Console?`);
+        return null;
+      }
+      const searchedUrls = [...searched.keys()];
+      const searchedPages = [...searched].map(([url, { title, citation }]) => ({ url, title, citation }));
+      const claims = cited.map(({ text, urls }) => ({
+        text,
+        // A citation's URL can differ trivially from the result's (a #fragment, a trailing slash).
+        citations: [
+          ...new Set(urls.flatMap((url) => searched.get(matchSearchedUrl(url, searchedUrls) ?? "")?.citation ?? [])),
+        ],
+      }));
 
       const parsed = await client.messages.parse({
         model: MODEL,
         max_tokens: 1024,
-        system:
-          "Read the research notes into the requested JSON. The URL must be copied exactly from the list of searched URLs. Report no facts if the notes don't give the brand's or restaurant's own Nutrition Facts.",
+        system: READ_RESEARCH_NOTES_SYSTEM,
         messages: [
           {
             role: "user",
-            content: `Food: ${name}\n\nResearch notes:\n${answer.join("")}\n\nSearched URLs:\n${[...searchedUrls].join("\n")}`,
+            content: researchNotesPrompt(name, withCitations(answer.join(""), claims), searchedPages),
           },
         ],
         output_config: { format: zodOutputFormat(OfficialFactsAnswer) },

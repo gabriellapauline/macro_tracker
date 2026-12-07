@@ -1,18 +1,34 @@
 import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
-import { findOfficialFactsPrompt, OfficialFactsAnswer, toOfficialFacts } from "./official-facts.ts";
+import {
+  findOfficialFactsPrompt,
+  OfficialFactsAnswer,
+  READ_RESEARCH_NOTES_SYSTEM,
+  researchNotesPrompt,
+  toOfficialFacts,
+  withCitations,
+} from "./official-facts.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
 
 /** Stable and free on the Gemini API free tier, where Google may use inputs to improve its products. */
 const MODEL = "gemini-3.5-flash-lite";
 
+/**
+ * Runs the Google Search for Official Sources. Google's free tier includes no
+ * Search grounding on Gemini 3 models, so searches need a project with
+ * billing (5,000 free searches a month); without it they fail and Foods fall
+ * back to Estimates. Gemini 2.5, whose free tier did include Search, is closed
+ * to new users. Override with GEMINI_SEARCH_MODEL.
+ */
+export const DEFAULT_SEARCH_MODEL = MODEL;
+
 const mealEstimateJsonSchema = z.toJSONSchema(MealEstimate);
 const officialFactsJsonSchema = z.toJSONSchema(OfficialFactsAnswer);
 const portionOutputJsonSchema = z.toJSONSchema(PortionOutput);
 
-export function createGeminiModel(apiKey: string): ModelPort {
+export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
   const ai = new GoogleGenAI({ apiKey });
   return {
     async splitMeal({ text, image }): Promise<FoodEntryEstimate[]> {
@@ -38,29 +54,64 @@ export function createGeminiModel(apiKey: string): ModelPort {
     },
 
     /**
-     * One step: Gemini 3 models combine Google Search grounding with JSON
-     * output. The grounding sources are Google redirect links, so each is
-     * followed to its real URL before the model's URL is checked against them.
+     * Two steps, so the search can run on any Gemini model, including those
+     * that can't combine Search grounding with JSON output: (1) search and
+     * answer in prose, (2) read that answer into JSON. The grounding sources
+     * are Google redirect links, so each is followed to its real URL before the
+     * model's URL is checked against them.
      */
     async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
-      const response = await ai.models.generateContent({
-        model: MODEL,
+      const search = await ai.models.generateContent({
+        model: searchModel,
         contents: findOfficialFactsPrompt(name),
+        config: { tools: [{ googleSearch: {} }], abortSignal: signal },
+      });
+      const text = search.text;
+      const grounding = search.candidates?.[0]?.groundingMetadata;
+      const chunks = grounding?.groundingChunks ?? [];
+      // Numbered from 1 by chunk position, so the citations in the notes still point at the right page.
+      const sources = chunks.flatMap((chunk, index) =>
+        chunk.web?.uri ? [{ link: chunk.web.uri, title: chunk.web.title, citation: index + 1 }] : [],
+      );
+      if (sources.length === 0) {
+        console.warn(`${searchModel} answered without searching for ${name}`);
+        return null;
+      }
+      if (!text) {
+        console.warn(`${searchModel} searched for ${name} but wrote no answer`);
+        return null;
+      }
+      const resolved = await Promise.all(
+        sources.map(async ({ link, title, citation }) => ({ url: await followRedirect(link, signal), title, citation })),
+      );
+      const searchedPages = resolved.flatMap(({ url, title, citation }) => (url ? [{ url, title, citation }] : []));
+      if (searchedPages.length === 0) {
+        console.warn(`None of the ${sources.length} search links for ${name} could be followed to a page`);
+        return null;
+      }
+      const searchedUrls = searchedPages.map(({ url }) => url);
+      // Only pages still listed can be cited; a page whose link couldn't be followed isn't.
+      const listed = new Set(searchedPages.map(({ citation }) => citation));
+      const claims = (grounding?.groundingSupports ?? []).map(({ segment, groundingChunkIndices }) => ({
+        text: segment?.text ?? "",
+        citations: (groundingChunkIndices ?? []).map((index) => index + 1).filter((citation) => listed.has(citation)),
+      }));
+      const notes = withCitations(text, claims);
+
+      const read = await ai.models.generateContent({
+        model: MODEL,
+        contents: researchNotesPrompt(name, notes, searchedPages),
         config: {
-          tools: [{ googleSearch: {} }],
+          systemInstruction: READ_RESEARCH_NOTES_SYSTEM,
           responseMimeType: "application/json",
           responseJsonSchema: officialFactsJsonSchema,
           abortSignal: signal,
         },
       });
-      const output = response.text;
+      const output = read.text;
       if (!output) return null;
       const answer = OfficialFactsAnswer.parse(JSON.parse(output));
       if (!answer.facts) return null;
-      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      const sourceLinks = chunks.flatMap((chunk) => (chunk.web?.uri ? [chunk.web.uri] : []));
-      const resolved = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
-      const searchedUrls = resolved.filter((url) => url !== null);
       const facts = toOfficialFacts(answer, searchedUrls);
       if (!facts) console.warn(`Gemini's URL for ${name} wasn't among its search results`, answer.facts.url, searchedUrls);
       return facts;
@@ -94,7 +145,10 @@ export function createGeminiModel(apiKey: string): ModelPort {
  * first, then GET, in case HEAD isn't answered with the redirect.
  */
 async function followRedirect(link: string, signal?: AbortSignal): Promise<string | null> {
+  // A link that is already the page itself needs no following.
+  if (!isGroundingRedirect(link)) return link;
   for (const method of ["HEAD", "GET"]) {
+    signal?.throwIfAborted();
     try {
       const timeout = AbortSignal.timeout(5000);
       const response = await fetch(link, {
@@ -110,4 +164,13 @@ async function followRedirect(link: string, signal?: AbortSignal): Promise<strin
     }
   }
   return null;
+}
+
+/** Google's grounding links point at its own redirect service, which expires; the page is wherever it redirects. */
+function isGroundingRedirect(link: string): boolean {
+  try {
+    return new URL(link).hostname === "vertexaisearch.cloud.google.com";
+  } catch {
+    return false;
+  }
 }
