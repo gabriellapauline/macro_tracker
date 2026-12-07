@@ -197,6 +197,27 @@ describe("label photos", () => {
     expect(replies[0]!.text).not.toContain("label photo");
   });
 
+  it("takes a name that starts with a number, like 5 Hour Energy", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    const replies = await bot.handle(privateText(111, "5 Hour Energy"), now);
+
+    expect(replies[0]!.text).toContain("• 5 Hour Energy (1 bar (60 g))");
+    expect(replies[0]!.text).toContain("label photo");
+  });
+
+  it("treats a label with nothing on it as a food photo", async () => {
+    const blank = { ...questBar, protein: 0, carbohydrate: 0, fat: 0, calories: null };
+    const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] }, {}, undefined, { "": blank });
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain("• Egg (1)");
+  });
+
   it("logs a food photo as before when the photo isn't a label", async () => {
     const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
     const bot = await createTestBot({}, model);

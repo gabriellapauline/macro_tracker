@@ -49,10 +49,11 @@ export async function logLabelPhoto(
   const mention = readPastDay(photo.caption?.trim() ?? "");
   // The Meal path refuses a caption naming several Days; the label path doesn't second-guess it.
   if ("severalDays" in mention) return null;
-  // A new photo answers no question the bot asked about an earlier label.
-  await clearPendingLabel(deps.db, photo.userId);
   const reading = await readLabel(deps.model, { image: photo.image, text: mention.text });
-  if (!reading) return null;
+  // A new photo answers no question the bot asked about an earlier label. Cleared only once the
+  // read has been made, so a read that hit the daily limit leaves the question waiting.
+  await clearPendingLabel(deps.db, photo.userId);
+  if (!reading || isBlank(reading)) return null;
   if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const name = nameOf(reading);
@@ -96,8 +97,7 @@ export async function continueLabel(
     return null;
   }
   if (WONT_NAME.test(nameWords(text).join(" "))) return skipLabelName(deps, message);
-  // A quantity first ("2 eggs and toast") is a new Meal, not a product's name: drop the question.
-  if (/^\d+(?:[.,]\d+)?\s*(?:x|g|kg|ml|l)?\s+\p{L}/iu.test(text)) {
+  if (looksLikeMeal(text)) {
     await clearPendingLabel(db, message.userId);
     return null;
   }
@@ -111,6 +111,15 @@ export async function continueLabel(
 
 function labelNameButton(): InlineButton {
   return { text: LABEL_SKIP_BUTTON_TEXT, data: LABEL_SKIP_BUTTON_DATA };
+}
+
+/**
+ * A quantity first with a unit ("200g chicken") or several foods ("2 eggs and toast") is a
+ * new Meal, not a product's name. "5 Hour Energy" and "7 Up" are names.
+ */
+function looksLikeMeal(text: string): boolean {
+  if (!/^\d+(?:[.,]\d+)?\s*[\p{L}]/u.test(text)) return false;
+  return /^\d+(?:[.,]\d+)?\s*(?:x|g|kg|ml|l)\s+\p{L}/iu.test(text) || /,|\b(?:and|with)\b/i.test(text);
 }
 
 /** abs: a backlog after downtime may arrive with older message dates. */
@@ -182,6 +191,11 @@ function nameOf(reading: LabelReading): string | null {
   if (!reading.product) return null;
   const { foodName } = foodNames(reading.brand ?? "", reading.product);
   return nameWords(foodName).length > 0 ? foodName : null;
+}
+
+/** A "label" with nothing on it to log, e.g. a blurry one read as all zeros. */
+function isBlank(reading: LabelReading): boolean {
+  return reading.protein === 0 && reading.carbohydrate === 0 && reading.fat === 0 && !reading.calories;
 }
 
 function isPlausibleReading(reading: LabelReading): boolean {

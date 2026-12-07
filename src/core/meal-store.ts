@@ -1,4 +1,5 @@
 import type { Db, Queryable } from "../db/db.ts";
+import type { OfficialSourceKind } from "./knowledge-store.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /** A Food Entry ready to be logged. An Estimate unless an Official Source backs it. */
@@ -7,7 +8,7 @@ export type FoodEntry = Nutrition & {
   quantity: string;
   /** What its Estimate assumes; shown in the reply, not stored. */
   assumption?: string | null;
-  officialSource?: { id: string; kind: "brand" | "label_photo"; /** Null for a label photo. */ url: string | null; retrievedAt: Date };
+  officialSource?: { id: string; kind: OfficialSourceKind; /** Null for a label photo. */ url: string | null; retrievedAt: Date };
   /** Set for a label photo that isn't stored as an Official Source (the User wouldn't name the product): when it was sent. */
   labelPhotoAt?: Date;
 };
