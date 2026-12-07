@@ -113,6 +113,16 @@ describe("USDA FoodData Central adapter", () => {
     expect(await createUsdaDatabase({ apiKey: "k", fetch: white.fetch }).find({ name: "egg white" })).not.toBeNull();
   });
 
+  it("finds Foods USDA files under a category", async () => {
+    const salmon = fakeFetch([food(1, "Fish, salmon, Atlantic, wild, raw"), food(2, "Fish, tuna, fresh, raw")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: salmon.fetch }).find({ name: "salmon" }))!.description).toBe(
+      "Fish, salmon, Atlantic, wild, raw",
+    );
+    const nuts = fakeFetch([food(1, "Nuts, almonds"), food(2, "Nuts, walnuts, english")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: nuts.fetch }).find({ name: "almonds" }))!.description).toBe("Nuts, almonds");
+    expect(await createUsdaDatabase({ apiKey: "k", fetch: nuts.fetch }).find({ name: "fish" })).toBeNull();
+  });
+
   it("ignores energy that isn't in kcal", async () => {
     const kj = { ...food(1, "Apples, raw"), foodNutrients: food(1, "x", {}).foodNutrients.map((n) => (n.nutrientNumber === "208" ? { ...n, unitName: "kJ" } : n)) };
 

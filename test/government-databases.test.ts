@@ -130,11 +130,18 @@ describe("Official Sources from government databases", () => {
 
   it("keeps the Estimate when the database's facts are far from it, as with a weight or a match gone wrong", async () => {
     const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
-    const bot = await createTestBot({ "an apple": [generic("Apple", 2000)] }, { governmentDatabase: database });
+    const bot = await createTestBot(
+      { "an apple": [generic("Apple", 2000)], "a real apple": [generic("Apple", 200)] },
+      { governmentDatabase: database },
+    );
 
     const replies = await bot.handle(privateText(111, "an apple"), now);
+    const next = await bot.handle(privateText(222, "a real apple"), now);
 
     expect(replies[0]!.text).toContain("(estimate)");
+    // The bad match for the first Meal wasn't stored for everyone: the next Meal looked up again.
+    expect(database.lookups).toEqual(["Apple", "Apple"]);
+    expect(next[0]!.text).toContain(`(source: ${USDA_URL})`);
   });
 
   it("looks up at most 10 Foods of a Meal, since every User shares the key's rate limit", async () => {
@@ -145,6 +152,21 @@ describe("Official Sources from government databases", () => {
     await bot.handle(privateText(111, "lunch"), now);
 
     expect(database.lookups).toHaveLength(10);
+  });
+
+  it("doesn't count Foods already stored toward the cap on lookups", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `Food${String.fromCharCode(97 + i)}${String.fromCharCode(113 + i)}`);
+    const database = fakeGovernmentDatabase(Object.fromEntries(names.map((name) => [name, [usdaApple]])));
+    const bot = await createTestBot(
+      { first: names.slice(0, 10).map((name) => generic(name, 200)), second: names.map((name) => generic(name, 200)) },
+      { governmentDatabase: database },
+    );
+
+    await bot.handle(privateText(111, "first"), now);
+    const replies = await bot.handle(privateText(111, "second"), now);
+
+    expect(database.lookups).toHaveLength(12);
+    expect(replies[0]!.text).not.toContain("(estimate)");
   });
 
   it("makes no model call beyond splitting the Meal", async () => {

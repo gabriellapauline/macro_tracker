@@ -3,7 +3,7 @@ import type { GovernmentDatabasePort, GovernmentFacts } from "./government-datab
 import { findOfficialSource, type OfficialSource, saveOfficialSource, type StoredKind } from "./knowledge-store.ts";
 import { preferredSource } from "./source-preference.ts";
 
-/** At most this many Foods per Meal are looked up; the rest stay Estimates. USDA's key has a rate limit shared by every User. */
+/** At most this many Foods per Meal are looked up in a database; the rest stay Estimates. USDA's key has a rate limit shared by every User. */
 export const MAX_LOOKUPS_PER_MEAL = 10;
 
 /** A database taking longer than this is abandoned, and the Food Entry stays an Estimate. */
@@ -25,17 +25,24 @@ const GOVERNMENT_KINDS: StoredKind[] = ["hpb", "usda"];
 export async function governmentSource(
   deps: { db: Db; governmentDatabase?: GovernmentDatabasePort },
   name: string,
+  options: {
+    /** Facts the database returned are only stored if they pass, so a bad match for one Meal isn't kept for every User. */
+    accept?: (facts: GovernmentFacts) => boolean;
+    /** Calls to the databases this Meal may still make; stored sources cost none. */
+    liveLookups?: { left: number };
+  } = {},
 ): Promise<OfficialSource | null> {
   const { db, governmentDatabase } = deps;
   try {
     const stored = await findOfficialSource(db, name, GOVERNMENT_KINDS);
     if (stored) return stored;
     if (!governmentDatabase) return null;
+    if (options.liveLookups && options.liveLookups.left-- <= 0) return null;
     const found = await lookUp(governmentDatabase, name);
     const retrievedAt = new Date();
     // Same retrieval date, so HPB is preferred over USDA.
     const best = preferredSource(found.map((facts) => ({ kind: facts.database, date: retrievedAt, facts })))?.facts;
-    if (!best || !isPlausible(best)) return null;
+    if (!best || !isPlausible(best) || (options.accept && !options.accept(best))) return null;
     return await saveOfficialSource(db, {
       kind: best.database,
       foodName: name,

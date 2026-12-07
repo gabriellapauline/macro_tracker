@@ -70,7 +70,8 @@ const RAW = new Set(["raw", "uncooked"]);
  * The foods that are the named Food, best first. A food is the named Food
  * when every word of the name is in its description and its first part (up
  * to the comma, USDA's head noun: "Apples" in "Apples, raw") has only words
- * from the name. Among those, no processed forms ("dried") the name didn't
+ * from the name (or is a category like "Fish" and the next part has only
+ * words from the name: "Fish, salmon, ..."). Among those, no processed forms ("dried") the name didn't
  * ask for come first; then, for Foods eaten cooked (rice, chicken, egg) when the
  * name doesn't say raw or cooked, cooked before raw (raw rice has about three
  * times the Calories per gram); then fewer extra
@@ -92,10 +93,17 @@ function rank(name: string, foods: SearchedFood[]): SearchedFood[] {
     .map((candidate) => candidate.food);
 }
 
+/** USDA files some Foods under a category: "Fish, salmon, Atlantic, raw", "Nuts, almonds". */
+const CATEGORY_HEADS = new Set(["fish", "crustacean", "mollusk", "nut", "seed", "cereal", "legume"]);
+
 function describe(description: string, wanted: Set<string>) {
-  const head = words(description.split(",")[0]!);
+  const [first, second] = description.split(",");
+  const head = words(first!);
+  const named = (parts: string[]) => parts.length > 0 && parts.every((word) => wanted.has(word));
   const all = new Set(words(description));
-  const matches = head.length > 0 && head.every((word) => wanted.has(word)) && [...wanted].every((word) => all.has(word));
+  // The head names the Food, or is its category and the next part names it.
+  const isTheFood = named(head) || (CATEGORY_HEADS.has(head.join(" ")) && named(words(second ?? "")));
+  const matches = isTheFood && [...wanted].every((word) => all.has(word));
   const extra = [...all].filter((word) => !wanted.has(word)).length;
   const isEgg = head.includes("egg");
   const processed = [...all].filter(

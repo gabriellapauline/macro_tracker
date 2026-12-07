@@ -1,11 +1,11 @@
 import type { Db } from "../db/db.ts";
 import { isSameFood, nameWords, singular } from "./food-names.ts";
-import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import type { GovernmentDatabasePort, GovernmentFacts } from "./government-database-port.ts";
 import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
-import { caloriesFromMacros } from "./nutrition.ts";
+import { caloriesFromMacros, type Macros } from "./nutrition.ts";
 
 /** No single Food Entry weighs more than this; a model saying otherwise has misread the quantity (e.g. kg as g). */
 const MAX_GRAMS = 3000;
@@ -75,15 +75,17 @@ async function lookUpGenericFoods(
   deps: { db: Db; governmentDatabase?: GovernmentDatabasePort },
   estimates: FoodEntryEstimate[],
 ): Promise<Map<string, OfficialSource>> {
-  const names = new Map<string, string>();
+  const names = new Map<string, FoodEntryEstimate>();
   for (const estimate of estimates) {
     const key = governmentKeyOf(estimate.name);
-    if (canHaveGovernmentSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
+    if (canHaveGovernmentSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate);
   }
   const sources = new Map<string, OfficialSource>();
+  const liveLookups = { left: MAX_LOOKUPS_PER_MEAL };
   await Promise.all(
-    [...names].slice(0, MAX_LOOKUPS_PER_MEAL).map(async ([key, name]) => {
-      const source = await governmentSource(deps, name);
+    [...names].map(async ([key, estimate]) => {
+      const accept = (facts: GovernmentFacts) => isCredible(scaledCalories(facts, estimate), estimateCalories(estimate));
+      const source = await governmentSource(deps, estimate.name, { accept, liveLookups });
       if (source) sources.set(key, source);
     }),
   );
@@ -225,9 +227,9 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
 /** A government database's facts per 100 g, scaled to the weight eaten. Named as the User said it. */
 function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
   const per100g = estimate.grams! / 100;
-  const calories = (source.calories ?? caloriesFromMacros(source)) * per100g;
+  const calories = scaledCalories(source, estimate);
   // A wrong weight or a loosely matching entry would pass as source-backed; the Estimate is the better answer.
-  if (!isCredible(calories, estimate.calories ?? caloriesFromMacros(estimate))) return null;
+  if (!isCredible(calories, estimateCalories(estimate))) return null;
   return {
     name: estimate.name,
     quantity: estimate.quantity,
@@ -238,6 +240,15 @@ function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimat
     assumption: estimate.assumption ?? null,
     officialSource: { id: source.id, url: source.url },
   };
+}
+
+/** The Calories of the weight eaten, from a source's facts per 100 g. */
+function scaledCalories(source: { calories: number | null } & Macros, estimate: FoodEntryEstimate): number {
+  return (source.calories ?? caloriesFromMacros(source)) * (estimate.grams! / 100);
+}
+
+function estimateCalories(estimate: FoodEntryEstimate): number {
+  return estimate.calories ?? caloriesFromMacros(estimate);
 }
 
 /** Within a factor of 3 of the model's own Estimate, give or take 50 kcal for foods with next to no Calories. */
