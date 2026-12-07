@@ -37,11 +37,7 @@ export function modelFromEnv(env: Env = process.env, providers: ModelProviders =
   const model = make("MODEL_PROVIDER", env.MODEL_PROVIDER || "gemini");
   if (!env.SEARCH_PROVIDER) return model;
   const search = make("SEARCH_PROVIDER", env.SEARCH_PROVIDER);
-  return {
-    splitMeal: (input) => model.splitMeal(input),
-    readPortion: (input) => model.readPortion(input),
-    findOfficialFacts: (input) => search.findOfficialFacts(input),
-  };
+  return { ...model, findOfficialFacts: (input) => search.findOfficialFacts(input) };
 }
 
 function geminiKey(env: Env, setting: string): string {

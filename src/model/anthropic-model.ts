@@ -60,7 +60,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       /** Searched pages by URL, numbered in the order the search returned them. */
       const searched = new Map<string, { title?: string; citation: number }>();
       const answer: string[] = [];
-      const cited: { text: string; url: string }[] = [];
+      /** Each passage of Claude's answer, with the URLs of the searched pages it cites. */
+      const cited: { text: string; urls: string[] }[] = [];
       for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
         const response = await client.messages.create({
           model: MODEL,
@@ -85,21 +86,23 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           }
           if (block.type === "text") {
             answer.push(block.text);
-            for (const citation of block.citations ?? []) {
-              if (citation.type === "web_search_result_location") cited.push({ text: citation.cited_text, url: citation.url });
-            }
+            const urls = (block.citations ?? []).flatMap((c) => (c.type === "web_search_result_location" ? [c.url] : []));
+            if (urls.length) cited.push({ text: block.text, urls });
           }
         }
         if (response.stop_reason !== "pause_turn") break;
         messages.push({ role: "assistant", content: response.content });
       }
-      if (searched.size === 0) return null;
+      if (searched.size === 0) {
+        console.warn(`Claude answered without searching for ${name}; is web search enabled in the Claude Console?`);
+        return null;
+      }
       const searchedUrls = [...searched.keys()];
       const searchedPages = [...searched].map(([url, { title, citation }]) => ({ url, title, citation }));
-      const claims = cited.flatMap(({ text, url }) => {
-        const page = searched.get(url);
-        return page ? [{ text, citations: [page.citation] }] : [];
-      });
+      const claims = cited.map(({ text, urls }) => ({
+        text,
+        citations: [...new Set(urls.flatMap((url) => searched.get(url)?.citation ?? []))],
+      }));
 
       const parsed = await client.messages.parse({
         model: MODEL,
