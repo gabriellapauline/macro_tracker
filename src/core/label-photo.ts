@@ -96,6 +96,11 @@ export async function continueLabel(
     return null;
   }
   if (WONT_NAME.test(nameWords(text).join(" "))) return skipLabelName(deps, message);
+  // A quantity first ("2 eggs and toast") is a new Meal, not a product's name: drop the question.
+  if (/^\d+(?:[.,]\d+)?\s*(?:x|g|kg|ml|l)?\s+\p{L}/iu.test(text)) {
+    await clearPendingLabel(db, message.userId);
+    return null;
+  }
   if (nameWords(text).length === 0) return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
   if (text.length > MAX_NAME_LENGTH) return [{ text: LABEL_NAME_TOO_LONG, buttons: [[labelNameButton()]] }];
 

@@ -185,6 +185,18 @@ describe("label photos", () => {
     expect(expired[0]!.text).not.toContain("label photo");
   });
 
+  it("treats a message starting with a quantity as a new Meal, not as the product's name", async () => {
+    const eggs = [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 1, fat: 10, calories: 140 }];
+    const model = scriptedModel({ "2 eggs and toast": eggs }, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    const replies = await bot.handle(privateText(111, "2 eggs and toast"), now);
+
+    expect(replies[0]!.text).toContain("• Egg (2)");
+    expect(replies[0]!.text).not.toContain("label photo");
+  });
+
   it("logs a food photo as before when the photo isn't a label", async () => {
     const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
     const bot = await createTestBot({}, model);
