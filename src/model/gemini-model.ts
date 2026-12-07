@@ -90,9 +90,11 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
         return null;
       }
       const searchedUrls = searchedPages.map(({ url }) => url);
+      // Only pages still listed can be cited; a page whose link couldn't be followed isn't.
+      const listed = new Set(searchedPages.map(({ citation }) => citation));
       const claims = (grounding?.groundingSupports ?? []).map(({ segment, groundingChunkIndices }) => ({
         text: segment?.text ?? "",
-        citations: (groundingChunkIndices ?? []).map((index) => index + 1),
+        citations: (groundingChunkIndices ?? []).map((index) => index + 1).filter((citation) => listed.has(citation)),
       }));
       const notes = withCitations(text, claims);
 
@@ -143,7 +145,10 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
  * first, then GET, in case HEAD isn't answered with the redirect.
  */
 async function followRedirect(link: string, signal?: AbortSignal): Promise<string | null> {
+  // A link that is already the page itself needs no following.
+  if (!isGroundingRedirect(link)) return link;
   for (const method of ["HEAD", "GET"]) {
+    signal?.throwIfAborted();
     try {
       const timeout = AbortSignal.timeout(5000);
       const response = await fetch(link, {
@@ -159,4 +164,13 @@ async function followRedirect(link: string, signal?: AbortSignal): Promise<strin
     }
   }
   return null;
+}
+
+/** Google's grounding links point at its own redirect service, which expires; the page is wherever it redirects. */
+function isGroundingRedirect(link: string): boolean {
+  try {
+    return new URL(link).hostname === "vertexaisearch.cloud.google.com";
+  } catch {
+    return false;
+  }
 }

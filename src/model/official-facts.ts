@@ -62,9 +62,15 @@ export type CitedClaim = { text: string; citations: number[] };
 /** The search's prose, followed by the searched pages the provider credits for each claim. */
 export function withCitations(text: string, claims: CitedClaim[]): string {
   const lines = claims.flatMap(({ text: claim, citations }) =>
-    claim && citations.length ? [`- "${claim}" [${citations.join(", ")}]`] : [],
+    claim.trim() && citations.length ? [`- "${shorten(claim)}" [${citations.join(", ")}]`] : [],
   );
   return lines.length ? `${text}\n\nWhich searched pages support each claim:\n${lines.join("\n")}` : text;
+}
+
+/** One line, at most 200 characters: enough to recognise the claim in the notes above. */
+function shorten(claim: string): string {
+  const line = claim.replace(/\s+/g, " ").trim();
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
 /**

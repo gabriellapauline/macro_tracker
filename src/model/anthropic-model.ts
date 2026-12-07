@@ -3,6 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
+  matchSearchedUrl,
   OfficialFactsAnswer,
   READ_RESEARCH_NOTES_SYSTEM,
   researchNotesPrompt,
@@ -101,7 +102,10 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       const searchedPages = [...searched].map(([url, { title, citation }]) => ({ url, title, citation }));
       const claims = cited.map(({ text, urls }) => ({
         text,
-        citations: [...new Set(urls.flatMap((url) => searched.get(url)?.citation ?? []))],
+        // A citation's URL can differ trivially from the result's (a #fragment, a trailing slash).
+        citations: [
+          ...new Set(urls.flatMap((url) => searched.get(matchSearchedUrl(url, searchedUrls) ?? "")?.citation ?? [])),
+        ],
       }));
 
       const parsed = await client.messages.parse({

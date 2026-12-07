@@ -50,6 +50,13 @@ describe("withCitations", () => {
     );
   });
 
+  it("cuts a long or multi-line claim to one line of 200 characters", () => {
+    const claim = `Big Mac:\n${"protein 26 g, ".repeat(30)}`;
+    const line = withCitations("Notes.", [{ text: claim, citations: [1] }]).split("\n").at(-1) ?? "";
+    expect(line).toMatch(/^- "Big Mac: protein 26 g, .*…" \[1\]$/);
+    expect(line.length).toBeLessThanOrEqual(200 + '- "" [1]'.length);
+  });
+
   it("leaves notes without citations as they are", () => {
     expect(withCitations("No facts found.", [])).toBe("No facts found.");
   });
