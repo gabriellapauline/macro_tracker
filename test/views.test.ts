@@ -165,4 +165,24 @@ describe("Telegram adapter formatting", () => {
     expect(keyboard.flat().map((b) => b.text)).toEqual(["📅 Today", "📊 Week", "🎯 Targets", "⚙️ Settings"]);
     expect(plain!.reply_markup).toMatchObject({ is_persistent: true, resize_keyboard: true });
   });
+
+  it("edits the message in place when a ◀ ▶ button is tapped", async () => {
+    const bot = await createTestBot(script);
+    const { bot: tg, calls } = fakeTelegramBot(bot);
+    await tg.init();
+    const chat = { id: 42, type: "private" as const, first_name: "U" };
+    await tg.handleUpdate({
+      update_id: 900,
+      callback_query: {
+        id: "1",
+        chat_instance: "x",
+        from: { id: 42, is_bot: false, first_name: "U" },
+        data: "day:2026-12-03",
+        message: { message_id: 5, date: 1_700_000_000, chat, text: "old" },
+      },
+    });
+    const edit = calls.find((c) => c.method === "editMessageText");
+    expect(edit!.payload).toMatchObject({ parse_mode: "HTML", message_id: 5 });
+    expect(calls.some((c) => c.method === "sendMessage")).toBe(false);
+  });
 });
