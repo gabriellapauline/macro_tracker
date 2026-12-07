@@ -1,3 +1,4 @@
+import { singular } from "../core/food-names.ts";
 import type { GovernmentFacts } from "../core/government-database-port.ts";
 
 /**
@@ -52,6 +53,11 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
 const PROCESSED = new Set(["dried", "dehydrated", "babyfood", "juice", "powder", "flour", "mix", "canned", "frozen", "puffed", "substitute"]);
 
 const COOKED = new Set(["cooked", "boiled", "steamed"]);
+/** Foods eaten cooked, whose raw facts differ a lot: with other Foods (tomato, spinach) raw is the plain form. */
+const EATEN_COOKED = new Set([
+  "rice", "pasta", "spaghetti", "macaroni", "noodle", "quinoa", "potato", "egg", "bean", "lentil", "chickpea",
+  "chicken", "beef", "pork", "lamb", "turkey", "duck", "fish", "salmon", "tuna", "shrimp", "prawn",
+]);
 const RAW = new Set(["raw", "uncooked"]);
 
 /**
@@ -59,9 +65,9 @@ const RAW = new Set(["raw", "uncooked"]);
  * when every word of the name is in its description and its first part (up
  * to the comma, USDA's head noun: "Apples" in "Apples, raw") has only words
  * from the name. Among those, no processed forms ("dried") the name didn't
- * ask for come first; then, if the name doesn't say raw or cooked, cooked
- * before raw when both exist (rice and chicken are eaten cooked, and their
- * raw facts are about three times the Calories per gram); then fewer extra
+ * ask for come first; then, for Foods eaten cooked (rice, chicken, egg) when the
+ * name doesn't say raw or cooked, cooked before raw (raw rice has about three
+ * times the Calories per gram); then fewer extra
  * words; ties keep the search's order.
  */
 function rank(name: string, foods: SearchedFood[]): SearchedFood[] {
@@ -71,10 +77,12 @@ function rank(name: string, foods: SearchedFood[]): SearchedFood[] {
     .map((food, order) => ({ food, order, ...describe(food.description, wanted) }))
     .filter((candidate) => candidate.matches);
   const nameSaysState = [...wanted].some((word) => RAW.has(word) || COOKED.has(word));
-  const preferCooked = !nameSaysState && matching.some((candidate) => candidate.cooked);
-  const rawPenalty = (candidate: { raw: boolean }) => (preferCooked && candidate.raw ? 1 : 0);
+  const eatenCooked = [...wanted].some((word) => EATEN_COOKED.has(word));
+  // The state the name didn't ask for is the less likely one: cooked for most Foods, raw for those eaten cooked.
+  const statePenalty = (candidate: { raw: boolean; cooked: boolean }) =>
+    nameSaysState ? 0 : Number(eatenCooked ? candidate.raw : candidate.cooked);
   return matching
-    .sort((a, b) => a.processed - b.processed || rawPenalty(a) - rawPenalty(b) || a.extra - b.extra || a.order - b.order)
+    .sort((a, b) => a.processed - b.processed || statePenalty(a) - statePenalty(b) || a.extra - b.extra || a.order - b.order)
     .map((candidate) => candidate.food);
 }
 
@@ -96,19 +104,6 @@ function words(text: string): string[] {
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
     .map(singular);
-}
-
-/** One form for singular and plural, also for -y and -ie words: "berries", "berry"; "cookies", "cookie". */
-function singular(word: string): string {
-  return stem(word).replace(/ie$/, "y");
-}
-
-function stem(word: string): string {
-  if (word.length <= 3) return word;
-  if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
-  if (/(ches|shes|sses|xes|oes)$/.test(word)) return word.slice(0, -2);
-  if (word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
-  return word;
 }
 
 function toFacts(food: SearchedFood): GovernmentFacts | null {

@@ -61,15 +61,39 @@ describe("the government database port", () => {
     }
   });
 
-  it("does not remember a lookup that failed", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const find = vi.fn(async () => Promise.reject(new Error("429")));
+  it("remembers a name in singular and plural as one Food", async () => {
+    const find = vi.fn(async () => null);
     const port = governmentDatabases([{ find }]);
 
-    await port.lookUp({ name: "apple" });
+    await port.lookUp({ name: "Apples" });
     await port.lookUp({ name: "apple" });
 
-    expect(find).toHaveBeenCalledTimes(2);
-    log.mockRestore();
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops asking for a minute once every database has failed, but not for one that fails alone", async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const find = vi.fn(async () => Promise.reject(new Error("429")));
+      const port = governmentDatabases([{ find }]);
+
+      await port.lookUp({ name: "apple" });
+      await port.lookUp({ name: "pear" });
+      expect(find).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(61 * 1000);
+      await port.lookUp({ name: "pear" });
+      expect(find).toHaveBeenCalledTimes(2);
+
+      const other = vi.fn(async () => Promise.reject(new Error("down")));
+      const partial = governmentDatabases([{ find: other }, { find: async () => usda }]);
+      await partial.lookUp({ name: "apple" });
+      await partial.lookUp({ name: "pear" });
+      expect(other).toHaveBeenCalledTimes(2);
+    } finally {
+      log.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

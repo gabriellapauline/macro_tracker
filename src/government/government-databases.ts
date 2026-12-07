@@ -1,5 +1,5 @@
 import type { GovernmentDatabasePort, GovernmentFacts } from "../core/government-database-port.ts";
-import { nameWords } from "../core/food-names.ts";
+import { nameWords, singular } from "../core/food-names.ts";
 import { createUsdaDatabase, type DatabaseLookup } from "./usda-database.ts";
 
 type Env = Record<string, string | undefined>;
@@ -11,12 +11,15 @@ type Env = Record<string, string | undefined>;
  */
 export function governmentDatabases(lookups: DatabaseLookup[]): GovernmentDatabasePort {
   // Foods no database had, as the time to ask again. Most local dishes aren't in USDA, and each
-  // ask spends the key's hourly rate limit. Failed lookups aren't remembered, so they are retried.
+  // ask spends the key's hourly rate limit. A failed lookup is not a miss, so it is retried.
   const misses = new Map<string, number>();
+  // When every database failed (down, or the key's rate limit used up), none is asked for a minute,
+  // so a Meal's Foods don't each wait out a timeout or add requests to a spent limit.
+  let downUntil = 0;
   return {
     async lookUp({ name, signal }) {
-      const key = nameWords(name).join(" ");
-      if ((misses.get(key) ?? 0) > Date.now()) return [];
+      const key = nameWords(name).map(singular).join(" ");
+      if (downUntil > Date.now() || (misses.get(key) ?? 0) > Date.now()) return [];
       const answers = await Promise.allSettled(lookups.map((lookup) => lookup.find({ name, signal })));
       const found: GovernmentFacts[] = [];
       let failed = false;
@@ -26,6 +29,7 @@ export function governmentDatabases(lookups: DatabaseLookup[]): GovernmentDataba
           console.error(`Government database lookup failed for ${name}`, answer.reason);
         } else if (answer.value) found.push(answer.value);
       }
+      if (failed && answers.every((answer) => answer.status === "rejected")) downUntil = Date.now() + DOWN_MEMORY_MS;
       if (found.length === 0 && !failed) {
         if (misses.size >= MAX_MISSES) misses.clear(); // Names come from Users, so the memory is bounded.
         misses.set(key, Date.now() + MISS_MEMORY_MS);
@@ -37,6 +41,7 @@ export function governmentDatabases(lookups: DatabaseLookup[]): GovernmentDataba
 
 const MISS_MEMORY_MS = 60 * 60 * 1000;
 const MAX_MISSES = 5000;
+const DOWN_MEMORY_MS = 60 * 1000;
 
 /**
  * The databases whose keys are in the environment. USDA_API_KEY turns USDA

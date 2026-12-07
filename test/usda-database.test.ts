@@ -128,6 +128,14 @@ describe("USDA FoodData Central adapter", () => {
     );
   });
 
+  it("keeps the raw entry for Foods eaten raw, even when a cooked one exists", async () => {
+    const { fetch } = fakeFetch([food(1, "Tomatoes, red, ripe, cooked"), food(2, "Tomatoes, red, ripe, raw")]);
+
+    expect((await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "tomato" }))!.description).toBe(
+      "Tomatoes, red, ripe, raw",
+    );
+  });
+
   it("matches names ending in -ie or -ies in either number", async () => {
     const cookies = fakeFetch([food(1, "Cookies, chocolate chip, commercial")]);
     expect(await createUsdaDatabase({ apiKey: "k", fetch: cookies.fetch }).find({ name: "cookie" })).not.toBeNull();

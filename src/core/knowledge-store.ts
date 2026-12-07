@@ -1,5 +1,5 @@
 import type { Queryable } from "../db/db.ts";
-import { isSameFood, nameWords } from "./food-names.ts";
+import { isSameFood, nameWords, singular } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
 import { preferredSource, type SourceKind } from "./source-preference.ts";
 
@@ -93,11 +93,12 @@ export async function findOfficialSource(
 /**
  * Brand names tolerate typos (see isSameFood). A government database's Food is
  * stored under the generic name it was looked up by, where one letter makes
- * another Food ("roast", "toast"), so only the same words match.
+ * another Food ("roast", "toast"), so only the same words match, in singular or plural.
  */
 function isSameName(name: string, row: Row): boolean {
   if (row.kind === "brand") return isSameFood(name, { fullName: row.food_name, product: row.product });
-  return nameWords(name).join(" ") === nameWords(row.food_name).join(" ");
+  const key = (text: string) => nameWords(text).map(singular).join(" ");
+  return key(name) === key(row.food_name);
 }
 
 /**

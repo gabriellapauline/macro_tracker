@@ -159,6 +159,20 @@ describe("Official Sources from government databases", () => {
     expect(replies[0]!.text).toContain("• Apple Pie (1 large): 9p 9c 9f · 900 kcal (estimate)");
   });
 
+  it("reuses the stored Official Source when the same Food is named in plural", async () => {
+    const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
+    const bot = await createTestBot(
+      { "an apple": [generic("Apple")], "apples": [generic("Apples", 100)] },
+      { governmentDatabase: database },
+    );
+
+    await bot.handle(privateText(111, "an apple"), now);
+    const replies = await bot.handle(privateText(111, "apples"), now);
+
+    expect(database.lookups).toEqual(["Apple"]);
+    expect(replies[0]!.text).toContain(`(source: ${USDA_URL})`);
+  });
+
   it("does not reuse a stored Official Source for a Food whose name differs by a typo, since that is another Food", async () => {
     const roast = { ...usdaApple, description: "Roast" };
     const database = fakeGovernmentDatabase({ Roast: [roast], Toast: [] });
