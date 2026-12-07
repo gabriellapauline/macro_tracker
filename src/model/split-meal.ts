@@ -1,8 +1,14 @@
 import { z } from "zod";
+import type { MealReading } from "../core/model-port.ts";
 
 /** Prompt and output shape for splitting a Meal, shared by every model provider. */
 
 export const MealEstimate = z.object({
+  intent: z
+    .enum(["meal", "question", "other"])
+    .describe(
+      "meal: the person says or shows what they ate; question: they ask about the nutrition of a food; other: anything else (greetings, chat, requests unrelated to food nutrition)",
+    ),
   foodEntries: z.array(
     z.object({
       name: z.string().describe("Food name, title case, e.g. 'Chicken rice'"),
@@ -30,4 +36,12 @@ Split the message into one entry per distinct food or drink. When no quantity is
 Give your best estimate of protein, carbohydrate and fat in grams, and calories in kcal, for the quantity eaten.
 For a branded product or a chain restaurant's menu item, name it in full with the brand first and the exact variant (e.g. "McDonald's Big Mac", "Coca-Cola Zero Sugar"), and count servings in items as sold.
 The message may be a photo of the food, with or without a caption. For a photo, use both the photo and the caption (where they disagree, trust the caption), and for each entry state in a few words the main assumption behind your estimate, starting with "assumed", e.g. "assumed 1 standard hawker plate". For text without a photo, set assumption to null.
-If the message describes or shows no food or drink at all, return an empty list.`;
+Set intent to "meal" when the message says or shows what the person ate or drank (including "I had ..." or a photo of food), "question" when it asks about the nutrition of a food (e.g. "how much protein is in tofu?", "calories in a Big Mac"), and "other" for anything else, such as a greeting or chat that is not about food nutrition. A photo is always "meal" or "other".
+For a "question", return one entry per food the question is about, estimated for the quantity asked about, or for 100 g when none is given (or one item as sold for a branded product or chain menu item). Nothing is eaten, so set assumption to null.
+For "other", return an empty list. If a "meal" describes or shows no food or drink at all, use "other".`;
+
+/** The model's answer, as the bot reads it. A "meal" or "question" with no Foods is nothing to act on. */
+export function toMealReading(output: z.infer<typeof MealEstimate>): MealReading {
+  if (output.foodEntries.length === 0 || output.intent === "other") return { kind: "other" };
+  return { kind: output.intent, foodEntries: output.foodEntries };
+}

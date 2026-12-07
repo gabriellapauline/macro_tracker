@@ -5,6 +5,7 @@ import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
 import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
+import { answerQuestion } from "./nutrition-question.ts";
 import { resolveFoodEntries } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import {
@@ -13,6 +14,7 @@ import {
   loggedFoodEntries,
   NO_FOOD_FOUND,
   NO_FOOD_IN_PHOTO,
+  OTHER_HINT,
   SEVERAL_DAYS,
   TELEGRAM_MAX_MESSAGE_LENGTH,
   TOO_MANY_FOODS,
@@ -37,14 +39,19 @@ export async function logMeal(
   deps: { db: Db; model: ModelPort },
   meal: { userId: number; text: string; image?: MealImage; now: Date },
 ): Promise<Reply[]> {
-  const { db, model } = deps;
+  const { model } = deps;
   const mention = readPastDay(meal.text);
   if ("severalDays" in mention) return [{ text: SEVERAL_DAYS }];
   const { text, daysAgo } = mention;
   // A photo needs no caption; a text Meal needs some text besides the Day.
   if (!text && !meal.image) return [{ text: NO_FOOD_FOUND }];
-  const estimates = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
-  if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  const reading = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
+  // Neither food nor a question: tell the User what the bot does. A photo is a Meal or nothing.
+  if (reading.kind === "other") return [{ text: meal.image ? NO_FOOD_IN_PHOTO : OTHER_HINT }];
+  if (reading.kind === "question" && !meal.image) {
+    return answerQuestion(deps, { userId: meal.userId, estimates: reading.foodEntries, now: meal.now });
+  }
+  const estimates = reading.foodEntries;
   // Before any paid Official Source search, which a refused Meal would waste.
   if (estimates.length > MAX_FOOD_ENTRIES) return [{ text: TOO_MANY_FOODS }];
   // Assumptions are only asked for on photos; a text Meal says what was eaten.
@@ -52,6 +59,17 @@ export async function logMeal(
     deps,
     meal.image ? estimates : estimates.map((e) => ({ ...e, assumption: null })),
   );
+  return logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo });
+}
+
+/** Logs Food Entries as a Meal on the User's Day (or one `daysAgo`) and replies with them, the Day total and Budget. */
+export async function logFoodEntries(
+  deps: { db: Db },
+  meal: { userId: number; foodEntries: FoodEntry[]; now: Date; daysAgo?: number },
+): Promise<Reply[]> {
+  const { db } = deps;
+  const { foodEntries } = meal;
+  const daysAgo = meal.daysAgo ?? 0;
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const user = await ensureUser(db, meal.userId);

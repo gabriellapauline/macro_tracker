@@ -2,9 +2,27 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
-import type { FoodEntryEstimate, MealImage, ModelPort, OfficialFacts, PortionReading } from "../src/core/model-port.ts";
+import type {
+  FoodEntryEstimate,
+  MealImage,
+  MealReading,
+  ModelPort,
+  OfficialFacts,
+  PortionReading,
+} from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
+
+/**
+ * What the fake model says to a message: Food Entries (none means it isn't
+ * food), or `{ question }` with the Foods a nutrition question is about.
+ */
+export type Script = Record<string, FoodEntryEstimate[] | { question: FoodEntryEstimate[] }>;
+
+function reading(scripted: Script[string]): MealReading {
+  if ("question" in scripted) return { kind: "question", foodEntries: scripted.question };
+  return scripted.length === 0 ? { kind: "other" } : { kind: "meal", foodEntries: scripted };
+}
 
 /**
  * A fake model port that answers from a script keyed by the message text (a
@@ -13,7 +31,7 @@ import { migrate } from "../src/db/migrate.ts";
  * Edit, keyed by the reply, and `officialFacts` the web searches for Official Sources.
  */
 export function scriptedModel(
-  script: Record<string, FoodEntryEstimate[]>,
+  script: Script,
   portions: Record<string, PortionReading> = {},
   officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
 ) {
@@ -22,9 +40,9 @@ export function scriptedModel(
     calls,
     async splitMeal(input) {
       calls.push(input);
-      const foodEntries = script[input.text];
-      if (!foodEntries) throw new Error(`No scripted answer for: ${input.text}`);
-      return foodEntries;
+      const scripted = script[input.text];
+      if (!scripted) throw new Error(`No scripted answer for: ${input.text}`);
+      return reading(scripted);
     },
     async readPortion({ reply }) {
       const reading = portions[reply];
@@ -65,7 +83,7 @@ export function testDatabase() {
  * The second argument is a model to use instead, or a fake web search for the scripted model.
  */
 export async function createTestBot(
-  script: Record<string, FoodEntryEstimate[]>,
+  script: Script,
   modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts },
 ) {
   const model =
@@ -81,7 +99,7 @@ export async function createTestBot(
  * `model` replaces the scripted model built from `script`.
  */
 export async function createRecordingTestBot(
-  script: Record<string, FoodEntryEstimate[]>,
+  script: Script,
   options: { model?: ModelPort; modelCallsPerDay?: number } = {},
 ) {
   const db = testDatabase();

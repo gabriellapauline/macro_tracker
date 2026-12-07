@@ -180,3 +180,38 @@ export function severalFoodsMatch(named: string): string {
 function shorten(text: string, max = 60): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
+
+// Nutrition questions and other messages
+
+export const LOG_THIS_LABEL = "➕ Log this";
+export const ALREADY_LOGGED = "✅ Already logged, so nothing changed.";
+export const ANSWER_EXPIRED = "🤷 That answer has expired, so I logged nothing. Ask again or tell me what you ate.";
+export const ASK_ABOUT_FEWER_FOODS = "🙈 That's too many foods for one answer. Please ask about a few at a time.";
+
+/** What the bot does, for a message that is neither food nor a question. */
+export const OTHER_HINT = [
+  "👋 I track your macros. You can:",
+  '• 🍳 Tell me what you ate, e.g. "2 eggs and toast"',
+  "• 📷 Send a photo of your food",
+  '• ❓ Ask about a food, e.g. "how much protein is in tofu?"',
+].join("\n");
+
+/** The answer to a nutrition question: each Food's Macros, its source, and that nothing was logged. */
+export function answerToQuestion(foodEntries: FoodEntry[]): string {
+  const foods = foodEntries.map((entry) =>
+    [
+      `🔎 ${entry.name} (${entry.quantity})`,
+      `🥩 Protein: ${grams(entry.protein)} g`,
+      `🍞 Carbs: ${grams(entry.carbohydrate)} g`,
+      `🧈 Fat: ${grams(entry.fat)} g`,
+      `🔥 Calories: ${Math.round(entry.calories)} kcal`,
+      entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found",
+    ].join("\n"),
+  );
+  return [...foods.flatMap((food) => [food, ""]), "📝 Nothing logged. Ate it? Tap below."].join("\n");
+}
+
+/** Whole grams, or one decimal for small amounts such as 0.4 g. */
+function grams(amount: number): number {
+  return Number(amount.toFixed(amount < 10 ? 1 : 0));
+}
