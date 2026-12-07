@@ -3,6 +3,7 @@ import type { InlineButton, Reply } from "./bot.ts";
 import { nameWords } from "./food-names.ts";
 import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
 import { isPlausible, logFoodEntries } from "./log-meal.ts";
+import { ModelLimitReached } from "./model-limit.ts";
 import { saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
@@ -28,8 +29,7 @@ const MAX_NAME_LENGTH = 100;
 /** How long the bot waits for a product's name before treating the next message as a new one. */
 const NAME_WAIT_MS = 30 * 60 * 1000;
 
-/** Answers that mean the User won't name the product. */
-/** Matched against the answer as words (punctuation gone), so "n/a" is "n a". */
+/** Answers that mean the User won't name the product, matched as words (punctuation gone), so "n/a" is "n a". */
 const WONT_NAME = /^(?:no|nope|nah|skip|idk|n a|na|none|unknown|no name|dont know|i dont know|dunno|never mind|nevermind|nvm)$/;
 
 /**
@@ -49,7 +49,9 @@ export async function logLabelPhoto(
   const mention = readPastDay(photo.caption?.trim() ?? "");
   // The Meal path refuses a caption naming several Days; the label path doesn't second-guess it.
   if ("severalDays" in mention) return null;
-  const reading = await deps.model.readLabel({ image: photo.image, text: mention.text });
+  // A new photo answers no question the bot asked about an earlier label.
+  await clearPendingLabel(deps.db, photo.userId);
+  const reading = await readLabel(deps.model, { image: photo.image, text: mention.text });
   if (!reading) return null;
   if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
@@ -59,6 +61,20 @@ export async function logLabelPhoto(
   await clearPendingEdit(deps.db, photo.userId);
   await startPendingLabel(deps.db, photo.userId, { reading, daysAgo: mention.daysAgo, receivedAt: photo.now });
   return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
+}
+
+/**
+ * A failed read leaves the photo to be handled as food rather than losing the Meal.
+ * Reaching the daily limit is not a failure to swallow: it replaces the reply, as everywhere.
+ */
+async function readLabel(model: ModelPort, input: { image: MealImage; text: string }): Promise<LabelReading | null> {
+  try {
+    return await model.readLabel(input);
+  } catch (error) {
+    if (error instanceof ModelLimitReached) throw error;
+    console.error("Reading the photo as a label failed", error);
+    return null;
+  }
 }
 
 /**
@@ -75,8 +91,7 @@ export async function continueLabel(
   const pending = await findPendingLabel(db, message.userId);
   if (!pending) return null;
   const text = message.text.trim();
-  // abs: a backlog after downtime may arrive with older message dates.
-  if (text.startsWith("/") || Math.abs(message.now.getTime() - pending.receivedAt.getTime()) > NAME_WAIT_MS) {
+  if (text.startsWith("/") || isExpired(pending.receivedAt, message.now)) {
     await clearPendingLabel(db, message.userId);
     return null;
   }
@@ -93,6 +108,11 @@ function labelNameButton(): InlineButton {
   return { text: LABEL_SKIP_BUTTON_TEXT, data: LABEL_SKIP_BUTTON_DATA };
 }
 
+/** abs: a backlog after downtime may arrive with older message dates. */
+function isExpired(askedAt: Date, now: Date): boolean {
+  return Math.abs(now.getTime() - askedAt.getTime()) > NAME_WAIT_MS;
+}
+
 /** Whether a button tap is for a label waiting for a name. */
 export function isLabelButton(data: string): boolean {
   return data === LABEL_SKIP_BUTTON_DATA;
@@ -101,7 +121,7 @@ export function isLabelButton(data: string): boolean {
 /** The User won't name the label's product: it applies to that Food Entry only and isn't stored. */
 export async function skipLabelName(deps: { db: Db }, request: { userId: number; now: Date }): Promise<Reply[]> {
   const taken = await takePendingLabel(deps.db, request.userId);
-  if (!taken) return [{ text: LABEL_NOT_WAITING }];
+  if (!taken || isExpired(taken.receivedAt, request.now)) return [{ text: LABEL_NOT_WAITING }];
   const entry = labelEntry(taken.reading, UNNAMED_LABEL_FOOD);
   return logFoodEntries(deps.db, {
     userId: request.userId,

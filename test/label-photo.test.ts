@@ -194,6 +194,41 @@ describe("label photos", () => {
     expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (estimate)");
   });
 
+  it("still logs a food photo when reading it as a label fails", async () => {
+    const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
+    model.readLabel = async () => {
+      throw new Error("malformed output");
+    };
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (estimate)");
+  });
+
+  it("drops a label waiting for a name when the User sends another photo", async () => {
+    const eggs = [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 1, fat: 10, calories: 140 }];
+    const model = scriptedModel({ "2 eggs": eggs }, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+    await bot.handle(privatePhoto(111, photo, "2 eggs"), now); // food, not a label
+
+    const replies = await bot.handle(privateText(111, "2 eggs"), now);
+
+    expect(replies[0]!.text).toContain("• Egg (2)");
+    expect(replies[0]!.text).not.toContain("label photo");
+  });
+
+  it("ignores the skip button of a question that has expired", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    const replies = await bot.handle(buttonTap(111, "label:skip"), new Date(now.getTime() + 2 * 60 * 60 * 1000));
+
+    expect(replies).toEqual([{ text: "🏷️ There's no label waiting for a name, so nothing changed." }]);
+  });
+
   it("refuses a label with impossible numbers", async () => {
     const model = scriptedModel({}, {}, undefined, { "": { ...questBar, protein: -3 } });
     const bot = await createTestBot({}, model);

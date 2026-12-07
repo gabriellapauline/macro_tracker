@@ -10,7 +10,7 @@ import { ensureUser, type User } from "./users.ts";
 export const DEFAULT_MODEL_CALLS_PER_DAY = 50;
 
 /** Thrown instead of calling the model once the User has used today's calls. */
-class ModelLimitReached extends Error {
+export class ModelLimitReached extends Error {
   readonly limit: number;
   readonly timeZone: string;
 
