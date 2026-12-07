@@ -54,13 +54,19 @@ If you can't find the brand's or restaurant's own published Nutrition Facts for 
 
 /** Step 2 of a two-step search: the instructions for reading prose research notes into {@link OfficialFactsAnswer}. */
 export const READ_RESEARCH_NOTES_SYSTEM =
-  "Read the research notes into the requested JSON. Use only numbers the notes state; never fill one in from your own knowledge. If the notes don't state protein, carbohydrate and fat for one item, report no facts. The URL must be the searched page the notes credit for these facts, copied exactly from the list of searched pages. Report no facts if the notes don't give the brand's or restaurant's own Nutrition Facts, or don't say which page they come from.";
+  "Read the research notes into the requested JSON. Use only numbers the notes state; never fill one in from your own knowledge. If the notes don't state protein, carbohydrate and fat for one item, report no facts. The URL must be the searched page the notes credit for these facts (by its [n] citation, when the notes cite pages), copied exactly from the list of searched pages. Report no facts if the notes don't give the brand's or restaurant's own Nutrition Facts, or don't say which page they come from.";
 
-/** A page the search returned, with its title or site name when the provider gives one. */
-export type SearchedPage = { url: string; title?: string };
+/**
+ * A page the search returned, with its title or site name when the provider
+ * gives one, and the number the notes cite it by ("[2]") when they cite pages.
+ */
+export type SearchedPage = { url: string; title?: string; citation?: number };
 
 export function researchNotesPrompt(name: string, notes: string, searchedPages: Iterable<SearchedPage>): string {
-  const pages = [...searchedPages].map(({ url, title }) => (title ? `- ${title}: ${url}` : `- ${url}`));
+  const pages = [...searchedPages].map(({ url, title, citation }) => {
+    const label = citation === undefined ? "-" : `[${citation}]`;
+    return title ? `${label} ${title}: ${url}` : `${label} ${url}`;
+  });
   return `Food: ${name}\n\nResearch notes:\n${notes}\n\nSearched pages:\n${pages.join("\n")}`;
 }
 

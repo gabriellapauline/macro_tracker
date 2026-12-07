@@ -1,4 +1,4 @@
-import { type ContentListUnion, GoogleGenAI } from "@google/genai";
+import { type ContentListUnion, GoogleGenAI, type GroundingSupport } from "@google/genai";
 import { z } from "zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
@@ -64,16 +64,24 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
         contents: findOfficialFactsPrompt(name),
         config: { tools: [{ googleSearch: {} }], abortSignal: signal },
       });
-      const notes = search.text;
-      const chunks = search.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      const sources = chunks.flatMap((chunk) => (chunk.web?.uri ? [{ link: chunk.web.uri, title: chunk.web.title }] : []));
-      if (!notes || sources.length === 0) return null;
-      const resolved = await Promise.all(
-        sources.map(async ({ link, title }) => ({ url: await followRedirect(link, signal), title })),
+      const text = search.text;
+      const grounding = search.candidates?.[0]?.groundingMetadata;
+      const chunks = grounding?.groundingChunks ?? [];
+      // Numbered from 1 by chunk position, so the citations in the notes still point at the right page.
+      const sources = chunks.flatMap((chunk, index) =>
+        chunk.web?.uri ? [{ link: chunk.web.uri, title: chunk.web.title, citation: index + 1 }] : [],
       );
-      const searchedPages = resolved.flatMap(({ url, title }) => (url ? [{ url, title }] : []));
+      if (!text || sources.length === 0) {
+        console.warn(`${searchModel} answered without searching for ${name}`);
+        return null;
+      }
+      const resolved = await Promise.all(
+        sources.map(async ({ link, title, citation }) => ({ url: await followRedirect(link, signal), title, citation })),
+      );
+      const searchedPages = resolved.flatMap(({ url, title, citation }) => (url ? [{ url, title, citation }] : []));
       if (searchedPages.length === 0) return null;
       const searchedUrls = searchedPages.map(({ url }) => url);
+      const notes = withCitations(text, grounding?.groundingSupports ?? []);
 
       const read = await ai.models.generateContent({
         model: MODEL,
@@ -138,4 +146,17 @@ async function followRedirect(link: string, signal?: AbortSignal): Promise<strin
     }
   }
   return null;
+}
+
+/**
+ * The search's prose, followed by the searched pages Google credits for each
+ * claim, so the reading step can tell which page the facts come from.
+ */
+function withCitations(text: string, supports: GroundingSupport[]): string {
+  const claims = supports.flatMap(({ segment, groundingChunkIndices }) =>
+    segment?.text && groundingChunkIndices?.length
+      ? [`- "${segment.text}" [${groundingChunkIndices.map((index) => index + 1).join(", ")}]`]
+      : [],
+  );
+  return claims.length ? `${text}\n\nWhich searched pages support each claim:\n${claims.join("\n")}` : text;
 }

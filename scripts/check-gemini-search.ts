@@ -1,8 +1,10 @@
 // Checks whether this Gemini API key can run a Google Search on the model used for Official Source searches.
+// Checks GEMINI_SEARCH_MODEL if set, else the default.
 // Run: node --env-file-if-exists=.env --experimental-strip-types scripts/check-gemini-search.ts [model]
 import { GoogleGenAI } from "@google/genai";
+import { DEFAULT_SEARCH_MODEL } from "../src/model/gemini-model.ts";
 
-const model = process.argv[2] ?? "gemini-2.5-flash-lite";
+const model = process.argv[2] ?? (process.env.GEMINI_SEARCH_MODEL || DEFAULT_SEARCH_MODEL);
 const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
 
