@@ -52,6 +52,14 @@ Report the URL of the page the facts come from, copied exactly from the search r
 If you can't find the brand's or restaurant's own published Nutrition Facts for this exact Food, report nothing rather than guessing.`;
 }
 
+/** Step 2 of a two-step search: the instructions for reading prose research notes into {@link OfficialFactsAnswer}. */
+export const READ_RESEARCH_NOTES_SYSTEM =
+  "Read the research notes into the requested JSON. The URL must be copied exactly from the list of searched URLs. Report no facts if the notes don't give the brand's or restaurant's own Nutrition Facts.";
+
+export function researchNotesPrompt(name: string, notes: string, searchedUrls: Iterable<string>): string {
+  return `Food: ${name}\n\nResearch notes:\n${notes}\n\nSearched URLs:\n${[...searchedUrls].join("\n")}`;
+}
+
 /**
  * Turns the model's answer into Official Facts, but only if its URL is one
  * the search actually returned (a URL the model wrote itself is never

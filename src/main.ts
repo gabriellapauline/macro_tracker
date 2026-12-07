@@ -78,7 +78,7 @@ function modelFromEnv(): ModelPort {
   if (provider !== "gemini") throw new Error(`Unknown MODEL_PROVIDER: ${provider}`);
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("Set GEMINI_API_KEY (free at https://aistudio.google.com/apikey)");
-  return createGeminiModel(apiKey);
+  return createGeminiModel(apiKey, { searchModel: process.env.GEMINI_SEARCH_MODEL || undefined });
 }
 
 if (config.transport.kind === "webhook") {

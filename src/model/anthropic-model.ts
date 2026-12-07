@@ -4,6 +4,8 @@ import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from
 import {
   findOfficialFactsPrompt,
   OfficialFactsAnswer,
+  READ_RESEARCH_NOTES_SYSTEM,
+  researchNotesPrompt,
   THIRD_PARTY_NUTRITION_SITES,
   toOfficialFacts,
 } from "./official-facts.ts";
@@ -84,12 +86,11 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       const parsed = await client.messages.parse({
         model: MODEL,
         max_tokens: 1024,
-        system:
-          "Read the research notes into the requested JSON. The URL must be copied exactly from the list of searched URLs. Report no facts if the notes don't give the brand's or restaurant's own Nutrition Facts.",
+        system: READ_RESEARCH_NOTES_SYSTEM,
         messages: [
           {
             role: "user",
-            content: `Food: ${name}\n\nResearch notes:\n${answer.join("")}\n\nSearched URLs:\n${[...searchedUrls].join("\n")}`,
+            content: researchNotesPrompt(name, answer.join(""), searchedUrls),
           },
         ],
         output_config: { format: zodOutputFormat(OfficialFactsAnswer) },

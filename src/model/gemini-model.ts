@@ -1,18 +1,32 @@
 import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
-import { findOfficialFactsPrompt, OfficialFactsAnswer, toOfficialFacts } from "./official-facts.ts";
+import {
+  findOfficialFactsPrompt,
+  OfficialFactsAnswer,
+  READ_RESEARCH_NOTES_SYSTEM,
+  researchNotesPrompt,
+  toOfficialFacts,
+} from "./official-facts.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
 
 /** Stable and free on the Gemini API free tier, where Google may use inputs to improve its products. */
 const MODEL = "gemini-3.5-flash-lite";
 
+/**
+ * Runs the Google Search for Official Sources. Google's free tier includes no
+ * Search grounding on Gemini 3 models, but includes 500 grounded requests a
+ * day on Gemini 2.5. Override with GEMINI_SEARCH_MODEL, e.g. a Gemini 3 model
+ * on a project with billing.
+ */
+export const DEFAULT_SEARCH_MODEL = "gemini-2.5-flash-lite";
+
 const mealEstimateJsonSchema = z.toJSONSchema(MealEstimate);
 const officialFactsJsonSchema = z.toJSONSchema(OfficialFactsAnswer);
 const portionOutputJsonSchema = z.toJSONSchema(PortionOutput);
 
-export function createGeminiModel(apiKey: string): ModelPort {
+export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
   const ai = new GoogleGenAI({ apiKey });
   return {
     async splitMeal({ text, image }): Promise<FoodEntryEstimate[]> {
@@ -38,29 +52,40 @@ export function createGeminiModel(apiKey: string): ModelPort {
     },
 
     /**
-     * One step: Gemini 3 models combine Google Search grounding with JSON
-     * output. The grounding sources are Google redirect links, so each is
-     * followed to its real URL before the model's URL is checked against them.
+     * Two steps, so the search can run on a model whose free tier includes
+     * Search grounding, which can't combine it with JSON output: (1) search and
+     * answer in prose, (2) read that answer into JSON. The grounding sources
+     * are Google redirect links, so each is followed to its real URL before the
+     * model's URL is checked against them.
      */
     async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
-      const response = await ai.models.generateContent({
-        model: MODEL,
+      const search = await ai.models.generateContent({
+        model: searchModel,
         contents: findOfficialFactsPrompt(name),
+        config: { tools: [{ googleSearch: {} }], abortSignal: signal },
+      });
+      const notes = search.text;
+      const chunks = search.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+      const sourceLinks = chunks.flatMap((chunk) => (chunk.web?.uri ? [chunk.web.uri] : []));
+      if (!notes || sourceLinks.length === 0) return null;
+      const resolved = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
+      const searchedUrls = resolved.filter((url) => url !== null);
+      if (searchedUrls.length === 0) return null;
+
+      const read = await ai.models.generateContent({
+        model: MODEL,
+        contents: researchNotesPrompt(name, notes, searchedUrls),
         config: {
-          tools: [{ googleSearch: {} }],
+          systemInstruction: READ_RESEARCH_NOTES_SYSTEM,
           responseMimeType: "application/json",
           responseJsonSchema: officialFactsJsonSchema,
           abortSignal: signal,
         },
       });
-      const output = response.text;
+      const output = read.text;
       if (!output) return null;
       const answer = OfficialFactsAnswer.parse(JSON.parse(output));
       if (!answer.facts) return null;
-      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      const sourceLinks = chunks.flatMap((chunk) => (chunk.web?.uri ? [chunk.web.uri] : []));
-      const resolved = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
-      const searchedUrls = resolved.filter((url) => url !== null);
       const facts = toOfficialFacts(answer, searchedUrls);
       if (!facts) console.warn(`Gemini's URL for ${name} wasn't among its search results`, answer.facts.url, searchedUrls);
       return facts;

@@ -1,0 +1,20 @@
+// Checks whether this Gemini API key can run a Google Search on the model used for Official Source searches.
+// Run: node --env-file-if-exists=.env --experimental-strip-types scripts/check-gemini-search.ts [model]
+import { GoogleGenAI } from "@google/genai";
+
+const model = process.argv[2] ?? "gemini-2.5-flash-lite";
+const apiKey = process.env.GEMINI_API_KEY;
+if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
+
+try {
+  const response = await new GoogleGenAI({ apiKey }).models.generateContent({
+    model,
+    contents: "What is the official McDonald's Singapore nutrition page for the Big Mac?",
+    config: { tools: [{ googleSearch: {} }] },
+  });
+  const sources = response.candidates?.[0]?.groundingMetadata?.groundingChunks?.length ?? 0;
+  console.log(`OK: ${model} answered with ${sources} search source(s).`);
+} catch (error) {
+  const { status, message } = error as { status?: number; message?: string };
+  console.log(`FAILED: ${model} → ${status ?? "?"} ${message?.slice(0, 200)}`);
+}
