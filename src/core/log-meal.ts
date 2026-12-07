@@ -68,7 +68,16 @@ export async function logMeal(
  */
 export async function logFoodEntries(
   deps: { db: Db },
-  meal: { userId: number; foodEntries: FoodEntry[]; now: Date; daysAgo?: number },
+  meal: {
+    userId: number;
+    foodEntries: FoodEntry[];
+    now: Date;
+    daysAgo?: number;
+    /** Count `daysAgo` from this moment instead of `now`. */
+    dayFrom?: Date;
+    /** Called once the Meal is saved, before anything that can still fail. */
+    onSaved?: () => void;
+  },
 ): Promise<{ replies: Reply[]; saved: boolean }> {
   const { db } = deps;
   const { foodEntries } = meal;
@@ -76,7 +85,7 @@ export async function logFoodEntries(
   if (!foodEntries.every(isPlausible)) return { replies: [{ text: IMPLAUSIBLE_NUTRITION }], saved: false };
 
   const user = await ensureUser(db, meal.userId);
-  const day = addDays(dayOf(meal.now, user.timeZone), -daysAgo);
+  const day = addDays(dayOf(meal.dayFrom ?? meal.now, user.timeZone), -daysAgo);
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
   const logged = loggedFoodEntries(foodEntries, pastDay);
@@ -85,6 +94,7 @@ export async function logFoodEntries(
   }
 
   const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
+  meal.onSaved?.();
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 

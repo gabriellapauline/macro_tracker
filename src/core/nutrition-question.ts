@@ -58,11 +58,20 @@ export async function logAnswer(deps: Deps, tap: { userId: number; data: string;
   if (claimed === "logged") return [{ text: ALREADY_LOGGED }];
   if (claimed === "missing") return [{ text: ANSWER_EXPIRED }];
   let result: Awaited<ReturnType<typeof logFoodEntries>>;
+  let saved = false;
   try {
-    result = await logFoodEntries(deps, { userId: tap.userId, ...claimed, now: tap.now });
+    // A past Day is the one the answer promised, counted from when it was asked.
+    result = await logFoodEntries(deps, {
+      userId: tap.userId,
+      foodEntries: claimed.foodEntries,
+      daysAgo: claimed.daysAgo,
+      now: tap.now,
+      dayFrom: claimed.daysAgo > 0 ? claimed.answeredAt : undefined,
+      onSaved: () => (saved = true),
+    });
   } catch (error) {
-    // Nothing was logged, so the button must work again.
-    await release(db, match[1]!);
+    // If nothing was logged the button must work again; a Meal that was saved must not be logged twice.
+    if (!saved) await release(db, match[1]!);
     throw error;
   }
   // Refused (nothing saved): the button must work again too.
@@ -102,14 +111,14 @@ async function claimAnswer(
   userId: number,
   answerId: string,
   now: Date,
-): Promise<{ foodEntries: FoodEntry[]; daysAgo: number } | "logged" | "missing"> {
-  const claimed = await db.query<{ food_entries: FoodEntry[]; days_ago: number }>(
+): Promise<{ foodEntries: FoodEntry[]; daysAgo: number; answeredAt: Date } | "logged" | "missing"> {
+  const claimed = await db.query<{ food_entries: FoodEntry[]; days_ago: number; answered_at: Date }>(
     `UPDATE answered_questions SET logged_at = $3
       WHERE id = $1 AND user_id = $2 AND logged_at IS NULL
-      RETURNING food_entries, days_ago`,
+      RETURNING food_entries, days_ago, answered_at`,
     [answerId, userId, now.toISOString()],
   );
-  if (claimed.rows[0]) return { foodEntries: claimed.rows[0].food_entries, daysAgo: claimed.rows[0].days_ago };
+  if (claimed.rows[0]) return { foodEntries: claimed.rows[0].food_entries, daysAgo: claimed.rows[0].days_ago, answeredAt: new Date(claimed.rows[0].answered_at) };
   const existing = await db.query(`SELECT 1 FROM answered_questions WHERE id = $1 AND user_id = $2`, [answerId, userId]);
   return existing.rows.length > 0 ? "logged" : "missing";
 }

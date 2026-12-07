@@ -111,6 +111,22 @@ describe("questions with a Day or a photo", () => {
     expect(logged[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
   });
 
+  it("logs to the Day the answer promised even if the tap comes after midnight", async () => {
+    const bot = await createTestBot({ "protein in tofu": { question: [tofu] } });
+    const [answer] = await bot.handle(
+      privateText(111, "protein in tofu yesterday"),
+      new Date("2026-12-04T15:50:00Z"), // 23:50 on 4 Dec
+    );
+
+    const logged = await bot.handle(
+      buttonTap(111, answer!.buttons![0]![0]!.data),
+      new Date("2026-12-04T16:10:00Z"), // 00:10 on 5 Dec
+    );
+
+    expect(answer!.text).toContain("It will log to yesterday, Thu 3 Dec.");
+    expect(logged[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
+  });
+
   it("answers a photo captioned with a question, logging nothing", async () => {
     const bot = await createTestBot({ "how many calories is this?": { question: [tofu] }, egg: [egg] });
     const image = { data: new Uint8Array([1]), mimeType: "image/jpeg" as const };
