@@ -1,11 +1,14 @@
 import type { Db } from "../db/db.ts";
 import { isSameFood, nameWords } from "./food-names.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
-import { governmentSource } from "./government-sources.ts";
+import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
+
+/** No single Food Entry weighs more than this; a model saying otherwise has misread the quantity (e.g. kg as g). */
+const MAX_GRAMS = 3000;
 
 /** At most this many web searches per Meal; further unknown Foods stay Estimates. */
 const MAX_SEARCHES_PER_MEAL = 3;
@@ -53,7 +56,8 @@ export async function resolveFoodEntries(
   const governmentSources = await governmentLookups;
   return estimates.map((estimate) => {
     const governmentFacts = governmentSources.get(keyOf(estimate.name));
-    if (canHaveGovernmentSource(estimate) && governmentFacts) return fromGovernmentSource(governmentFacts, estimate);
+    const fromDatabase = canHaveGovernmentSource(estimate) && governmentFacts ? fromGovernmentSource(governmentFacts, estimate) : null;
+    if (fromDatabase) return fromDatabase;
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     return source ? fromOfficialSource(source, estimate) : fromEstimate(estimate);
   });
@@ -62,7 +66,8 @@ export async function resolveFoodEntries(
 /** Generic Foods with a known weight, since the databases give facts per 100 g. */
 function canHaveGovernmentSource(estimate: FoodEntryEstimate): boolean {
   const { kind, grams } = estimate;
-  return (kind === undefined || kind === "generic") && typeof grams === "number" && Number.isFinite(grams) && grams > 0;
+  const known = typeof grams === "number" && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS;
+  return (kind === undefined || kind === "generic") && known;
 }
 
 /** Looked up once per name as spelled for matching, so spellings of one Food share a lookup. */
@@ -77,7 +82,7 @@ async function lookUpGenericFoods(
   }
   const sources = new Map<string, OfficialSource>();
   await Promise.all(
-    [...names].map(async ([key, name]) => {
+    [...names].slice(0, MAX_LOOKUPS_PER_MEAL).map(async ([key, name]) => {
       const source = await governmentSource(deps, name);
       if (source) sources.set(key, source);
     }),
@@ -213,18 +218,26 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
 }
 
 /** A government database's facts per 100 g, scaled to the weight eaten. Named as the User said it. */
-function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry {
+function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
   const per100g = estimate.grams! / 100;
+  const calories = (source.calories ?? caloriesFromMacros(source)) * per100g;
+  // A wrong weight or a loosely matching entry would pass as source-backed; the Estimate is the better answer.
+  if (!isCredible(calories, estimate.calories ?? caloriesFromMacros(estimate))) return null;
   return {
     name: estimate.name,
     quantity: estimate.quantity,
     protein: source.protein * per100g,
     carbohydrate: source.carbohydrate * per100g,
     fat: source.fat * per100g,
-    calories: (source.calories ?? caloriesFromMacros(source)) * per100g,
+    calories,
     assumption: estimate.assumption ?? null,
     officialSource: { id: source.id, url: source.url },
   };
+}
+
+/** Within a factor of 3 of the model's own Estimate, give or take 50 kcal for foods with next to no Calories. */
+function isCredible(calories: number, estimated: number): boolean {
+  return Number.isFinite(estimated) && calories <= estimated * 3 + 50 && calories >= estimated / 3 - 50;
 }
 
 function fromEstimate(estimate: FoodEntryEstimate): FoodEntry {

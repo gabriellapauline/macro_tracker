@@ -93,6 +93,28 @@ describe("USDA FoodData Central adapter", () => {
     );
   });
 
+  it("prefers the plain Food over a variant or part of it the name didn't ask for", async () => {
+    const milk = fakeFetch([
+      food(1, "Milk, human, mature, fluid"),
+      food(2, "Milk, whole, 3.25% milkfat, with added vitamin D"),
+    ]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: milk.fetch }).find({ name: "milk" }))!.description).toBe(
+      "Milk, whole, 3.25% milkfat, with added vitamin D",
+    );
+    const eggs = fakeFetch([food(1, "Egg, white, raw, fresh"), food(2, "Egg, yolk, raw, fresh"), food(3, "Egg, whole, raw, fresh")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: eggs.fetch }).find({ name: "egg" }))!.description).toBe(
+      "Egg, whole, raw, fresh",
+    );
+    const white = fakeFetch([food(1, "Egg, white, raw, fresh")]);
+    expect(await createUsdaDatabase({ apiKey: "k", fetch: white.fetch }).find({ name: "egg white" })).not.toBeNull();
+  });
+
+  it("ignores energy that isn't in kcal", async () => {
+    const kj = { ...food(1, "Apples, raw"), foodNutrients: food(1, "x", {}).foodNutrients.map((n) => (n.nutrientNumber === "208" ? { ...n, unitName: "kJ" } : n)) };
+
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: fakeFetch([kj]).fetch }).find({ name: "apple" }))!.calories).toBeNull();
+  });
+
   it("takes the first of equally good matches, since the search ranks by relevance", async () => {
     const { fetch } = fakeFetch([food(1, "Bananas, raw"), food(2, "Bananas, ripe")]);
 

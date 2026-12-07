@@ -14,7 +14,8 @@ export function governmentDatabases(lookups: DatabaseLookup[]): GovernmentDataba
   // ask spends the key's hourly rate limit. A failed lookup is not a miss, so it is retried.
   const misses = new Map<string, number>();
   // When every database failed (down, or the key's rate limit used up), none is asked for a minute,
-  // so a Meal's Foods don't each wait out a timeout or add requests to a spent limit.
+  // so later Meals don't wait out a timeout or add requests to a spent limit. (Lookups of one Meal
+  // run together, and are capped per Meal.)
   let downUntil = 0;
   return {
     async lookUp({ name, signal }) {

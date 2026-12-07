@@ -30,7 +30,7 @@ const hpbApple: GovernmentFacts = {
 
 /** The model's estimate of a generic Food, deliberately different from the databases. */
 function generic(name: string, grams: number | null = 200): FoodEntryEstimate {
-  return { name, quantity: "1 large", protein: 9, carbohydrate: 9, fat: 9, calories: 900, kind: "generic", servings: 1, grams };
+  return { name, quantity: "1 large", protein: 1, carbohydrate: 25, fat: 0, calories: 100, kind: "generic", servings: 1, grams };
 }
 
 describe("Official Sources from government databases", () => {
@@ -91,7 +91,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "a mystery"), now);
     await bot.handle(privateText(111, "again"), now);
 
-    expect(replies[0]!.text).toContain("• Mystery Dish (1 large): 9p 9c 9f · 900 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Mystery Dish (1 large): 1p 25c 0f · 100 kcal (estimate)");
     expect(database.lookups).toEqual(["Mystery Dish", "Mystery Dish"]);
   });
 
@@ -101,7 +101,7 @@ describe("Official Sources from government databases", () => {
 
     const replies = await bot.handle(privateText(111, "an apple"), now);
 
-    expect(replies[0]!.text).toContain("• Apple (1 large): 9p 9c 9f · 900 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (estimate)");
   });
 
   it("is an Estimate when the Food's weight is unknown, since the database's facts are per 100 g", async () => {
@@ -128,6 +128,25 @@ describe("Official Sources from government databases", () => {
     expect(replies[0]!.text).toContain("(estimate)");
   });
 
+  it("keeps the Estimate when the database's facts are far from it, as with a weight or a match gone wrong", async () => {
+    const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
+    const bot = await createTestBot({ "an apple": [generic("Apple", 2000)] }, { governmentDatabase: database });
+
+    const replies = await bot.handle(privateText(111, "an apple"), now);
+
+    expect(replies[0]!.text).toContain("(estimate)");
+  });
+
+  it("looks up at most 10 Foods of a Meal, since every User shares the key's rate limit", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `Food${String.fromCharCode(97 + i)}${String.fromCharCode(113 + i)}`);
+    const database = fakeGovernmentDatabase({});
+    const bot = await createTestBot({ lunch: names.map((name) => generic(name)) }, { governmentDatabase: database });
+
+    await bot.handle(privateText(111, "lunch"), now);
+
+    expect(database.lookups).toHaveLength(10);
+  });
+
   it("makes no model call beyond splitting the Meal", async () => {
     const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
     const { bot, modelCalls } = await createRecordingTestBot({ "an apple": [generic("Apple")] }, { governmentDatabase: database });
@@ -142,7 +161,7 @@ describe("Official Sources from government databases", () => {
 
     const replies = await bot.handle(privateText(111, "an apple"), now);
 
-    expect(replies[0]!.text).toContain("• Apple (1 large): 9p 9c 9f · 900 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (estimate)");
   });
 
   it("does not pass off a stored Official Source for a different Food", async () => {
@@ -156,7 +175,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "a pie"), now);
 
     expect(database.lookups).toEqual(["Apple", "Apple Pie"]);
-    expect(replies[0]!.text).toContain("• Apple Pie (1 large): 9p 9c 9f · 900 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Apple Pie (1 large): 1p 25c 0f · 100 kcal (estimate)");
   });
 
   it("reuses the stored Official Source when the same Food is named in plural", async () => {

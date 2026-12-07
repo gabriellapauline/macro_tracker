@@ -50,7 +50,11 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
 }
 
 /** Words that make a food a different thing from the plain Food when the name doesn't say them. */
-const PROCESSED = new Set(["dried", "dehydrated", "babyfood", "juice", "powder", "flour", "mix", "canned", "frozen", "puffed", "substitute"]);
+const PROCESSED = new Set([
+  "dried", "dehydrated", "babyfood", "juice", "powder", "flour", "mix", "canned", "frozen", "puffed", "substitute",
+  // Variants and parts of a Food that the plain name doesn't mean ("milk" isn't human milk, "egg" isn't the white).
+  "human", "white", "yolk", "goat", "sheep", "imitation", "infant", "formula",
+]);
 
 const COOKED = new Set(["cooked", "boiled", "steamed"]);
 /** Foods eaten cooked, whose raw facts differ a lot: with other Foods (tomato, spinach) raw is the plain form. */
@@ -107,12 +111,15 @@ function words(text: string): string[] {
 }
 
 function toFacts(food: SearchedFood): GovernmentFacts | null {
-  const amount = (number: string) => food.foodNutrients?.find((n) => n.nutrientNumber === number)?.value;
+  const nutrient = (number: string) => food.foodNutrients?.find((n) => n.nutrientNumber === number);
+  const amount = (number: string) => nutrient(number)?.value;
+  // Energy is only taken as kcal; a value in kJ would be about four times too high.
+  const kcal = (number: string) => (nutrient(number)?.unitName?.toUpperCase() === "KCAL" ? amount(number) : undefined);
   const protein = amount(PROTEIN);
   const fat = amount(FAT);
   const carbohydrate = amount(CARBOHYDRATE);
   if (typeof protein !== "number" || typeof fat !== "number" || typeof carbohydrate !== "number") return null;
-  const calories = ENERGY.map(amount).find((value): value is number => typeof value === "number") ?? null;
+  const calories = ENERGY.map(kcal).find((value): value is number => typeof value === "number") ?? null;
   return {
     database: "usda",
     description: food.description,

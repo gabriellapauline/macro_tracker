@@ -3,6 +3,9 @@ import type { GovernmentDatabasePort, GovernmentFacts } from "./government-datab
 import { findOfficialSource, type OfficialSource, saveOfficialSource, type StoredKind } from "./knowledge-store.ts";
 import { preferredSource } from "./source-preference.ts";
 
+/** At most this many Foods per Meal are looked up; the rest stay Estimates. USDA's key has a rate limit shared by every User. */
+export const MAX_LOOKUPS_PER_MEAL = 10;
+
 /** A database taking longer than this is abandoned, and the Food Entry stays an Estimate. */
 const LOOKUP_TIMEOUT_MS = 15_000;
 
