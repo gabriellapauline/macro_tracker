@@ -98,7 +98,12 @@ function send(ctx: Context, reply: Reply) {
       .editMessageText(reply.text, { ...options, ...(inline ? { reply_markup: inline } : {}) })
       .catch((error: unknown) => {
         // Tapping the Day already shown changes nothing, which Telegram reports as an error.
-        if (!String((error as { description?: string }).description).includes("message is not modified")) throw error;
+        const description = String((error as { description?: string }).description);
+        if (description.includes("message is not modified")) return;
+        // Only a message that can no longer be edited (e.g. over 48 hours old) gets the Day as a new one;
+        // other failures may have been applied already, so they are not sent twice.
+        if (!/can't be edited|message to edit not found|MESSAGE_ID_INVALID/i.test(description)) throw error;
+        return ctx.reply(reply.text, { ...options, ...(inline ? { reply_markup: inline } : {}) });
       });
   }
   // A message carries one keyboard: plain replies bring the persistent menu, those with buttons keep what is on screen.

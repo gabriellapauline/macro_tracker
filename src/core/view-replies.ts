@@ -1,3 +1,4 @@
+import { dayOf } from "./days.ts";
 import type { LoggedMeal } from "./meal-store.ts";
 import type { Nutrition } from "./nutrition.ts";
 import { formatDay, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
@@ -51,10 +52,12 @@ function render(view: Parameters<typeof dayView>[0], collapse: boolean): string 
   const blocks = [`📅 <b>${escapeHtml(formatDay(day))}</b>${isToday ? " (today)" : ""}`];
   if (meals.length === 0) blocks.push("Nothing logged.");
   for (const meal of meals) {
-    const heading = `🍽 <b>${clock.format(meal.receivedAt)}</b>`;
+    // A Meal logged for an earlier Day was eaten at an unknown time: its receipt time would mislead.
+    const eatenOnDay = dayOf(meal.receivedAt, timeZone) === meal.day;
+    const heading = eatenOnDay ? `🍽 <b>${clock.format(meal.receivedAt)}</b>` : "🍽 <b>Logged later</b>";
     if (collapse) {
       const mealTotal = sum(meal.foodEntries);
-      blocks.push(`${heading} · ${meal.foodEntries.length} foods · ${Math.round(mealTotal.calories)} kcal`);
+      blocks.push(`${heading} · ${meal.foodEntries.length} ${meal.foodEntries.length === 1 ? "food" : "foods"} · ${Math.round(mealTotal.calories)} kcal`);
       continue;
     }
     blocks.push(
@@ -113,23 +116,27 @@ function totalsTable(total: Nutrition, target: Nutrition | null): string {
 
 /** The last 7 Days, each compared with the Target it had (eaten/target). */
 export function weekView(days: { day: string; total: Nutrition; target: Nutrition | null }[]): string {
-  const cell = (eaten: number, target: number | null, width: number) =>
-    (target === null ? String(Math.round(eaten)) : `${Math.round(eaten)}/${Math.round(target)}`).padEnd(width);
-  const rows = days.map(({ day, total, target }) => {
-    const label = formatDay(day).split(" ").slice(0, 2).join(" ").padEnd(6);
-    const line = [
-      label,
-      cell(total.protein, target?.protein ?? null, 8),
-      cell(total.carbohydrate, target?.carbohydrate ?? null, 8),
-      cell(total.fat, target?.fat ?? null, 7),
-      cell(total.calories, target?.calories ?? null, 9),
-    ].join("");
+  const cell = (eaten: number, target: number | null) =>
+    target === null ? String(Math.round(eaten)) : `${Math.round(eaten)}/${Math.round(target)}`;
+  const table = days.map(({ day, total, target }) => [
+    formatDay(day).split(" ").slice(0, 2).join(" "),
+    cell(total.protein, target?.protein ?? null),
+    cell(total.carbohydrate, target?.carbohydrate ?? null),
+    cell(total.fat, target?.fat ?? null),
+    cell(total.calories, target?.calories ?? null),
+  ]);
+  const header = ["Day", "P", "C", "F", "kcal"];
+  // Each column is as wide as its widest cell plus a gap, so cells never run together.
+  const widths = header.map((h, i) => Math.max(h.length, ...table.map((r) => r[i]!.length)) + 2);
+  const line = (cells: string[]) => cells.map((c, i) => c.padEnd(widths[i]!)).join("").trimEnd();
+  const rows = table.map((cells, i) => {
+    const { total, target } = days[i]!;
     const status = !target || total.calories === 0 ? "" : Math.round(total.calories) > Math.round(target.calories) ? " ⚠️" : " ✅";
-    return `${line.trimEnd()}${status}`;
+    return `${line(cells)}${status}`;
   });
   return [
     "📊 <b>Last 7 days</b> (eaten/Target)",
-    `${pre(["Day   P       C       F      kcal", ...rows])}`,
-    "✅ within Calories Target · ⚠️ over",
+    pre([line(header), ...rows]),
+    "✅ within Calories Target · ⚠️ over · no icon: nothing logged or no Target",
   ].join("\n");
 }

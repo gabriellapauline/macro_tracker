@@ -98,6 +98,16 @@ describe("Day view", () => {
   });
 });
 
+describe("Meals logged for an earlier Day", () => {
+  it("does not show the receipt time as the time eaten", async () => {
+    const bot = await createTestBot({ "2 eggs": egg });
+    await bot.handle(privateText(1, "yesterday 2 eggs"), FRI);
+    const [view] = await bot.handle(privateText(1, "/day yesterday"), FRI);
+    expect(view!.text).toContain("Logged later");
+    expect(view!.text).not.toContain("13:00");
+  });
+});
+
 describe("Week view", () => {
   it("compares the last 7 Days, each against its own Target", async () => {
     const bot = await createTestBot(script);
@@ -116,6 +126,13 @@ describe("Week view", () => {
     expect(lines.filter((l) => /^(Sat|Sun|Mon|Tue|Wed|Thu|Fri) \d/.test(l))).toHaveLength(7);
     // Before any Target was set there is nothing to compare with.
     expect(row("Sat 28")).not.toContain("/");
+  });
+
+  it("keeps wide cells apart", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "/target 1000p 1000c 100f 2200 kcal"), FRI);
+    const [view] = await bot.handle(privateText(1, "/week"), FRI);
+    expect(view!.text).toMatch(/0\/1000\s+0\/1000\s+0\/100\s+0\/2200/);
   });
 
   it("matches the 📊 Week button", async () => {

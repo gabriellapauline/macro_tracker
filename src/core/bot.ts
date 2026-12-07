@@ -7,8 +7,8 @@ import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 import { isTargetRequest, setTarget } from "./set-target.ts";
-import { menuCommand, showDayFromButton, showView, viewRequest } from "./views.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
+import { menuCommand, showDayFromButton, showView, viewRequest } from "./views.ts";
 
 type Chat = { type: "private" | "group" | "supergroup" | "channel" };
 
