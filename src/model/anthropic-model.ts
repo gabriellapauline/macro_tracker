@@ -90,7 +90,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         messages: [
           {
             role: "user",
-            content: researchNotesPrompt(name, answer.join(""), searchedUrls),
+            content: researchNotesPrompt(name, answer.join(""), [...searchedUrls].map((url) => ({ url }))),
           },
         ],
         output_config: { format: zodOutputFormat(OfficialFactsAnswer) },

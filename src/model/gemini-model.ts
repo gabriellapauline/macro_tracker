@@ -66,15 +66,18 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       });
       const notes = search.text;
       const chunks = search.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-      const sourceLinks = chunks.flatMap((chunk) => (chunk.web?.uri ? [chunk.web.uri] : []));
-      if (!notes || sourceLinks.length === 0) return null;
-      const resolved = await Promise.all(sourceLinks.map((link) => followRedirect(link, signal)));
-      const searchedUrls = resolved.filter((url) => url !== null);
-      if (searchedUrls.length === 0) return null;
+      const sources = chunks.flatMap((chunk) => (chunk.web?.uri ? [{ link: chunk.web.uri, title: chunk.web.title }] : []));
+      if (!notes || sources.length === 0) return null;
+      const resolved = await Promise.all(
+        sources.map(async ({ link, title }) => ({ url: await followRedirect(link, signal), title })),
+      );
+      const searchedPages = resolved.flatMap(({ url, title }) => (url ? [{ url, title }] : []));
+      if (searchedPages.length === 0) return null;
+      const searchedUrls = searchedPages.map(({ url }) => url);
 
       const read = await ai.models.generateContent({
         model: MODEL,
-        contents: researchNotesPrompt(name, notes, searchedUrls),
+        contents: researchNotesPrompt(name, notes, searchedPages),
         config: {
           systemInstruction: READ_RESEARCH_NOTES_SYSTEM,
           responseMimeType: "application/json",
