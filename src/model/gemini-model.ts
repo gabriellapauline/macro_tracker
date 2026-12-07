@@ -1,4 +1,4 @@
-import { type ContentListUnion, GoogleGenAI, type GroundingSupport } from "@google/genai";
+import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
@@ -7,6 +7,7 @@ import {
   READ_RESEARCH_NOTES_SYSTEM,
   researchNotesPrompt,
   toOfficialFacts,
+  withCitations,
 } from "./official-facts.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
@@ -89,7 +90,11 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
         return null;
       }
       const searchedUrls = searchedPages.map(({ url }) => url);
-      const notes = withCitations(text, grounding?.groundingSupports ?? []);
+      const claims = (grounding?.groundingSupports ?? []).map(({ segment, groundingChunkIndices }) => ({
+        text: segment?.text ?? "",
+        citations: (groundingChunkIndices ?? []).map((index) => index + 1),
+      }));
+      const notes = withCitations(text, claims);
 
       const read = await ai.models.generateContent({
         model: MODEL,
@@ -154,17 +159,4 @@ async function followRedirect(link: string, signal?: AbortSignal): Promise<strin
     }
   }
   return null;
-}
-
-/**
- * The search's prose, followed by the searched pages Google credits for each
- * claim, so the reading step can tell which page the facts come from.
- */
-function withCitations(text: string, supports: GroundingSupport[]): string {
-  const claims = supports.flatMap(({ segment, groundingChunkIndices }) =>
-    segment?.text && groundingChunkIndices?.length
-      ? [`- "${segment.text}" [${groundingChunkIndices.map((index) => index + 1).join(", ")}]`]
-      : [],
-  );
-  return claims.length ? `${text}\n\nWhich searched pages support each claim:\n${claims.join("\n")}` : text;
 }

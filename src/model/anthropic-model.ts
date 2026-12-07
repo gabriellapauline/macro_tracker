@@ -8,6 +8,7 @@ import {
   researchNotesPrompt,
   THIRD_PARTY_NUTRITION_SITES,
   toOfficialFacts,
+  withCitations,
 } from "./official-facts.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
@@ -56,8 +57,10 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
      */
     async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
       const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
-      const searchedUrls = new Set<string>();
+      /** Searched pages by URL, numbered in the order the search returned them. */
+      const searched = new Map<string, { title?: string; citation: number }>();
       const answer: string[] = [];
+      const cited: { text: string; url: string }[] = [];
       for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
         const response = await client.messages.create({
           model: MODEL,
@@ -74,14 +77,29 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         }, { signal });
         for (const block of response.content) {
           if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
-            for (const result of block.content) searchedUrls.add(result.url);
+            for (const result of block.content) {
+              if (!searched.has(result.url)) {
+                searched.set(result.url, { title: result.title ?? undefined, citation: searched.size + 1 });
+              }
+            }
           }
-          if (block.type === "text") answer.push(block.text);
+          if (block.type === "text") {
+            answer.push(block.text);
+            for (const citation of block.citations ?? []) {
+              if (citation.type === "web_search_result_location") cited.push({ text: citation.cited_text, url: citation.url });
+            }
+          }
         }
         if (response.stop_reason !== "pause_turn") break;
         messages.push({ role: "assistant", content: response.content });
       }
-      if (searchedUrls.size === 0) return null;
+      if (searched.size === 0) return null;
+      const searchedUrls = [...searched.keys()];
+      const searchedPages = [...searched].map(([url, { title, citation }]) => ({ url, title, citation }));
+      const claims = cited.flatMap(({ text, url }) => {
+        const page = searched.get(url);
+        return page ? [{ text, citations: [page.citation] }] : [];
+      });
 
       const parsed = await client.messages.parse({
         model: MODEL,
@@ -90,7 +108,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         messages: [
           {
             role: "user",
-            content: researchNotesPrompt(name, answer.join(""), [...searchedUrls].map((url) => ({ url }))),
+            content: researchNotesPrompt(name, withCitations(answer.join(""), claims), searchedPages),
           },
         ],
         output_config: { format: zodOutputFormat(OfficialFactsAnswer) },

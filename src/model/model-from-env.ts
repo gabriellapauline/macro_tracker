@@ -26,7 +26,7 @@ export function modelFromEnv(env: Env = process.env, providers: ModelProviders =
     if (provider !== "gemini" && provider !== "anthropic") throw new Error(`Unknown ${setting}: ${provider}`);
     let model = made.get(provider);
     if (!model) {
-      model = provider === "anthropic" ? providers.anthropic() : providers.gemini(geminiKey(env), {
+      model = provider === "anthropic" ? providers.anthropic() : providers.gemini(geminiKey(env, setting), {
         searchModel: env.GEMINI_SEARCH_MODEL || undefined,
       });
       made.set(provider, model);
@@ -44,8 +44,8 @@ export function modelFromEnv(env: Env = process.env, providers: ModelProviders =
   };
 }
 
-function geminiKey(env: Env): string {
+function geminiKey(env: Env, setting: string): string {
   const apiKey = env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("Set GEMINI_API_KEY (free at https://aistudio.google.com/apikey)");
+  if (!apiKey) throw new Error(`${setting} uses Gemini: set GEMINI_API_KEY (free at https://aistudio.google.com/apikey)`);
   return apiKey;
 }

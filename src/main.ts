@@ -53,10 +53,10 @@ async function localDb(): Promise<Db> {
   mkdirSync("./.data", { recursive: true });
   return fromPGlite(new PGlite("./.data/pglite", { extensions: { pg_trgm } }));
 }
-// Runs on every start, so a deploy migrates before it takes updates; the lock
-// makes two instances starting together safe.
 // Checked before migrating, so a bad provider setting fails before touching the database.
 const model = modelFromEnv();
+// Runs on every start, so a deploy migrates before it takes updates; the lock
+// makes two instances starting together safe.
 await migrate(db);
 
 const bot = createTelegramBot(
