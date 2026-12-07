@@ -112,4 +112,35 @@ describe("USDA FoodData Central adapter", () => {
 
     await expect(createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "apple" })).rejects.toThrow(/429/);
   });
+
+  it("prefers the cooked entry for a plain name when there is one, since that is how rice or chicken is eaten", async () => {
+    const rice = fakeFetch([food(1, "Rice, white, long-grain, raw"), food(2, "Rice, white, long-grain, cooked")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: rice.fetch }).find({ name: "rice" }))!.description).toBe(
+      "Rice, white, long-grain, cooked",
+    );
+    const asked = fakeFetch([food(1, "Rice, white, long-grain, raw"), food(2, "Rice, white, long-grain, cooked")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: asked.fetch }).find({ name: "raw rice" }))!.description).toBe(
+      "Rice, white, long-grain, raw",
+    );
+    const apple = fakeFetch([food(1, "Apples, raw, with skin")]);
+    expect((await createUsdaDatabase({ apiKey: "k", fetch: apple.fetch }).find({ name: "apple" }))!.description).toBe(
+      "Apples, raw, with skin",
+    );
+  });
+
+  it("matches names ending in -ie or -ies in either number", async () => {
+    const cookies = fakeFetch([food(1, "Cookies, chocolate chip, commercial")]);
+    expect(await createUsdaDatabase({ apiKey: "k", fetch: cookies.fetch }).find({ name: "cookie" })).not.toBeNull();
+    const pies = fakeFetch([food(1, "Pies, apple")]);
+    expect(await createUsdaDatabase({ apiKey: "k", fetch: pies.fetch }).find({ name: "apple pie" })).not.toBeNull();
+    const berries = fakeFetch([food(1, "Blueberries, raw")]);
+    expect(await createUsdaDatabase({ apiKey: "k", fetch: berries.fetch }).find({ name: "blueberry" })).not.toBeNull();
+  });
+
+  it("does not fall back to a worse match when the best one lacks Macros", async () => {
+    const lacking = { ...food(1, "Egg, whole, cooked"), foodNutrients: [{ nutrientNumber: "208", unitName: "KCAL", value: 143 }] };
+    const { fetch } = fakeFetch([lacking, food(2, "Egg, whole, cooked, fried, with extra things")]);
+
+    expect(await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "egg" })).toBeNull();
+  });
 });

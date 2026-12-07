@@ -1,4 +1,5 @@
 import type { GovernmentDatabasePort, GovernmentFacts } from "../core/government-database-port.ts";
+import { nameWords } from "../core/food-names.ts";
 import { createUsdaDatabase, type DatabaseLookup } from "./usda-database.ts";
 
 type Env = Record<string, string | undefined>;
@@ -9,18 +10,33 @@ type Env = Record<string, string | undefined>;
  * database being down never loses the other's answer.
  */
 export function governmentDatabases(lookups: DatabaseLookup[]): GovernmentDatabasePort {
+  // Foods no database had, as the time to ask again. Most local dishes aren't in USDA, and each
+  // ask spends the key's hourly rate limit. Failed lookups aren't remembered, so they are retried.
+  const misses = new Map<string, number>();
   return {
     async lookUp({ name, signal }) {
+      const key = nameWords(name).join(" ");
+      if ((misses.get(key) ?? 0) > Date.now()) return [];
       const answers = await Promise.allSettled(lookups.map((lookup) => lookup.find({ name, signal })));
       const found: GovernmentFacts[] = [];
+      let failed = false;
       for (const answer of answers) {
-        if (answer.status === "rejected") console.error(`Government database lookup failed for ${name}`, answer.reason);
-        else if (answer.value) found.push(answer.value);
+        if (answer.status === "rejected") {
+          failed = true;
+          console.error(`Government database lookup failed for ${name}`, answer.reason);
+        } else if (answer.value) found.push(answer.value);
+      }
+      if (found.length === 0 && !failed) {
+        if (misses.size >= MAX_MISSES) misses.clear(); // Names come from Users, so the memory is bounded.
+        misses.set(key, Date.now() + MISS_MEMORY_MS);
       }
       return found;
     },
   };
 }
+
+const MISS_MEMORY_MS = 60 * 60 * 1000;
+const MAX_MISSES = 5000;
 
 /**
  * The databases whose keys are in the environment. USDA_API_KEY turns USDA

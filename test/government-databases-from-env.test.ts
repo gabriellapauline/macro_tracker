@@ -42,4 +42,34 @@ describe("the government database port", () => {
     expect(await port.lookUp({ name: "apple" })).toEqual([usda]);
     log.mockRestore();
   });
+
+  it("remembers for an hour that no database has a Food, so hawker dishes don't use up the key's rate limit", async () => {
+    vi.useFakeTimers();
+    try {
+      const find = vi.fn(async () => null);
+      const port = governmentDatabases([{ find }]);
+
+      await port.lookUp({ name: "Laksa" });
+      await port.lookUp({ name: "laksa" });
+      expect(find).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(61 * 60 * 1000);
+      await port.lookUp({ name: "Laksa" });
+      expect(find).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not remember a lookup that failed", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const find = vi.fn(async () => Promise.reject(new Error("429")));
+    const port = governmentDatabases([{ find }]);
+
+    await port.lookUp({ name: "apple" });
+    await port.lookUp({ name: "apple" });
+
+    expect(find).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
 });

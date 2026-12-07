@@ -158,4 +158,19 @@ describe("Official Sources from government databases", () => {
     expect(database.lookups).toEqual(["Apple", "Apple Pie"]);
     expect(replies[0]!.text).toContain("• Apple Pie (1 large): 9p 9c 9f · 900 kcal (estimate)");
   });
+
+  it("does not reuse a stored Official Source for a Food whose name differs by a typo, since that is another Food", async () => {
+    const roast = { ...usdaApple, description: "Roast" };
+    const database = fakeGovernmentDatabase({ Roast: [roast], Toast: [] });
+    const bot = await createTestBot(
+      { "a roast": [generic("Roast")], "a toast": [generic("Toast")] },
+      { governmentDatabase: database },
+    );
+
+    await bot.handle(privateText(111, "a roast"), now);
+    const replies = await bot.handle(privateText(111, "a toast"), now);
+
+    expect(database.lookups).toEqual(["Roast", "Toast"]);
+    expect(replies[0]!.text).toContain("(estimate)");
+  });
 });

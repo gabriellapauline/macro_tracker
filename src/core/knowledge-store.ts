@@ -84,10 +84,20 @@ export async function findOfficialSource(
   // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
   // Newest id first, so of two sources equal in every way the later stored wins.
   const matches = rows
-    .filter((row) => isSameFood(name, { fullName: row.food_name, product: row.product }))
+    .filter((row) => isSameName(name, row))
     .map(fromRow)
     .sort((a, b) => Number(b.id) - Number(a.id));
   return preferredSource(matches.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
+}
+
+/**
+ * Brand names tolerate typos (see isSameFood). A government database's Food is
+ * stored under the generic name it was looked up by, where one letter makes
+ * another Food ("roast", "toast"), so only the same words match.
+ */
+function isSameName(name: string, row: Row): boolean {
+  if (row.kind === "brand") return isSameFood(name, { fullName: row.food_name, product: row.product });
+  return nameWords(name).join(" ") === nameWords(row.food_name).join(" ");
 }
 
 /**

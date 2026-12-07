@@ -41,11 +41,9 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
       const response = await fetchJson(url, { headers: { "X-Api-Key": options.apiKey }, signal });
       if (!response.ok) throw new Error(`USDA FoodData Central answered ${response.status}`);
       const { foods } = (await response.json()) as { foods?: SearchedFood[] };
-      for (const food of rank(name, foods ?? [])) {
-        const facts = toFacts(food);
-        if (facts) return facts;
-      }
-      return null;
+      // Only the best match: if it lacks Macros, a worse match must not stand in for it.
+      const best = rank(name, foods ?? [])[0];
+      return best ? toFacts(best) : null;
     },
   };
 }
@@ -53,20 +51,30 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
 /** Words that make a food a different thing from the plain Food when the name doesn't say them. */
 const PROCESSED = new Set(["dried", "dehydrated", "babyfood", "juice", "powder", "flour", "mix", "canned", "frozen", "puffed", "substitute"]);
 
+const COOKED = new Set(["cooked", "boiled", "steamed"]);
+const RAW = new Set(["raw", "uncooked"]);
+
 /**
  * The foods that are the named Food, best first. A food is the named Food
  * when every word of the name is in its description and its first part (up
  * to the comma, USDA's head noun: "Apples" in "Apples, raw") has only words
- * from the name. Among those, fewer extra words, and no processed forms
- * ("dried") the name didn't ask for, come first; ties keep the search's order.
+ * from the name. Among those, no processed forms ("dried") the name didn't
+ * ask for come first; then, if the name doesn't say raw or cooked, cooked
+ * before raw when both exist (rice and chicken are eaten cooked, and their
+ * raw facts are about three times the Calories per gram); then fewer extra
+ * words; ties keep the search's order.
  */
 function rank(name: string, foods: SearchedFood[]): SearchedFood[] {
   const wanted = new Set(words(name));
   if (wanted.size === 0) return [];
-  return foods
+  const matching = foods
     .map((food, order) => ({ food, order, ...describe(food.description, wanted) }))
-    .filter((candidate) => candidate.matches)
-    .sort((a, b) => a.processed - b.processed || a.extra - b.extra || a.order - b.order)
+    .filter((candidate) => candidate.matches);
+  const nameSaysState = [...wanted].some((word) => RAW.has(word) || COOKED.has(word));
+  const preferCooked = !nameSaysState && matching.some((candidate) => candidate.cooked);
+  const rawPenalty = (candidate: { raw: boolean }) => (preferCooked && candidate.raw ? 1 : 0);
+  return matching
+    .sort((a, b) => a.processed - b.processed || rawPenalty(a) - rawPenalty(b) || a.extra - b.extra || a.order - b.order)
     .map((candidate) => candidate.food);
 }
 
@@ -76,7 +84,9 @@ function describe(description: string, wanted: Set<string>) {
   const matches = head.length > 0 && head.every((word) => wanted.has(word)) && [...wanted].every((word) => all.has(word));
   const extra = [...all].filter((word) => !wanted.has(word)).length;
   const processed = [...all].filter((word) => PROCESSED.has(word) && !wanted.has(word)).length;
-  return { matches, extra, processed };
+  const cooked = [...all].some((word) => COOKED.has(word));
+  const raw = [...all].some((word) => RAW.has(word));
+  return { matches, extra, processed, cooked, raw };
 }
 
 /** Lower-case words with plurals folded ("Apples" and "apple" are the same word). */
@@ -88,7 +98,12 @@ function words(text: string): string[] {
     .map(singular);
 }
 
+/** One form for singular and plural, also for -y and -ie words: "berries", "berry"; "cookies", "cookie". */
 function singular(word: string): string {
+  return stem(word).replace(/ie$/, "y");
+}
+
+function stem(word: string): string {
   if (word.length <= 3) return word;
   if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
   if (/(ches|shes|sses|xes|oes)$/.test(word)) return word.slice(0, -2);

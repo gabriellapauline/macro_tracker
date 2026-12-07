@@ -25,7 +25,8 @@ export async function resolveFoodEntries(
   estimates: FoodEntryEstimate[],
 ): Promise<FoodEntry[]> {
   const { db, model } = deps;
-  const governmentSources = await lookUpGenericFoods(deps, estimates);
+  // Started first and awaited last, so a slow government database doesn't add to the web searches' time.
+  const governmentLookups = lookUpGenericFoods(deps, estimates);
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
   const names = new Map<string, string>();
@@ -49,6 +50,7 @@ export async function resolveFoodEntries(
     }),
   );
 
+  const governmentSources = await governmentLookups;
   return estimates.map((estimate) => {
     const governmentFacts = governmentSources.get(keyOf(estimate.name));
     if (canHaveGovernmentSource(estimate) && governmentFacts) return fromGovernmentSource(governmentFacts, estimate);
