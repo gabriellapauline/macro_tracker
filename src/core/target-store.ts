@@ -1,5 +1,6 @@
 import type { Queryable } from "../db/db.ts";
 import type { Nutrition } from "./nutrition.ts";
+import { presetTargetOn } from "./preset-store.ts";
 
 /** A Target: the Macros and Calories a User aims for on one Day. */
 export type Target = Nutrition;
@@ -23,8 +24,16 @@ export async function saveTarget(
   );
 }
 
-/** The Target in force on `day`: the latest one set on or before it. Null if the User had none yet. */
+/**
+ * The Target in force on `day`: its frozen Day Target, else its Day Override's
+ * preset, else its weekday's preset in the Weekly Schedule, else the latest
+ * Target set on or before it. Null if the User had none yet.
+ */
 export async function targetOn(db: Queryable, userId: number, day: string): Promise<Target | null> {
+  return (await presetTargetOn(db, userId, day)) ?? (await savedTargetOn(db, userId, day));
+}
+
+async function savedTargetOn(db: Queryable, userId: number, day: string): Promise<Target | null> {
   const { rows } = await db.query<Record<keyof Target, string>>(
     `SELECT protein, carbohydrate, fat, calories
        FROM targets
