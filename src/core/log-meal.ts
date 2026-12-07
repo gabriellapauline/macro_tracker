@@ -54,11 +54,20 @@ export async function logMeal(
   );
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
+  return logFoodEntries(db, { userId: meal.userId, foodEntries, daysAgo, now: meal.now });
+}
+
+/** Logs resolved Food Entries as one Meal, on the Day `daysAgo` days before the one `now` falls on, and replies with the totals. */
+export async function logFoodEntries(
+  db: Db,
+  meal: { userId: number; foodEntries: FoodEntry[]; daysAgo: number; now: Date },
+): Promise<Reply[]> {
+  const { foodEntries, daysAgo } = meal;
   const user = await ensureUser(db, meal.userId);
   const day = addDays(dayOf(meal.now, user.timeZone), -daysAgo);
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
-  const logged = loggedFoodEntries(foodEntries, pastDay);
+  const logged = loggedFoodEntries(foodEntries, pastDay, user.timeZone);
   if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
 
   const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
@@ -78,7 +87,7 @@ export async function logMeal(
  * non-negative numbers. Checked after Calories are worked out, so 4/4/9 on
  * absurd Macros is caught too.
  */
-function isPlausible(entry: FoodEntry): boolean {
+export function isPlausible(entry: FoodEntry): boolean {
   const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
   return values.every((v) => Number.isFinite(v) && v >= 0);
 }

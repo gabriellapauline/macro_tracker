@@ -1,6 +1,6 @@
 import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import type { FoodEntryEstimate, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
+import type { FoodEntryEstimate, LabelReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
   OfficialFactsAnswer,
@@ -9,6 +9,7 @@ import {
   toOfficialFacts,
   withCitations,
 } from "./official-facts.ts";
+import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
 
@@ -26,6 +27,7 @@ export const DEFAULT_SEARCH_MODEL = MODEL;
 
 const mealEstimateJsonSchema = z.toJSONSchema(MealEstimate);
 const officialFactsJsonSchema = z.toJSONSchema(OfficialFactsAnswer);
+const labelAnswerJsonSchema = z.toJSONSchema(LabelAnswer);
 const portionOutputJsonSchema = z.toJSONSchema(PortionOutput);
 
 export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
@@ -115,6 +117,29 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       const facts = toOfficialFacts(answer, searchedUrls);
       if (!facts) console.warn(`Gemini's URL for ${name} wasn't among its search results`, answer.facts.url, searchedUrls);
       return facts;
+    },
+
+    async readLabel({ image, text }): Promise<LabelReading | null> {
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: [
+          { inlineData: { mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") } },
+          { text: labelPrompt(text) },
+        ],
+        config: {
+          systemInstruction: READ_LABEL_SYSTEM,
+          responseMimeType: "application/json",
+          responseJsonSchema: labelAnswerJsonSchema,
+        },
+      });
+      // Not reading a label is the safe answer, also for a malformed one: the photo is then treated as food.
+      let parsed;
+      try {
+        parsed = LabelAnswer.safeParse(JSON.parse(response.text ?? ""));
+      } catch {
+        return null;
+      }
+      return parsed.success ? toLabelReading(parsed.data) : null;
     },
 
     async readPortion(input): Promise<PortionReading> {

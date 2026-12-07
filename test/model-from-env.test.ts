@@ -7,6 +7,7 @@ function labelled(provider: string): ModelPort {
   return {
     splitMeal: async () => [{ name: provider, quantity: "1", protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
     readPortion: async () => ({ kind: "unclear" }),
+    readLabel: async () => null,
     findOfficialFacts: async () => ({
       brand: provider,
       product: "Big Mac",

@@ -127,7 +127,7 @@ async function save(db: Db, facts: OfficialFacts): Promise<OfficialSource | null
  * the brand (e.g. "Big Mac"), also when the source's product name already
  * starts with the brand, however it's spelled.
  */
-function foodNames(brand: string, product: string): { foodName: string; product: string } {
+export function foodNames(brand: string, product: string): { foodName: string; product: string } {
   const brandWords = nameWords(brand);
   const productWords = nameWords(product);
   const startsWithBrand =
@@ -174,7 +174,7 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     calories: (source.calories ?? caloriesFromMacros(source)) * servings,
     // A photo's assumption (e.g. how many were eaten) still applies to the servings.
     assumption: estimate.assumption ?? null,
-    officialSource: { id: source.id, url: source.url },
+    officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt },
   };
 }
 

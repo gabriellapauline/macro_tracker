@@ -1,0 +1,214 @@
+import { describe, expect, it } from "vitest";
+import type { LabelReading } from "../src/core/model-port.ts";
+import { buttonTap, createTestBot, fakeOfficialFacts, privatePhoto, privateText, scriptedModel } from "./harness.ts";
+
+const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
+const now = new Date("2026-12-04T05:00:00Z");
+
+const questBar: LabelReading = {
+  brand: "Quest",
+  product: "Chocolate Chip Cookie Dough Protein Bar",
+  serving: "1 bar (60 g)",
+  protein: 21,
+  carbohydrate: 22,
+  fat: 8,
+  calories: 200,
+};
+const unnamed: LabelReading = { ...questBar, brand: null, product: null };
+
+/** The model's estimate of one bar, deliberately different from the label. */
+const barEstimate = (name: string) => ({
+  name,
+  quantity: "1 bar",
+  protein: 10,
+  carbohydrate: 10,
+  fat: 10,
+  calories: 100,
+  kind: "branded" as const,
+  servings: 1,
+});
+
+describe("label photos", () => {
+  it("stores a readable label with a known name as a shared Official Source and cites the photo and its date", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": questBar });
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies).toEqual([
+      {
+        text: [
+          "Logged:",
+          "• Quest Chocolate Chip Cookie Dough Protein Bar (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+          "",
+          "Day total: 21p 22c 8f · 200 kcal",
+        ].join("\n"),
+        buttons: [[{ text: "Edit Quest Chocolate Chip Cookie Dough Protein Bar", data: "edit:1" }]],
+      },
+    ]);
+    expect(model.labelReads).toEqual([{ text: "", image: photo }]);
+  });
+
+  it("reuses the stored label for any User, without a search, still citing the photo's date", async () => {
+    const search = fakeOfficialFacts({});
+    const model = scriptedModel(
+      { "a quest bar": [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] },
+      {},
+      search,
+      { "": questBar },
+    );
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    const later = new Date("2026-12-06T05:00:00Z");
+    const replies = await bot.handle(privateText(222, "a quest bar"), later);
+
+    expect(search.searches).toEqual([]);
+    expect(replies[0]!.text).toContain(
+      "• Quest Chocolate Chip Cookie Dough Protein Bar (1 bar): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+    );
+  });
+
+  it("uses the caption as a hint and the User's time zone for the date", async () => {
+    const model = scriptedModel({}, {}, undefined, { "my bar": questBar });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privateText(111, "/timezone Los Angeles"), now);
+
+    const replies = await bot.handle(privatePhoto(111, photo, "my bar"), now);
+
+    expect(model.labelReads).toEqual([{ text: "my bar", image: photo }]);
+    expect(replies[0]!.text).toContain("(🏷️ label photo, Thu 3 Dec)");
+  });
+
+  it("asks for the name when the label doesn't show it, then stores the label under that name", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+
+    const asked = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(asked).toEqual([
+      {
+        text: [
+          "🏷️ I read the label, but not the product's name.",
+          '• Reply with the name, e.g. "Quest protein bar"',
+          "• Or tap below to use the label for this food only",
+        ].join("\n"),
+        buttons: [[{ text: "🙈 Don't name it", data: "label:skip" }]],
+      },
+    ]);
+
+    const replies = await bot.handle(privateText(111, "Quest protein bar"), now);
+
+    expect(replies[0]!.text).toBe(
+      [
+        "Logged:",
+        "• Quest protein bar (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+        "",
+        "Day total: 21p 22c 8f · 200 kcal",
+      ].join("\n"),
+    );
+    expect(replies[0]!.buttons).toEqual([[{ text: "Edit Quest protein bar", data: "edit:1" }]]);
+    // The name was the answer, not a Meal to log.
+    expect(model.calls).toEqual([]);
+  });
+
+  it("stores the label under the name the User gave, for other Users' Food Entries", async () => {
+    const search = fakeOfficialFacts({});
+    const model = scriptedModel({ "quest protein bar": [barEstimate("Quest Protein Bar")] }, {}, search, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+    await bot.handle(privateText(111, "Quest Protein Bar"), now);
+
+    const replies = await bot.handle(privateText(222, "quest protein bar"), now);
+
+    expect(search.searches).toEqual([]);
+    expect(replies[0]!.text).toContain("21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)");
+  });
+
+  it("applies a label the User won't name to that Food Entry only, and doesn't store it", async () => {
+    const search = fakeOfficialFacts({ "Mystery Bar": null });
+    const model = scriptedModel({ "mystery bar": [barEstimate("Mystery Bar")] }, {}, search, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    const replies = await bot.handle(buttonTap(111, "label:skip"), now);
+
+    expect(replies[0]!.text).toBe(
+      [
+        "Logged:",
+        "• Packaged food (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+        "",
+        "Day total: 21p 22c 8f · 200 kcal",
+      ].join("\n"),
+    );
+    expect(replies[0]!.buttons).toEqual([[{ text: "Edit Packaged food", data: "edit:1" }]]);
+    // Not shared: another User's bar is still looked up and left an Estimate.
+    const other = await bot.handle(privateText(222, "mystery bar"), now);
+    expect(search.searches).toEqual(["Mystery Bar"]);
+    expect(other[0]!.text).toContain("(estimate)");
+  });
+
+  it("also takes a typed refusal to name the product", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    const replies = await bot.handle(privateText(111, "no"), now);
+
+    expect(replies[0]!.text).toContain("• Packaged food (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)");
+  });
+
+  it("logs the label once even if the skip button is tapped twice", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+
+    await bot.handle(buttonTap(111, "label:skip"), now);
+    const again = await bot.handle(buttonTap(111, "label:skip"), now);
+
+    expect(again).toEqual([{ text: "🏷️ There's no label waiting for a name, so nothing changed." }]);
+  });
+
+  it("drops a label waiting for a name when the User sends a command or the wait has expired", async () => {
+    const eggs = [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 1, fat: 10, calories: 140 }];
+    const model = scriptedModel({ "2 eggs": eggs }, {}, undefined, { "": unnamed });
+    const bot = await createTestBot({}, model);
+    await bot.handle(privatePhoto(111, photo), now);
+    await bot.handle(privateText(111, "/timezone Singapore"), now);
+    const afterCommand = await bot.handle(privateText(111, "2 eggs"), now);
+    expect(afterCommand[0]!.text).toContain("Egg");
+    expect(afterCommand[0]!.text).not.toContain("label photo");
+
+    await bot.handle(privatePhoto(111, photo), now);
+    const expired = await bot.handle(privateText(111, "2 eggs"), new Date(now.getTime() + 2 * 60 * 60 * 1000));
+    expect(expired[0]!.text).toContain("Egg");
+    expect(expired[0]!.text).not.toContain("label photo");
+  });
+
+  it("logs a food photo as before when the photo isn't a label", async () => {
+    const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (estimate)");
+  });
+
+  it("refuses a label with impossible numbers", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": { ...questBar, protein: -3 } });
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain("didn't log it");
+  });
+
+  it("works out Calories as 4/4/9 when the label gives none", async () => {
+    const model = scriptedModel({}, {}, undefined, { "": { ...questBar, calories: null } });
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain("21p 22c 8f · 244 kcal");
+  });
+});

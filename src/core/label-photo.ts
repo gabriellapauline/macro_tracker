@@ -1,0 +1,164 @@
+import type { Db } from "../db/db.ts";
+import type { InlineButton, Reply } from "./bot.ts";
+import { nameWords } from "./food-names.ts";
+import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
+import { isPlausible, logFoodEntries } from "./log-meal.ts";
+import { saveOfficialSource } from "./knowledge-store.ts";
+import type { FoodEntry } from "./meal-store.ts";
+import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
+import { caloriesFromMacros } from "./nutrition.ts";
+import { foodNames } from "./official-sources.ts";
+import { readPastDay } from "./past-days.ts";
+import { clearPendingEdit } from "./edit-store.ts";
+import {
+  IMPLAUSIBLE_NUTRITION,
+  LABEL_NAME_PROMPT,
+  LABEL_NAME_TOO_LONG,
+  LABEL_NOT_WAITING,
+  LABEL_SKIP_BUTTON_DATA,
+  LABEL_SKIP_BUTTON_TEXT,
+} from "./replies.ts";
+
+/** The Food Entry's name when the User won't name a label's product. */
+const UNNAMED_LABEL_FOOD = "Packaged food";
+
+/** A product name longer than this is no name; asking again keeps a pasted paragraph out of the store. */
+const MAX_NAME_LENGTH = 100;
+
+/** How long the bot waits for a product's name before treating the next message as a new one. */
+const NAME_WAIT_MS = 30 * 60 * 1000;
+
+/** Answers that mean the User won't name the product. */
+/** Matched against the answer as words (punctuation gone), so "n/a" is "n a". */
+const WONT_NAME = /^(?:no|nope|nah|skip|idk|n a|na|none|unknown|no name|dont know|i dont know|dunno|never mind|nevermind|nvm)$/;
+
+/**
+ * Handles a photo of a packaging nutrition label, as a reusable step for any
+ * flow that receives a photo (e.g. a label photo sent as a Nutrition Correction).
+ *
+ * Null when the photo isn't a label (or its caption can't be read as one
+ * Meal), so the caller treats it as food. Otherwise:
+ * - a name on the label (or in the caption): the label is stored as a shared
+ *   Official Source and logged as a Food Entry that cites the photo and its date;
+ * - no name: the bot asks for it, and `continueLabel` finishes the job.
+ */
+export async function logLabelPhoto(
+  deps: { db: Db; model: ModelPort },
+  photo: { userId: number; image: MealImage; caption?: string; now: Date },
+): Promise<Reply[] | null> {
+  const mention = readPastDay(photo.caption?.trim() ?? "");
+  // The Meal path refuses a caption naming several Days; the label path doesn't second-guess it.
+  if ("severalDays" in mention) return null;
+  const reading = await deps.model.readLabel({ image: photo.image, text: mention.text });
+  if (!reading) return null;
+  if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
+
+  const name = nameOf(reading);
+  if (name) return logLabel(deps, { userId: photo.userId, reading, name, daysAgo: mention.daysAgo, now: photo.now });
+  // A new label question replaces any Edit the User started, so their next message answers this one.
+  await clearPendingEdit(deps.db, photo.userId);
+  await startPendingLabel(deps.db, photo.userId, { reading, daysAgo: mention.daysAgo, receivedAt: photo.now });
+  return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
+}
+
+/**
+ * The User's next message after the bot asked for a label's product name: the
+ * name, or a refusal to give one. Null when no question is waiting, it has
+ * expired, or the message is a command (which drops the question), so the
+ * message is handled as usual.
+ */
+export async function continueLabel(
+  deps: { db: Db },
+  message: { userId: number; text: string; now: Date },
+): Promise<Reply[] | null> {
+  const { db } = deps;
+  const pending = await findPendingLabel(db, message.userId);
+  if (!pending) return null;
+  const text = message.text.trim();
+  // abs: a backlog after downtime may arrive with older message dates.
+  if (text.startsWith("/") || Math.abs(message.now.getTime() - pending.receivedAt.getTime()) > NAME_WAIT_MS) {
+    await clearPendingLabel(db, message.userId);
+    return null;
+  }
+  if (WONT_NAME.test(nameWords(text).join(" "))) return skipLabelName(deps, message);
+  if (nameWords(text).length === 0) return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
+  if (text.length > MAX_NAME_LENGTH) return [{ text: LABEL_NAME_TOO_LONG, buttons: [[labelNameButton()]] }];
+
+  const taken = await takePendingLabel(db, message.userId);
+  if (!taken) return null;
+  return logLabel(deps, { userId: message.userId, reading: taken.reading, name: text, daysAgo: taken.daysAgo, now: message.now });
+}
+
+function labelNameButton(): InlineButton {
+  return { text: LABEL_SKIP_BUTTON_TEXT, data: LABEL_SKIP_BUTTON_DATA };
+}
+
+/** Whether a button tap is for a label waiting for a name. */
+export function isLabelButton(data: string): boolean {
+  return data === LABEL_SKIP_BUTTON_DATA;
+}
+
+/** The User won't name the label's product: it applies to that Food Entry only and isn't stored. */
+export async function skipLabelName(deps: { db: Db }, request: { userId: number; now: Date }): Promise<Reply[]> {
+  const taken = await takePendingLabel(deps.db, request.userId);
+  if (!taken) return [{ text: LABEL_NOT_WAITING }];
+  const entry = labelEntry(taken.reading, UNNAMED_LABEL_FOOD);
+  return logFoodEntries(deps.db, {
+    userId: request.userId,
+    foodEntries: [{ ...entry, labelPhotoAt: taken.receivedAt }],
+    daysAgo: taken.daysAgo,
+    now: request.now,
+  });
+}
+
+/** Stores the label under `name` as a shared Official Source and logs a Food Entry backed by it. */
+async function logLabel(
+  deps: { db: Db },
+  label: { userId: number; reading: LabelReading; name: string; daysAgo: number; now: Date },
+): Promise<Reply[]> {
+  const { db } = deps;
+  const { reading, name } = label;
+  const names = reading.brand && reading.product ? foodNames(reading.brand, reading.product) : { foodName: name, product: name };
+  const source = await saveOfficialSource(db, {
+    kind: "label_photo",
+    ...names,
+    serving: reading.serving,
+    protein: reading.protein,
+    carbohydrate: reading.carbohydrate,
+    fat: reading.fat,
+    calories: reading.calories,
+    url: null,
+    retrievedAt: label.now,
+  });
+  // Only a name with no words to match on gets here; the label then applies to this Food Entry only.
+  const entry: FoodEntry = source
+    ? {
+        ...labelEntry(reading, source.foodName),
+        officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt },
+      }
+    : { ...labelEntry(reading, name), labelPhotoAt: label.now };
+  return logFoodEntries(db, { userId: label.userId, foodEntries: [entry], daysAgo: label.daysAgo, now: label.now });
+}
+
+/** One serving of the label's Nutrition Facts as a Food Entry. */
+function labelEntry(reading: LabelReading, name: string): FoodEntry {
+  return {
+    name,
+    quantity: reading.serving,
+    protein: reading.protein,
+    carbohydrate: reading.carbohydrate,
+    fat: reading.fat,
+    calories: reading.calories ?? caloriesFromMacros(reading),
+  };
+}
+
+/** The product's full name, brand first, when the packaging or caption gave one. */
+function nameOf(reading: LabelReading): string | null {
+  if (!reading.product) return null;
+  const { foodName } = foodNames(reading.brand ?? "", reading.product);
+  return nameWords(foodName).length > 0 ? foodName : null;
+}
+
+function isPlausibleReading(reading: LabelReading): boolean {
+  return isPlausible(labelEntry(reading, ""));
+}

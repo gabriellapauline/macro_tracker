@@ -2,7 +2,14 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
-import type { FoodEntryEstimate, MealImage, ModelPort, OfficialFacts, PortionReading } from "../src/core/model-port.ts";
+import type {
+  FoodEntryEstimate,
+  LabelReading,
+  MealImage,
+  ModelPort,
+  OfficialFacts,
+  PortionReading,
+} from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 
@@ -10,16 +17,25 @@ import { migrate } from "../src/db/migrate.ts";
  * A fake model port that answers from a script keyed by the message text (a
  * photo's caption, or "" for a photo without one). It records every Meal it
  * is asked to split in `calls`. `portions` scripts readings of replies to an
- * Edit, keyed by the reply, and `officialFacts` the web searches for Official Sources.
+ * Edit, keyed by the reply, `officialFacts` the web searches for Official Sources,
+ * and `labels` the readings of label photos, keyed by caption (a photo with no
+ * scripted label is a photo of food). Every label read is recorded in `labelReads`.
  */
 export function scriptedModel(
   script: Record<string, FoodEntryEstimate[]>,
   portions: Record<string, PortionReading> = {},
   officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
+  labels: Record<string, LabelReading> = {},
 ) {
   const calls: Parameters<ModelPort["splitMeal"]>[0][] = [];
-  const model: ModelPort & { calls: typeof calls } = {
+  const labelReads: Parameters<ModelPort["readLabel"]>[0][] = [];
+  const model: ModelPort & { calls: typeof calls; labelReads: typeof labelReads } = {
     calls,
+    labelReads,
+    async readLabel(input) {
+      labelReads.push(input);
+      return labels[input.text] ?? null;
+    },
     async splitMeal(input) {
       calls.push(input);
       const foodEntries = script[input.text];

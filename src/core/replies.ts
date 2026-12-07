@@ -1,4 +1,4 @@
-import { dayOf } from "./days.ts";
+import { DEFAULT_TIME_ZONE, dayOf } from "./days.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { Macros, Nutrition } from "./nutrition.ts";
 
@@ -35,19 +35,24 @@ export const SEVERAL_DAYS = "That mentions more than one Day. Please send each D
 /** A Meal logged to an earlier Day than today. */
 export type PastDay = { day: string; daysAgo: number };
 
-/** The "Logged:" block listing each Food Entry of a Meal, naming the Day when it isn't today. */
-export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay): string {
+/**
+ * The "Logged:" block listing each Food Entry of a Meal, naming the Day when it isn't today.
+ * Label photos are cited by the date they were sent in the User's time zone.
+ */
+export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay, timeZone = DEFAULT_TIME_ZONE): string {
   return [
     pastDay ? `Logged to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}:` : "Logged:",
     ...foodEntries.map(
       (entry) =>
-        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry)}${entry.assumption ? `, ${entry.assumption}` : ""})`,
+        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry, timeZone)}${entry.assumption ? `, ${entry.assumption}` : ""})`,
     ),
   ].join("\n");
 }
 
-/** Links the Official Source backing a Food Entry, or marks it as an Estimate. */
-function provenance(entry: FoodEntry): string {
+/** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
+function provenance(entry: FoodEntry, timeZone: string): string {
+  const photoDate = entry.officialSource?.kind === "label_photo" ? entry.officialSource.retrievedAt : entry.labelPhotoAt;
+  if (photoDate) return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}`;
   return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
 }
 
@@ -127,6 +132,18 @@ export function formatDay(day: string): string {
     new Date(`${day}T00:00:00Z`),
   );
 }
+
+// Label photos
+
+export const LABEL_NAME_PROMPT = [
+  "🏷️ I read the label, but not the product's name.",
+  '• Reply with the name, e.g. "Quest protein bar"',
+  "• Or tap below to use the label for this food only",
+].join("\n");
+export const LABEL_NAME_TOO_LONG = "🏷️ That's too long for a name. Reply with just the product's name, or tap below.";
+export const LABEL_NOT_WAITING = "🏷️ There's no label waiting for a name, so nothing changed.";
+export const LABEL_SKIP_BUTTON_TEXT = "🙈 Don't name it";
+export const LABEL_SKIP_BUTTON_DATA = "label:skip";
 
 // Editing a Food Entry
 

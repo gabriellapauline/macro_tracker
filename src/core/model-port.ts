@@ -23,7 +23,26 @@ export interface ModelPort {
    * `signal` aborts the search, e.g. when it takes too long.
    */
   findOfficialFacts(input: { name: string; signal?: AbortSignal }): Promise<OfficialFacts | null>;
+  /**
+   * Read a photo of a packaging nutrition label into its Nutrition Facts per
+   * serving, and the product's name when the packaging shows it. Null when the
+   * photo doesn't show a readable nutrition label (e.g. it shows food).
+   * `text` is the photo's caption ("" when there is none); it may name the product.
+   */
+  readLabel(input: { image: MealImage; text: string }): Promise<LabelReading | null>;
 }
+
+/** What a nutrition label photo says, per serving as the label states it. */
+export type LabelReading = Macros & {
+  /** The brand, e.g. "Quest", or null when the photo doesn't show one. */
+  brand: string | null;
+  /** The product's name without the brand, e.g. "Chocolate Chip Cookie Dough Protein Bar", or null when not shown. */
+  product: string | null;
+  /** The serving the facts are for, e.g. "1 bar (60 g)". */
+  serving: string;
+  /** Calories per serving, or null when the label doesn't give them; then 4/4/9 applies. */
+  calories: number | null;
+};
 
 /**
  * A reply to an Edit, as the model reads it: a new portion, with the factor its

@@ -7,7 +7,9 @@ export type FoodEntry = Nutrition & {
   quantity: string;
   /** What its Estimate assumes; shown in the reply, not stored. */
   assumption?: string | null;
-  officialSource?: { id: string; url: string };
+  officialSource?: { id: string; kind: "brand" | "label_photo"; /** Null for a label photo. */ url: string | null; retrievedAt: Date };
+  /** Set for a label photo that isn't stored as an Official Source (the User wouldn't name the product): when it was sent. */
+  labelPhotoAt?: Date;
 };
 
 /** Logs the Meal and returns the ids of its Food Entries, in order. */
@@ -25,8 +27,8 @@ export async function saveMeal(
     for (const [position, entry] of meal.foodEntries.entries()) {
       const inserted = await tx.query<{ id: string }>(
         `INSERT INTO food_entries
-           (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id, label_photo_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id::text`,
         [
           mealId,
@@ -37,8 +39,9 @@ export async function saveMeal(
           entry.carbohydrate,
           entry.fat,
           entry.calories,
-          entry.officialSource ? "official" : "estimate",
+          entry.officialSource ? "official" : entry.labelPhotoAt ? "label_photo" : "estimate",
           entry.officialSource?.id ?? null,
+          entry.labelPhotoAt?.toISOString() ?? null,
         ],
       );
       ids.push(inserted.rows[0]!.id);
