@@ -5,7 +5,7 @@ A Telegram bot that turns what you eat, described in text or photos, into macros
 ## Run locally
 
 1. `npm install`
-2. Copy `.env.example` to `.env`. Set `TELEGRAM_BOT_TOKEN` (from @BotFather) and `GEMINI_API_KEY` (free at https://aistudio.google.com/apikey). On Gemini's free tier, Google may use what you send to improve its products. Official Source searches run on `gemini-2.5-flash-lite`, because the free tier only includes Google Search on Gemini 2.5; on a project with billing, set `GEMINI_SEARCH_MODEL` to use another model. To check your key can search, run `node --env-file-if-exists=.env --experimental-strip-types scripts/check-gemini-search.ts`. To use Claude instead, set `MODEL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`, or run `ant auth login`.
+2. Copy `.env.example` to `.env`. Set `TELEGRAM_BOT_TOKEN` (from @BotFather) and `GEMINI_API_KEY` (free at https://aistudio.google.com/apikey). On Gemini's free tier, Google may use what you send to improve its products. Official Source searches use Google Search, which Gemini's free tier doesn't include: turn on billing for the key's project (5,000 free searches a month, then $14 per 1,000), or Foods are logged as Estimates. `GEMINI_SEARCH_MODEL` picks the search model. To check your key can search, run `node --env-file-if-exists=.env --experimental-strip-types scripts/check-gemini-search.ts`. To use Claude instead, set `MODEL_PROVIDER=anthropic` and `ANTHROPIC_API_KEY`, or run `ant auth login`.
 3. `npm run dev`, then message your bot in a private chat.
 
 Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.

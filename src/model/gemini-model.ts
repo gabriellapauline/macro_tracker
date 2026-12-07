@@ -16,11 +16,12 @@ const MODEL = "gemini-3.5-flash-lite";
 
 /**
  * Runs the Google Search for Official Sources. Google's free tier includes no
- * Search grounding on Gemini 3 models, but includes 500 grounded requests a
- * day on Gemini 2.5. Override with GEMINI_SEARCH_MODEL, e.g. a Gemini 3 model
- * on a project with billing.
+ * Search grounding on Gemini 3 models, so searches need a project with
+ * billing (5,000 free searches a month); without it they fail and Foods fall
+ * back to Estimates. Gemini 2.5, whose free tier did include Search, is closed
+ * to new users. Override with GEMINI_SEARCH_MODEL.
  */
-export const DEFAULT_SEARCH_MODEL = "gemini-2.5-flash-lite";
+export const DEFAULT_SEARCH_MODEL = MODEL;
 
 const mealEstimateJsonSchema = z.toJSONSchema(MealEstimate);
 const officialFactsJsonSchema = z.toJSONSchema(OfficialFactsAnswer);
@@ -52,8 +53,8 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
     },
 
     /**
-     * Two steps, so the search can run on a model whose free tier includes
-     * Search grounding, which can't combine it with JSON output: (1) search and
+     * Two steps, so the search can run on any Gemini model, including those
+     * that can't combine Search grounding with JSON output: (1) search and
      * answer in prose, (2) read that answer into JSON. The grounding sources
      * are Google redirect links, so each is followed to its real URL before the
      * model's URL is checked against them.
