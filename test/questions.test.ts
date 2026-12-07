@@ -107,6 +107,7 @@ describe("questions with a Day or a photo", () => {
 
     const logged = await bot.handle(buttonTap(111, answer!.buttons![0]![0]!.data), now);
 
+    expect(answer!.text).toContain("It will log to yesterday, Thu 3 Dec.");
     expect(logged[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
   });
 

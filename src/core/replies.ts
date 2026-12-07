@@ -197,7 +197,7 @@ export const OTHER_HINT = [
 ].join("\n");
 
 /** The answer to a nutrition question: each Food's Macros, its source, and that nothing was logged. */
-export function answerToQuestion(foodEntries: FoodEntry[]): string {
+export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay): string {
   const foods = foodEntries.map((entry) =>
     [
       `🔎 ${entry.name} (${entry.quantity})`,
@@ -208,7 +208,8 @@ export function answerToQuestion(foodEntries: FoodEntry[]): string {
       entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found",
     ].join("\n"),
   );
-  return [...foods.flatMap((food) => [food, ""]), "📝 Nothing logged. Ate it? Tap below."].join("\n");
+  const logsTo = pastDay ? ` It will log to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}.` : "";
+  return [...foods.flatMap((food) => [food, ""]), `📝 Nothing logged. Ate it? Tap below.${logsTo}`].join("\n");
 }
 
 /** Whole grams, or one decimal for small amounts such as 0.4 g. */

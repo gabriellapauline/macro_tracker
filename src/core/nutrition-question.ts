@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
+import { addDays, dayOf } from "./days.ts";
 import { isPlausible, logFoodEntries } from "./log-meal.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
@@ -37,10 +38,12 @@ export async function answerQuestion(
     question.estimates.map((e) => ({ ...e, assumption: null })),
   );
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
-  const text = answerToQuestion(foodEntries);
+  const user = await ensureUser(deps.db, question.userId);
+  const { daysAgo } = question;
+  const pastDay = daysAgo > 0 ? { day: addDays(dayOf(question.now, user.timeZone), -daysAgo), daysAgo } : undefined;
+  const text = answerToQuestion(foodEntries, pastDay);
   if (text.length > TELEGRAM_MAX_MESSAGE_LENGTH) return [{ text: ASK_ABOUT_FEWER_FOODS }];
 
-  const user = await ensureUser(deps.db, question.userId);
   const id = await saveAnswer(deps.db, user.id, foodEntries, question);
   return [{ text, buttons: [[logThisButton(id)]] }];
 }
@@ -59,12 +62,21 @@ export async function logAnswer(deps: Deps, tap: { userId: number; data: string;
     result = await logFoodEntries(deps, { userId: tap.userId, ...claimed, now: tap.now });
   } catch (error) {
     // Nothing was logged, so the button must work again.
-    await db.query(`UPDATE answered_questions SET logged_at = NULL WHERE id = $1`, [match[1]]);
+    await release(db, match[1]!);
     throw error;
   }
   // Refused (nothing saved): the button must work again too.
-  if (!result.saved) await db.query(`UPDATE answered_questions SET logged_at = NULL WHERE id = $1`, [match[1]]);
+  if (!result.saved) await release(db, match[1]!);
   return result.replies;
+}
+
+/** Makes the answer loggable again. If that fails too (the database is likely down), the original outcome still stands. */
+async function release(db: Db, answerId: string): Promise<void> {
+  try {
+    await db.query(`UPDATE answered_questions SET logged_at = NULL WHERE id = $1`, [answerId]);
+  } catch (error) {
+    console.error(`Releasing answer ${answerId} failed`, error);
+  }
 }
 
 function logThisButton(answerId: string): InlineButton {
