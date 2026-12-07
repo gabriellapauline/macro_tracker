@@ -66,3 +66,33 @@ export async function dayTotal(db: Queryable, userId: number, day: string): Prom
     calories: Number(sums.calories),
   };
 }
+
+/** A logged Meal with its Food Entries, for showing a Day. */
+export type LoggedMeal = { receivedAt: Date; foodEntries: (Nutrition & { name: string; quantity: string })[] };
+
+/** Every Meal the User logged on `day`, earliest first. */
+export async function mealsOn(db: Queryable, userId: number, day: string): Promise<LoggedMeal[]> {
+  const { rows } = await db.query<
+    { meal_id: string; received_at: string | Date; name: string; quantity: string } & Record<keyof Nutrition, string>
+  >(
+    `SELECT m.id::text AS meal_id, m.received_at, f.name, f.quantity, f.protein, f.carbohydrate, f.fat, f.calories
+       FROM meals m JOIN food_entries f ON f.meal_id = m.id
+      WHERE m.user_id = $1 AND m.day = $2
+      ORDER BY m.received_at, m.id, f.position`,
+    [userId, day],
+  );
+  const meals = new Map<string, LoggedMeal>();
+  for (const row of rows) {
+    const meal = meals.get(row.meal_id) ?? { receivedAt: new Date(row.received_at), foodEntries: [] };
+    meal.foodEntries.push({
+      name: row.name,
+      quantity: row.quantity,
+      protein: Number(row.protein),
+      carbohydrate: Number(row.carbohydrate),
+      fat: Number(row.fat),
+      calories: Number(row.calories),
+    });
+    meals.set(row.meal_id, meal);
+  }
+  return [...meals.values()];
+}

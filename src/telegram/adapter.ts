@@ -2,6 +2,7 @@ import { type Api, Bot, type Context } from "grammy";
 import type { PhotoSize } from "grammy/types";
 import type { BotCore, Reply } from "../core/bot.ts";
 import type { MealImage } from "../core/model-port.ts";
+import { MENU_BUTTONS } from "../core/view-replies.ts";
 
 /**
  * Thin translation layer: Telegram updates in, bot-core replies out.
@@ -79,15 +80,29 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   return bot;
 }
 
+/** The persistent reply keyboard. Telegram keeps showing it until it is replaced. */
+const MENU_KEYBOARD = {
+  keyboard: [MENU_BUTTONS.map((b) => ({ text: b.label }))],
+  resize_keyboard: true,
+  is_persistent: true,
+};
+
 function send(ctx: Context, reply: Reply) {
-  return ctx.reply(
-    reply.text,
-    reply.buttons && {
-      reply_markup: {
-        inline_keyboard: reply.buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))),
-      },
-    },
-  );
+  const inline = reply.buttons && {
+    inline_keyboard: reply.buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))),
+  };
+  const options = { ...(reply.html ? { parse_mode: "HTML" as const } : {}) };
+  // A tapped ◀ ▶ button edits its message in place.
+  if (reply.replace && ctx.callbackQuery?.message) {
+    return ctx
+      .editMessageText(reply.text, { ...options, ...(inline ? { reply_markup: inline } : {}) })
+      .catch((error: unknown) => {
+        // Tapping the Day already shown changes nothing, which Telegram reports as an error.
+        if (!String((error as { description?: string }).description).includes("message is not modified")) throw error;
+      });
+  }
+  // A message carries one keyboard: plain replies bring the persistent menu, those with buttons keep what is on screen.
+  return ctx.reply(reply.text, { ...options, reply_markup: inline ?? MENU_KEYBOARD });
 }
 
 /** Downloads one size of a photo through the Bot API file URL. */

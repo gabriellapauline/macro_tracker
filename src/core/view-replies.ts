@@ -1,0 +1,135 @@
+import type { LoggedMeal } from "./meal-store.ts";
+import type { Nutrition } from "./nutrition.ts";
+import { formatDay, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
+
+/**
+ * Wording and layout of the Today, Day and Week views. They are HTML replies:
+ * numbers sit in aligned monospace <pre> tables, and every piece of User text is escaped.
+ */
+
+export const DAY_HOW_TO = 'To see a Day, send /day with a date that is not in the future, e.g. "/day 2026-12-03" or "/day yesterday".';
+
+/** The labels of the persistent reply keyboard, and the command each one stands for. */
+export const MENU_BUTTONS = [
+  { label: "📅 Today", command: "/today" },
+  { label: "📊 Week", command: "/week" },
+  { label: "🎯 Targets", command: "/target" },
+  { label: "⚙️ Settings", command: "/timezone" },
+] as const;
+
+export function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+const MAX_NAME_LENGTH = 34;
+
+function clip(text: string, max: number): string {
+  const characters = Array.from(text);
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : text;
+}
+
+const pre = (lines: string[]) => `<pre>${lines.map(escapeHtml).join("\n")}</pre>`;
+
+/** One Day: each Meal and Food Entry, then totals against the Target and the Budget. */
+export function dayView(view: {
+  day: string;
+  isToday: boolean;
+  meals: LoggedMeal[];
+  total: Nutrition;
+  target: Nutrition | null;
+  timeZone: string;
+}): string {
+  const full = render(view, false);
+  if (full.length <= TELEGRAM_MAX_MESSAGE_LENGTH) return full;
+  const collapsed = render(view, true);
+  return collapsed.length <= TELEGRAM_MAX_MESSAGE_LENGTH ? collapsed : summaryOnly(view);
+}
+
+function render(view: Parameters<typeof dayView>[0], collapse: boolean): string {
+  const { day, isToday, meals, total, target, timeZone } = view;
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const blocks = [`📅 <b>${escapeHtml(formatDay(day))}</b>${isToday ? " (today)" : ""}`];
+  if (meals.length === 0) blocks.push("Nothing logged.");
+  for (const meal of meals) {
+    const heading = `🍽 <b>${clock.format(meal.receivedAt)}</b>`;
+    if (collapse) {
+      const mealTotal = sum(meal.foodEntries);
+      blocks.push(`${heading} · ${meal.foodEntries.length} foods · ${Math.round(mealTotal.calories)} kcal`);
+      continue;
+    }
+    blocks.push(
+      `${heading}\n${pre(
+        meal.foodEntries.flatMap((e) => [
+          clip(`${e.name} (${e.quantity})`, MAX_NAME_LENGTH),
+          `  ${Math.round(e.protein)}p ${Math.round(e.carbohydrate)}c ${Math.round(e.fat)}f · ${Math.round(e.calories)} kcal`,
+        ]),
+      )}`,
+    );
+  }
+  blocks.push(totalsTable(total, target));
+  return blocks.join("\n\n");
+}
+
+/** Last resort for a Day too big to list even by Meal. */
+function summaryOnly(view: Parameters<typeof dayView>[0]): string {
+  const { day, isToday, meals, total, target } = view;
+  return [
+    `📅 <b>${escapeHtml(formatDay(day))}</b>${isToday ? " (today)" : ""}`,
+    `${meals.length} meals, too many to list.`,
+    totalsTable(total, target),
+  ].join("\n\n");
+}
+
+function sum(entries: Nutrition[]): Nutrition {
+  const total = { protein: 0, carbohydrate: 0, fat: 0, calories: 0 };
+  for (const e of entries) {
+    total.protein += e.protein;
+    total.carbohydrate += e.carbohydrate;
+    total.fat += e.fat;
+    total.calories += e.calories;
+  }
+  return total;
+}
+
+function totalsTable(total: Nutrition, target: Nutrition | null): string {
+  const cells = (label: string, n: Nutrition) =>
+    [label.padEnd(6), ...[n.protein, n.carbohydrate, n.fat].map((v) => String(Math.round(v)).padStart(4)), String(Math.round(n.calories)).padStart(6)].join(" ");
+  const rows = ["       P    C    F   kcal", cells("Total", total)];
+  if (target) {
+    rows.push(cells("Target", target));
+    // From the rounded figures, like the Budget line of a logged Meal.
+    const left = (key: keyof Nutrition) => Math.round(target[key]) - Math.round(total[key]);
+    rows.push(
+      cells("Budget", {
+        protein: left("protein"),
+        carbohydrate: left("carbohydrate"),
+        fat: left("fat"),
+        calories: left("calories"),
+      }),
+    );
+  }
+  return `${pre(rows)}${target ? "" : "\nNo Target set. Send /target to set one."}`;
+}
+
+/** The last 7 Days, each compared with the Target it had (eaten/target). */
+export function weekView(days: { day: string; total: Nutrition; target: Nutrition | null }[]): string {
+  const cell = (eaten: number, target: number | null, width: number) =>
+    (target === null ? String(Math.round(eaten)) : `${Math.round(eaten)}/${Math.round(target)}`).padEnd(width);
+  const rows = days.map(({ day, total, target }) => {
+    const label = formatDay(day).split(" ").slice(0, 2).join(" ").padEnd(6);
+    const line = [
+      label,
+      cell(total.protein, target?.protein ?? null, 8),
+      cell(total.carbohydrate, target?.carbohydrate ?? null, 8),
+      cell(total.fat, target?.fat ?? null, 7),
+      cell(total.calories, target?.calories ?? null, 9),
+    ].join("");
+    const status = !target || total.calories === 0 ? "" : Math.round(total.calories) > Math.round(target.calories) ? " ⚠️" : " ✅";
+    return `${line.trimEnd()}${status}`;
+  });
+  return [
+    "📊 <b>Last 7 days</b> (eaten/Target)",
+    `${pre(["Day   P       C       F      kcal", ...rows])}`,
+    "✅ within Calories Target · ⚠️ over",
+  ].join("\n");
+}
