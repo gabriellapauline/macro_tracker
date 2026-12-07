@@ -1,6 +1,6 @@
 import type { Db } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
-import { logFoodEntries } from "./log-meal.ts";
+import { isPlausible, logFoodEntries } from "./log-meal.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort } from "./model-port.ts";
 import { resolveFoodEntries } from "./official-sources.ts";
@@ -28,7 +28,7 @@ type Deps = { db: Db; model: ModelPort };
  */
 export async function answerQuestion(
   deps: Deps,
-  question: { userId: number; estimates: FoodEntryEstimate[]; now: Date },
+  question: { userId: number; estimates: FoodEntryEstimate[]; now: Date; daysAgo: number },
 ): Promise<Reply[]> {
   if (question.estimates.length > MAX_FOODS_PER_ANSWER) return [{ text: ASK_ABOUT_FEWER_FOODS }];
   // A question states no assumptions; the Foods are whatever the User asked about.
@@ -41,7 +41,7 @@ export async function answerQuestion(
   if (text.length > TELEGRAM_MAX_MESSAGE_LENGTH) return [{ text: ASK_ABOUT_FEWER_FOODS }];
 
   const user = await ensureUser(deps.db, question.userId);
-  const id = await saveAnswer(deps.db, user.id, foodEntries, question.now);
+  const id = await saveAnswer(deps.db, user.id, foodEntries, question);
   return [{ text, buttons: [[logThisButton(id)]] }];
 }
 
@@ -54,28 +54,32 @@ export async function logAnswer(deps: Deps, tap: { userId: number; data: string;
   const claimed = await claimAnswer(db, tap.userId, match[1]!, tap.now);
   if (claimed === "logged") return [{ text: ALREADY_LOGGED }];
   if (claimed === "missing") return [{ text: ANSWER_EXPIRED }];
+  let result: Awaited<ReturnType<typeof logFoodEntries>>;
   try {
-    return await logFoodEntries(deps, { userId: tap.userId, foodEntries: claimed, now: tap.now });
+    result = await logFoodEntries(deps, { userId: tap.userId, ...claimed, now: tap.now });
   } catch (error) {
     // Nothing was logged, so the button must work again.
     await db.query(`UPDATE answered_questions SET logged_at = NULL WHERE id = $1`, [match[1]]);
     throw error;
   }
+  // Refused (nothing saved): the button must work again too.
+  if (!result.saved) await db.query(`UPDATE answered_questions SET logged_at = NULL WHERE id = $1`, [match[1]]);
+  return result.replies;
 }
 
 function logThisButton(answerId: string): InlineButton {
   return { text: LOG_THIS_LABEL, data: `log:${answerId}` };
 }
 
-function isPlausible(entry: FoodEntry): boolean {
-  const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
-  return values.every((v) => Number.isFinite(v) && v >= 0);
-}
-
-async function saveAnswer(db: Db, userId: number, foodEntries: FoodEntry[], now: Date): Promise<string> {
+async function saveAnswer(
+  db: Db,
+  userId: number,
+  foodEntries: FoodEntry[],
+  question: { now: Date; daysAgo: number },
+): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO answered_questions (user_id, food_entries, answered_at) VALUES ($1, $2, $3) RETURNING id::text`,
-    [userId, JSON.stringify(foodEntries), now.toISOString()],
+    `INSERT INTO answered_questions (user_id, food_entries, answered_at, days_ago) VALUES ($1, $2, $3, $4) RETURNING id::text`,
+    [userId, JSON.stringify(foodEntries), question.now.toISOString(), question.daysAgo],
   );
   return rows[0]!.id;
 }
@@ -86,14 +90,14 @@ async function claimAnswer(
   userId: number,
   answerId: string,
   now: Date,
-): Promise<FoodEntry[] | "logged" | "missing"> {
-  const claimed = await db.query<{ food_entries: FoodEntry[] }>(
+): Promise<{ foodEntries: FoodEntry[]; daysAgo: number } | "logged" | "missing"> {
+  const claimed = await db.query<{ food_entries: FoodEntry[]; days_ago: number }>(
     `UPDATE answered_questions SET logged_at = $3
       WHERE id = $1 AND user_id = $2 AND logged_at IS NULL
-      RETURNING food_entries`,
+      RETURNING food_entries, days_ago`,
     [answerId, userId, now.toISOString()],
   );
-  if (claimed.rows[0]) return claimed.rows[0].food_entries;
+  if (claimed.rows[0]) return { foodEntries: claimed.rows[0].food_entries, daysAgo: claimed.rows[0].days_ago };
   const existing = await db.query(`SELECT 1 FROM answered_questions WHERE id = $1 AND user_id = $2`, [answerId, userId]);
   return existing.rows.length > 0 ? "logged" : "missing";
 }

@@ -46,10 +46,10 @@ export async function logMeal(
   // A photo needs no caption; a text Meal needs some text besides the Day.
   if (!text && !meal.image) return [{ text: NO_FOOD_FOUND }];
   const reading = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
-  // Neither food nor a question: tell the User what the bot does. A photo is a Meal or nothing.
+  // Neither food nor a question: tell the User what the bot does. A photo with a question as its caption is answered, not logged.
   if (reading.kind === "other") return [{ text: meal.image ? NO_FOOD_IN_PHOTO : OTHER_HINT }];
-  if (reading.kind === "question" && !meal.image) {
-    return answerQuestion(deps, { userId: meal.userId, estimates: reading.foodEntries, now: meal.now });
+  if (reading.kind === "question") {
+    return answerQuestion(deps, { userId: meal.userId, estimates: reading.foodEntries, now: meal.now, daysAgo });
   }
   const estimates = reading.foodEntries;
   // Before any paid Official Source search, which a refused Meal would waste.
@@ -59,36 +59,44 @@ export async function logMeal(
     deps,
     meal.image ? estimates : estimates.map((e) => ({ ...e, assumption: null })),
   );
-  return logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo });
+  return (await logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo })).replies;
 }
 
-/** Logs Food Entries as a Meal on the User's Day (or one `daysAgo`) and replies with them, the Day total and Budget. */
+/**
+ * Logs Food Entries as a Meal on the User's Day (or one `daysAgo`) and replies with them, the Day total and Budget.
+ * `saved` is false when the Meal was refused and nothing was logged.
+ */
 export async function logFoodEntries(
   deps: { db: Db },
   meal: { userId: number; foodEntries: FoodEntry[]; now: Date; daysAgo?: number },
-): Promise<Reply[]> {
+): Promise<{ replies: Reply[]; saved: boolean }> {
   const { db } = deps;
   const { foodEntries } = meal;
   const daysAgo = meal.daysAgo ?? 0;
-  if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
+  if (!foodEntries.every(isPlausible)) return { replies: [{ text: IMPLAUSIBLE_NUTRITION }], saved: false };
 
   const user = await ensureUser(db, meal.userId);
   const day = addDays(dayOf(meal.now, user.timeZone), -daysAgo);
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
   const logged = loggedFoodEntries(foodEntries, pastDay);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
+  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) {
+    return { replies: [{ text: TOO_MANY_FOODS }], saved: false };
+  }
 
   const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 
-  return [
-    {
-      text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
-      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
-    },
-  ];
+  return {
+    replies: [
+      {
+        text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
+        buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
+      },
+    ],
+    saved: true,
+  };
 }
 
 /**
@@ -96,7 +104,7 @@ export async function logFoodEntries(
  * non-negative numbers. Checked after Calories are worked out, so 4/4/9 on
  * absurd Macros is caught too.
  */
-function isPlausible(entry: FoodEntry): boolean {
+export function isPlausible(entry: FoodEntry): boolean {
   const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
   return values.every((v) => Number.isFinite(v) && v >= 0);
 }

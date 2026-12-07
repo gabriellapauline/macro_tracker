@@ -7,5 +7,7 @@ CREATE TABLE answered_questions (
   user_id      bigint NOT NULL REFERENCES users (telegram_id) ON DELETE CASCADE,
   food_entries jsonb NOT NULL,
   answered_at  timestamptz NOT NULL,
+  -- A Day named in the question ("yesterday"); the Meal is logged to it.
+  days_ago     integer NOT NULL DEFAULT 0,
   logged_at    timestamptz
 );

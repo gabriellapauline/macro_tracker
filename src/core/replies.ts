@@ -185,7 +185,7 @@ function shorten(text: string, max = 60): string {
 
 export const LOG_THIS_LABEL = "➕ Log this";
 export const ALREADY_LOGGED = "✅ Already logged, so nothing changed.";
-export const ANSWER_EXPIRED = "🤷 That answer has expired, so I logged nothing. Ask again or tell me what you ate.";
+export const ANSWER_EXPIRED = "🤷 I couldn't find that answer, so I logged nothing. Ask again or tell me what you ate.";
 export const ASK_ABOUT_FEWER_FOODS = "🙈 That's too many foods for one answer. Please ask about a few at a time.";
 
 /** What the bot does, for a message that is neither food nor a question. */

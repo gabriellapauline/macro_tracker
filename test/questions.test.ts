@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buttonTap, createRecordingTestBot, createTestBot, fakeOfficialFacts, privateText } from "./harness.ts";
+import { buttonTap, createRecordingTestBot, createTestBot, fakeOfficialFacts, privatePhoto, privateText } from "./harness.ts";
 
 const now = new Date("2026-12-04T05:00:00Z");
 
@@ -96,7 +96,29 @@ describe("nutrition questions", () => {
 
     const replies = await bot.handle(buttonTap(222, answer!.buttons![0]![0]!.data), now);
 
-    expect(replies).toEqual([{ text: "🤷 That answer has expired, so I logged nothing. Ask again or tell me what you ate." }]);
+    expect(replies).toEqual([{ text: "🤷 I couldn't find that answer, so I logged nothing. Ask again or tell me what you ate." }]);
+  });
+});
+
+describe("questions with a Day or a photo", () => {
+  it("logs Log this to the Day the question named", async () => {
+    const bot = await createTestBot({ "protein in tofu": { question: [tofu] } });
+    const [answer] = await bot.handle(privateText(111, "protein in tofu yesterday"), now);
+
+    const logged = await bot.handle(buttonTap(111, answer!.buttons![0]![0]!.data), now);
+
+    expect(logged[0]!.text).toMatch(/^Logged to yesterday, Thu 3 Dec:/);
+  });
+
+  it("answers a photo captioned with a question, logging nothing", async () => {
+    const bot = await createTestBot({ "how many calories is this?": { question: [tofu] }, egg: [egg] });
+    const image = { data: new Uint8Array([1]), mimeType: "image/jpeg" as const };
+
+    const replies = await bot.handle(privatePhoto(111, image, "how many calories is this?"), now);
+    const next = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies[0]!.text).toContain("📝 Nothing logged");
+    expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 });
 
