@@ -50,10 +50,10 @@ export async function logLabelPhoto(
   // The Meal path refuses a caption naming several Days; the label path doesn't second-guess it.
   if ("severalDays" in mention) return null;
   const reading = await readLabel(deps.model, { image: photo.image, text: mention.text });
-  // A new photo answers no question the bot asked about an earlier label. Cleared only once the
-  // read has been made, so a read that hit the daily limit leaves the question waiting.
-  await clearPendingLabel(deps.db, photo.userId);
+  // A photo that isn't a label is left to the caller, which also drops any question about an earlier label.
   if (!reading || isBlank(reading)) return null;
+  // A new label answers no question the bot asked about an earlier one.
+  await clearPendingLabel(deps.db, photo.userId);
   if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const name = nameOf(reading);
@@ -195,7 +195,7 @@ function nameOf(reading: LabelReading): string | null {
 
 /** A "label" with nothing on it to log, e.g. a blurry one read as all zeros. */
 function isBlank(reading: LabelReading): boolean {
-  return reading.protein === 0 && reading.carbohydrate === 0 && reading.fat === 0 && !reading.calories;
+  return reading.protein === 0 && reading.carbohydrate === 0 && reading.fat === 0 && reading.calories === null;
 }
 
 function isPlausibleReading(reading: LabelReading): boolean {

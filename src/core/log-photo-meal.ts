@@ -1,6 +1,7 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { logLabelPhoto } from "./label-photo.ts";
+import { clearPendingLabel } from "./label-store.ts";
 import { logMeal } from "./log-meal.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { ALBUM_FIRST_PHOTO_ONLY, COMMAND_HINT } from "./replies.ts";
@@ -43,9 +44,13 @@ export function createPhotoMealLogger() {
     // Downloaded only now, after the album is claimed: a failed download skips the album too.
     const image = await photo.loadImage();
     // A photo of a nutrition label is stored as an Official Source; anything else is a photo of food.
+    const labelReplies = await logLabelPhoto(deps, { userId: photo.userId, image, caption, now: photo.now });
     const replies =
-      (await logLabelPhoto(deps, { userId: photo.userId, image, caption, now: photo.now })) ??
+      labelReplies ??
       (await logMeal(deps, { userId: photo.userId, text: caption, image, now: photo.now }));
+    // A photo of food answers no question about an earlier label. Cleared after the Meal is logged,
+    // so a model call that hit the daily limit leaves the question waiting.
+    if (!labelReplies) await clearPendingLabel(deps.db, photo.userId);
     return photo.albumId === undefined ? replies : [...replies, { text: ALBUM_FIRST_PHOTO_ONLY }];
   };
 }

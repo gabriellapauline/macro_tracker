@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LabelReading } from "../src/core/model-port.ts";
-import { buttonTap, createTestBot, fakeOfficialFacts, privatePhoto, privateText, scriptedModel } from "./harness.ts";
+import { buttonTap, createRecordingTestBot, createTestBot, fakeOfficialFacts, privatePhoto, privateText, scriptedModel } from "./harness.ts";
 
 const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
 const now = new Date("2026-12-04T05:00:00Z");
@@ -216,6 +216,29 @@ describe("label photos", () => {
     const replies = await bot.handle(privatePhoto(111, photo), now);
 
     expect(replies[0]!.text).toContain("• Egg (1)");
+  });
+
+  it("logs a zero-calorie label like Coke Zero as a label", async () => {
+    const zero = { ...questBar, brand: "Coca-Cola", product: "Zero Sugar", serving: "1 can (330 ml)", protein: 0, carbohydrate: 0, fat: 0, calories: 0 };
+    const model = scriptedModel({}, {}, undefined, { "": zero });
+    const bot = await createTestBot({}, model);
+
+    const replies = await bot.handle(privatePhoto(111, photo), now);
+
+    expect(replies[0]!.text).toContain("• Coca-Cola Zero Sugar (1 can (330 ml)): 0p 0c 0f · 0 kcal (🏷️ label photo");
+  });
+
+  it("keeps a label waiting for a name when a food photo hits the daily limit", async () => {
+    const lunch = [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }];
+    const model = scriptedModel({ lunch }, {}, undefined, { "": unnamed });
+    const { bot } = await createRecordingTestBot({}, { model, modelCallsPerDay: 2 });
+    await bot.handle(privatePhoto(111, photo), now); // label read: call 1
+
+    const limited = await bot.handle(privatePhoto(111, photo, "lunch"), now); // label read: call 2, split: over the limit
+    const named = await bot.handle(privateText(111, "Quest protein bar"), now);
+
+    expect(limited[0]!.text).toContain("AI requests");
+    expect(named[0]!.text).toContain("• Quest protein bar");
   });
 
   it("logs a food photo as before when the photo isn't a label", async () => {
