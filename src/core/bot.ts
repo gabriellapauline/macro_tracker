@@ -2,6 +2,7 @@ import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
 import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
+import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
@@ -100,6 +101,8 @@ async function route(
   if (incoming.kind === "button") {
     const day = await showDayFromButton(deps, { userId: incoming.from.id, data: incoming.data, now });
     if (day) return day;
+    const logged = await logAnswer(deps, { userId: incoming.from.id, data: incoming.data, now });
+    if (logged) return logged;
     return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
   }
   if (incoming.kind === "photo") {

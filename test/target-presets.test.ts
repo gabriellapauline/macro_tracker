@@ -179,7 +179,7 @@ describe("Weekly Schedule", () => {
 
     const replies = await bot.handle(privateText(111, "tuesdays are pizza days"), mon);
 
-    expect(replies[0]!.text).toContain("couldn't find any food");
+    expect(replies[0]!.text).toMatch(/^👋 I track your macros/); // the Meal path, which found no food
   });
 
   it("explains when a /schedule command names a preset that doesn't exist", async () => {
@@ -339,7 +339,7 @@ describe("Day Override", () => {
 
     const replies = await bot.handle(privateText(111, "today is a good day"), mon);
 
-    expect(replies[0]!.text).toContain("couldn't find any food");
+    expect(replies[0]!.text).toMatch(/^👋 I track your macros/); // the Meal path, which found no food
   });
 });
 
@@ -429,7 +429,7 @@ describe("Day Override edge cases", () => {
 
     const replies = await bot.handle(privateText(111, "yesterday was rest"), tue);
 
-    expect(replies[0]!.text).toContain("couldn't find any food");
+    expect(replies[0]!.text).toMatch(/^👋 I track your macros/); // the Meal path, which found no food
   });
 
   it("applies a button to the Day its picker showed, even after midnight", async () => {
@@ -452,7 +452,7 @@ describe("Meals that look like presets", () => {
 
       const replies = await bot.handle(privateText(111, message), mon);
 
-      expect(replies[0]!.text).toContain("couldn't find any food");
+      expect(replies[0]!.text).toMatch(/^👋 I track your macros/); // the Meal path, which found no food
     },
   );
 

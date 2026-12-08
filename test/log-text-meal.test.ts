@@ -73,7 +73,7 @@ describe("logging a text Meal", () => {
     const replies = await bot.handle(privateText(111, "hi"), now);
     const next = await bot.handle(privateText(111, "egg"), now);
 
-    expect(replies).toEqual([{ text: "I couldn't find any food in that. Tell me what you ate, e.g. \"2 eggs and toast\"." }]);
+    expect(replies[0]!.text).toMatch(/^👋 I track your macros/);
     expect(next[0]!.text).toContain("Day total: 6p 0c 5f · 70 kcal");
   });
 
