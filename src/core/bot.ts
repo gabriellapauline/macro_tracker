@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
+import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
@@ -85,6 +86,9 @@ async function route(
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
   if (incoming.chat.type !== "private") return [];
+  if (incoming.kind === "button" && incoming.data.startsWith("tp:")) {
+    return handlePresetButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
   if (incoming.kind === "button") return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
   if (incoming.kind === "photo") {
     const { caption, albumId, loadImage } = incoming;
@@ -104,6 +108,8 @@ async function route(
   }
   const message = { userId: incoming.from.id, text: incoming.text, now };
   if (isTargetRequest(incoming.text)) return setTarget(deps, message);
+  const preset = await handlePresetMessage(deps, message);
+  if (preset) return preset;
   // Other commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
   if (incoming.text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
   return logMeal(deps, message);
