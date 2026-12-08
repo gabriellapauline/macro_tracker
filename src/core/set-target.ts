@@ -2,7 +2,9 @@ import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
+import { TARGET_FROM_PRESETS } from "./preset-replies.ts";
 import { TARGET_HOW_TO, targetSet } from "./replies.ts";
+import { presetTargetOn } from "./preset-store.ts";
 import { saveTarget, type Target } from "./target-store.ts";
 import { ensureUser } from "./users.ts";
 
@@ -35,6 +37,8 @@ export async function setTarget(
 
   const user = await ensureUser(deps.db, request.userId);
   const day = dayOf(request.now, user.timeZone);
+  // A preset decides the Day's Target; a plain Target would be hidden behind it.
+  if (await presetTargetOn(deps.db, user.id, day)) return [{ text: TARGET_FROM_PRESETS }];
   await saveTarget(deps.db, { userId: user.id, day, target, setAt: request.now });
   return [{ text: targetSet(day, target) }];
 }
@@ -168,7 +172,7 @@ function readAmounts(text: string): Amount[] {
  * Target under 1 kcal (shown as 0 kcal) is refused. Nothing but amounts and
  * separators may appear.
  */
-function parseTarget(text: string): Target | null {
+export function parseTarget(text: string): Target | null {
   if (!SEPARATORS.test(text.replace(AMOUNT, " "))) return null;
   const found: Partial<Target> = {};
   for (const { part, value } of readAmounts(text)) {

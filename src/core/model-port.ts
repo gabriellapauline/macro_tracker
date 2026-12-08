@@ -6,11 +6,13 @@ import type { Macros } from "./nutrition.ts";
  */
 export interface ModelPort {
   /**
-   * Split a Meal into Food Entries, each an Estimate. Empty if it isn't food.
-   * The Meal is a text description, or a photo of the food with its caption
+   * Read a message: a Meal to split into Food Entries (each an Estimate), a
+   * question about the nutrition of some Foods, or neither. One call tells
+   * them apart, so a question costs no more than a Meal.
+   * The message is a text description, or a photo of the food with its caption
    * as `text` ("" when there is no caption).
    */
-  splitMeal(input: { text: string; image?: MealImage }): Promise<FoodEntryEstimate[]>;
+  splitMeal(input: { text: string; image?: MealImage }): Promise<MealReading>;
   /**
    * Read a User's reply to an Edit as a new portion of the Food Entry, e.g.
    * "300g" after "1 plate". Only asked for replies the bot can't work out itself.
@@ -51,6 +53,15 @@ export type LabelReading = Macros & {
   /** Calories on that basis, or null when the label doesn't give them; then 4/4/9 applies. */
   calories: number | null;
 };
+
+/**
+ * What a message is, as the model reads it. A question carries the Foods it is
+ * about, each as an Estimate of the quantity asked about (or a typical serving).
+ */
+export type MealReading =
+  | { kind: "meal"; foodEntries: FoodEntryEstimate[] }
+  | { kind: "question"; foodEntries: FoodEntryEstimate[] }
+  | { kind: "other" };
 
 /**
  * A reply to an Edit, as the model reads it: a new portion, with the factor its

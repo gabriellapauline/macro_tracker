@@ -2,13 +2,17 @@ import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
 import { continueLabel, isLabelButton, skipLabelName } from "./label-photo.ts";
 import { clearPendingLabel } from "./label-store.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
+import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 import { isTargetRequest, setTarget } from "./set-target.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
+import { menuCommand, showDayFromButton, showView, viewRequest } from "./views.ts";
 
 type Chat = { type: "private" | "group" | "supergroup" | "channel" };
 
@@ -54,7 +58,14 @@ export type LocationShare = {
 export type InlineButton = { text: string; data: string };
 
 /** A message to the User, optionally with rows of inline buttons. */
-export type Reply = { text: string; buttons?: InlineButton[][] };
+export type Reply = {
+  text: string;
+  buttons?: InlineButton[][];
+  /** `text` is Telegram HTML (already escaped); plain text is sent unformatted. */
+  html?: boolean;
+  /** Replaces the message a tapped button was on, instead of sending a new one. */
+  replace?: boolean;
+};
 
 export interface BotCore {
   handle(incoming: Incoming, now: Date): Promise<Reply[]>;
@@ -69,6 +80,8 @@ export function createBotCore(deps: {
   model: ModelPort;
   /** Model-port calls each User may make per Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY. */
   modelCallsPerDay?: number;
+  /** HPB and USDA lookups for generic Foods; without it they stay Estimates. */
+  governmentDatabase?: GovernmentDatabasePort;
 }): BotCore {
   const modelLimit = createModelLimit(deps);
   // Remembers albums across messages; each message's model calls go through that message's counted port.
@@ -76,19 +89,30 @@ export function createBotCore(deps: {
   return {
     handle: (incoming, now) =>
       // Every model call a flow makes for this User counts against their daily limit.
-      modelLimit.run({ userId: incoming.from.id, now }, (deps) => route(deps, incoming, now, logPhotoMeal)),
+      modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
+        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal),
+      ),
   };
 }
 
 async function route(
-  deps: { db: Db; model: ModelPort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   incoming: Incoming,
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
   if (incoming.chat.type !== "private") return [];
+  if (incoming.kind === "button" && isLabelButton(incoming.data)) {
+    return skipLabelName(deps, { userId: incoming.from.id, now });
+  }
+  if (incoming.kind === "button" && incoming.data.startsWith("tp:")) {
+    return handlePresetButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
   if (incoming.kind === "button") {
-    if (isLabelButton(incoming.data)) return skipLabelName(deps, { userId: incoming.from.id, now });
+    const day = await showDayFromButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+    if (day) return day;
+    const logged = await logAnswer(deps, { userId: incoming.from.id, data: incoming.data, now });
+    if (logged) return logged;
     // Tapping Edit leaves a label waiting for a name behind, so the User's next message is the edit.
     await clearPendingLabel(deps.db, incoming.from.id);
     return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
@@ -102,19 +126,25 @@ async function route(
     return setTimeZoneByLocation(deps.db, { userId: incoming.from.id, latitude, longitude, shared, now });
   }
   // After an Edit tap, the next text message is the edit. A command cancels it and is handled below.
-  const { messageId, text } = incoming;
+  // The reply-keyboard buttons stand for their commands, and are routed before any model path.
+  const { messageId } = incoming;
+  const text = menuCommand(incoming.text) ?? incoming.text;
   // After a label photo without a name, the next text message is the name.
   const labelled = await continueLabel(deps, { userId: incoming.from.id, text, now });
   if (labelled) return labelled;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;
-  const timeZoneQuery = timeZoneCommand(incoming.text);
+  const timeZoneQuery = timeZoneCommand(text);
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });
   }
-  const message = { userId: incoming.from.id, text: incoming.text, now };
-  if (isTargetRequest(incoming.text)) return setTarget(deps, message);
+  const view = viewRequest(text);
+  if (view) return showView(deps, { userId: incoming.from.id, ...view, now });
+  const message = { userId: incoming.from.id, text, now };
+  if (isTargetRequest(text)) return setTarget(deps, message);
+  const preset = await handlePresetMessage(deps, message);
+  if (preset) return preset;
   // Other commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
-  if (incoming.text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
+  if (text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
   return logMeal(deps, message);
 }

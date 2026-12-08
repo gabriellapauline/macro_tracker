@@ -2,7 +2,7 @@ import type { Db } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { nameWords } from "./food-names.ts";
 import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
-import { isPlausible, logFoodEntries } from "./log-meal.ts";
+import { isPlausible, logFoodEntries } from "./log-food-entries.ts";
 import { ModelLimitReached } from "./model-limit.ts";
 import { type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
@@ -137,12 +137,12 @@ export async function skipLabelName(deps: { db: Db }, request: { userId: number;
   const taken = await takePendingLabel(deps.db, request.userId);
   if (!taken || isExpired(taken.receivedAt, request.now)) return [{ text: LABEL_NOT_WAITING }];
   const entry = labelEntry(taken.reading, UNNAMED_LABEL_FOOD);
-  return logFoodEntries(deps.db, {
+  return (await logFoodEntries(deps, {
     userId: request.userId,
     foodEntries: [{ ...entry, labelPhotoAt: taken.receivedAt }],
     daysAgo: taken.daysAgo,
     now: request.now,
-  });
+  }))!;
 }
 
 /** Stores the label under `name` as a shared Official Source and logs a Food Entry backed by it. */
@@ -174,7 +174,7 @@ async function logLabel(
         officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt },
       }
     : { ...labelEntry(reading, name), labelPhotoAt: label.now };
-  return logFoodEntries(db, { userId: label.userId, foodEntries: [entry], daysAgo: label.daysAgo, now: label.now });
+  return (await logFoodEntries(deps, { userId: label.userId, foodEntries: [entry], daysAgo: label.daysAgo, now: label.now }))!;
 }
 
 /** A label's Nutrition Facts as they are stored: per serving whenever the serving's weight is known. */

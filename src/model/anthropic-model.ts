@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { FoodEntryEstimate, LabelReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
+import type { LabelReading, MealReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
   matchSearchedUrl,
@@ -13,7 +13,7 @@ import {
 } from "./official-facts.ts";
 import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
-import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
+import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
 const MODEL = "claude-haiku-5-5";
 
@@ -22,7 +22,7 @@ const MAX_SEARCH_CONTINUATIONS = 3;
 
 export function createAnthropicModel(client = new Anthropic()): ModelPort {
   return {
-    async splitMeal({ text, image }): Promise<FoodEntryEstimate[]> {
+    async splitMeal({ text, image }): Promise<MealReading> {
       const content: string | Anthropic.ContentBlockParam[] = image
         ? [
             {
@@ -42,7 +42,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       });
       if (response.stop_reason === "refusal") throw new Error("The model declined to estimate this Meal");
       if (!response.parsed_output) throw new Error(`Model returned no parseable output (stop_reason: ${response.stop_reason})`);
-      return response.parsed_output.foodEntries;
+      return toMealReading(response.parsed_output);
     },
 
     /**

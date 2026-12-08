@@ -2,16 +2,29 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
+import type { GovernmentDatabasePort, GovernmentFacts } from "../src/core/government-database-port.ts";
 import type {
   FoodEntryEstimate,
   LabelReading,
   MealImage,
+  MealReading,
   ModelPort,
   OfficialFacts,
   PortionReading,
 } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
+
+/**
+ * What the fake model says to a message: Food Entries (none means it isn't
+ * food), or `{ question }` with the Foods a nutrition question is about.
+ */
+export type Script = Record<string, FoodEntryEstimate[] | { question: FoodEntryEstimate[] }>;
+
+function reading(scripted: Script[string]): MealReading {
+  if ("question" in scripted) return { kind: "question", foodEntries: scripted.question };
+  return scripted.length === 0 ? { kind: "other" } : { kind: "meal", foodEntries: scripted };
+}
 
 /**
  * A fake model port that answers from a script keyed by the message text (a
@@ -22,7 +35,7 @@ import { migrate } from "../src/db/migrate.ts";
  * scripted label is a photo of food). Every label read is recorded in `labelReads`.
  */
 export function scriptedModel(
-  script: Record<string, FoodEntryEstimate[]>,
+  script: Script,
   portions: Record<string, PortionReading> = {},
   officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
   labels: Record<string, LabelReading> = {},
@@ -38,9 +51,9 @@ export function scriptedModel(
     },
     async splitMeal(input) {
       calls.push(input);
-      const foodEntries = script[input.text];
-      if (!foodEntries) throw new Error(`No scripted answer for: ${input.text}`);
-      return foodEntries;
+      const scripted = script[input.text];
+      if (!scripted) throw new Error(`No scripted answer for: ${input.text}`);
+      return reading(scripted);
     },
     async readPortion({ reply }) {
       const reading = portions[reply];
@@ -71,6 +84,29 @@ export function fakeOfficialFacts(script: Record<string, OfficialFacts | null>):
   };
 }
 
+export type FakeGovernmentDatabase = GovernmentDatabasePort & {
+  /** Every name the bot looked up, in order. */
+  lookups: string[];
+};
+
+/**
+ * A fake government database port, answering from a script keyed by Food name
+ * (the Food's entries in each database) and recording each lookup. A name
+ * without a script has no entries; a script value of `Error` makes the lookup fail.
+ */
+export function fakeGovernmentDatabase(script: Record<string, GovernmentFacts[] | Error>): FakeGovernmentDatabase {
+  const lookups: string[] = [];
+  return {
+    lookups,
+    async lookUp({ name }) {
+      lookups.push(name);
+      const answer = script[name] ?? [];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+}
+
 /** A fresh, real (in-process) Postgres with the extensions the migrations need. */
 export function testDatabase() {
   return fromPGlite(new PGlite({ extensions: { pg_trgm } }));
@@ -81,14 +117,15 @@ export function testDatabase() {
  * The second argument is a model to use instead, or a fake web search for the scripted model.
  */
 export async function createTestBot(
-  script: Record<string, FoodEntryEstimate[]>,
-  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts },
+  script: Script,
+  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts; governmentDatabase?: GovernmentDatabasePort },
 ) {
   const model =
     modelOrSearch && "splitMeal" in modelOrSearch
       ? modelOrSearch
       : scriptedModel(script, {}, modelOrSearch?.officialFacts);
-  return (await createRecordingTestBot(script, { model })).bot;
+  const governmentDatabase = modelOrSearch && !("splitMeal" in modelOrSearch) ? modelOrSearch.governmentDatabase : undefined;
+  return (await createRecordingTestBot(script, { model, governmentDatabase })).bot;
 }
 
 /**
@@ -97,15 +134,20 @@ export async function createTestBot(
  * `model` replaces the scripted model built from `script`.
  */
 export async function createRecordingTestBot(
-  script: Record<string, FoodEntryEstimate[]>,
-  options: { model?: ModelPort; modelCallsPerDay?: number } = {},
+  script: Script,
+  options: { model?: ModelPort; modelCallsPerDay?: number; governmentDatabase?: GovernmentDatabasePort } = {},
 ) {
   const db = testDatabase();
   onTestFinished(() => db.close());
   await migrate(db);
   const modelCalls: { method: string; args: unknown[] }[] = [];
   const model = recording(options.model ?? scriptedModel(script), modelCalls);
-  return { bot: createBotCore({ db, model, modelCallsPerDay: options.modelCallsPerDay }), modelCalls };
+  return { bot: createBotCore({
+      db,
+      model,
+      modelCallsPerDay: options.modelCallsPerDay,
+      governmentDatabase: options.governmentDatabase,
+    }), modelCalls };
 }
 
 /** Records every method call on `model`, whatever methods the port grows. */

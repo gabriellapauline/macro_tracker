@@ -1,6 +1,7 @@
 import type { Queryable } from "../db/db.ts";
-import { isSameFood, nameWords } from "./food-names.ts";
+import { isSameFood, nameWords, singular } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
+import { preferredSource, type SourceKind } from "./source-preference.ts";
 
 /**
  * The nutrition knowledge store (ADR-0001). It holds only Official Sources,
@@ -12,8 +13,8 @@ import type { Macros } from "./nutrition.ts";
 /** Nutrition Facts for one stated serving of a Food, from an Official Source. */
 export type OfficialSource = Macros & {
   id: string;
-  /** What kind of source it is; the date it was retrieved is `retrievedAt`. */
-  kind: OfficialSourceKind;
+  /** What kind of Official Source it is; a Nutrition Correction is never stored here. The date it was retrieved is `retrievedAt`. */
+  kind: StoredKind;
   /** The full name, brand first, e.g. "McDonald's Big Mac". */
   foodName: string;
   /** The name without the brand, e.g. "Big Mac". */
@@ -33,14 +34,14 @@ export type OfficialSource = Macros & {
   retrievedAt: Date;
 };
 
-export type OfficialSourceKind = "brand" | "label_photo";
+export type StoredKind = Exclude<SourceKind, "correction">;
 
 /** How many of the most similar stored names are checked word by word. */
 const CANDIDATES = 20;
 
 type Row = {
   id: string;
-  kind: OfficialSourceKind;
+  kind: StoredKind;
   food_name: string;
   product: string;
   serving: string;
@@ -58,13 +59,21 @@ type Row = {
 const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at`;
 
 /**
- * The stored brand, restaurant or label photo Official Source for the Food called `name`,
+ * The stored Official Source for the Food called `name`,
  * matched against its full name or its name without the brand ("Big Mac" for
  * "McDonald's Big Mac"), tolerating typos but not a different word (see
  * food-names.ts). Postgres finds the most similar names with as many words by
  * trigram similarity; each is then checked word by word, most similar first.
  */
-export async function findOfficialSource(db: Queryable, name: string): Promise<OfficialSource | null> {
+export async function findOfficialSource(
+  db: Queryable,
+  name: string,
+  /**
+   * Which kinds of source may match. Brand facts are per serving as sold and
+   * government database facts per 100 g, so a caller wants one or the other.
+   */
+  kinds: readonly StoredKind[] = ["brand"],
+): Promise<OfficialSource | null> {
   const words = nameWords(name);
   if (words.length === 0) return null;
   const { rows } = await db.query<Row>(
@@ -75,20 +84,32 @@ export async function findOfficialSource(db: Queryable, name: string): Promise<O
                 CASE WHEN cardinality(string_to_array(s.product_key, ' ')) = $2 THEN similarity(s.product_key, $1) ELSE 0 END
               ) AS score
          FROM official_sources s
-        WHERE s.kind IN ('brand', 'label_photo') AND (s.name_key % $1 OR s.product_key % $1)
+        WHERE s.kind = ANY($4::text[]) AND (s.name_key % $1 OR s.product_key % $1)
      )
      SELECT ${COLUMNS} FROM scored
       WHERE score > 0
       ORDER BY score DESC, retrieved_at DESC, id DESC
       LIMIT $3`,
-    [words.join(" "), words.length, CANDIDATES],
+    [words.join(" "), words.length, CANDIDATES, [...kinds]],
   );
-  // Among the names that are this Food, the newest source wins (ADR-0001).
+  // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
+  // Newest id first, so of two sources equal in every way the later stored wins.
   const matches = rows
-    .filter((row) => isSameFood(name, { fullName: row.food_name, product: row.product }))
+    .filter((row) => isSameName(name, row))
     .map(fromRow)
-    .sort((a, b) => b.retrievedAt.getTime() - a.retrievedAt.getTime() || Number(b.id) - Number(a.id));
-  return matches[0] ?? null;
+    .sort((a, b) => Number(b.id) - Number(a.id));
+  return preferredSource(matches.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
+}
+
+/**
+ * Brand names and label photos' names tolerate typos (see isSameFood). A government database's Food is
+ * stored under the generic name it was looked up by, where one letter makes
+ * another Food ("roast", "toast"), so only the same words match, in singular or plural.
+ */
+function isSameName(name: string, row: Row): boolean {
+  if (row.kind === "brand" || row.kind === "label_photo") return isSameFood(name, { fullName: row.food_name, product: row.product });
+  const key = (text: string) => nameWords(text).map(singular).join(" ");
+  return key(name) === key(row.food_name);
 }
 
 /**
@@ -99,6 +120,10 @@ export async function findOfficialSource(db: Queryable, name: string): Promise<O
  */
 export async function saveOfficialSource(
   db: Queryable,
+  /**
+   * `kind` is "brand" unless given: a label photo is stored as "label_photo", a government database's
+   * facts as "hpb" or "usda". `basis` is "serving" and `servingSize` null unless given.
+   */
   source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize"> &
     Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize">>,
 ): Promise<OfficialSource | null> {

@@ -1,6 +1,6 @@
 import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import type { FoodEntryEstimate, LabelReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
+import type { LabelReading, MealReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
   OfficialFactsAnswer,
@@ -11,7 +11,7 @@ import {
 } from "./official-facts.ts";
 import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
-import { MealEstimate, SPLIT_MEAL_SYSTEM } from "./split-meal.ts";
+import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
 /** Stable and free on the Gemini API free tier, where Google may use inputs to improve its products. */
 const MODEL = "gemini-3.5-flash-lite";
@@ -33,7 +33,7 @@ const portionOutputJsonSchema = z.toJSONSchema(PortionOutput);
 export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
   const ai = new GoogleGenAI({ apiKey });
   return {
-    async splitMeal({ text, image }): Promise<FoodEntryEstimate[]> {
+    async splitMeal({ text, image }): Promise<MealReading> {
       const contents: ContentListUnion = image
         ? [
             { inlineData: { mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") } },
@@ -52,7 +52,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       });
       const output = response.text;
       if (!output) throw new Error("Gemini returned no text");
-      return MealEstimate.parse(JSON.parse(output)).foodEntries;
+      return toMealReading(MealEstimate.parse(JSON.parse(output)));
     },
 
     /**

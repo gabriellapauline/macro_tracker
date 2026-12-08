@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { findOfficialSource, saveOfficialSource } from "../src/core/knowledge-store.ts";
+import { migrate } from "../src/db/migrate.ts";
 import type { LabelReading } from "../src/core/model-port.ts";
-import { buttonTap, createRecordingTestBot, createTestBot, fakeOfficialFacts, privatePhoto, privateText, scriptedModel } from "./harness.ts";
+import { buttonTap, createRecordingTestBot, createTestBot, fakeOfficialFacts, privatePhoto, privateText, scriptedModel, testDatabase } from "./harness.ts";
 
 const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
 const now = new Date("2026-12-04T05:00:00Z");
@@ -388,4 +390,72 @@ describe("label photos", () => {
       expect(replies[0]!.text).toContain("• Oat Crunch Bar (80 g): 8p 40c 16f · 320 kcal");
     });
   });
+
+  describe("beside the other Official Sources", () => {
+    it("ranks a label photo above a brand's published facts of the same day, as ADR-0001 says", async () => {
+      const db = testDatabase();
+      onTestFinished(() => db.close());
+      await migrate(db);
+      const base = { foodName: "Quest Bar", product: "Quest Bar", serving: "1 bar", protein: 20, carbohydrate: 20, fat: 8, calories: 200 };
+      const day = new Date("2026-12-04T09:00:00Z");
+      await saveOfficialSource(db, { ...base, kind: "brand", url: "https://quest.example/bar", retrievedAt: new Date("2026-12-04T10:00:00Z") });
+      await saveOfficialSource(db, { ...base, kind: "label_photo", url: null, protein: 21, retrievedAt: day });
+
+      const found = await findOfficialSource(db, "Quest Bar", ["brand", "label_photo"]);
+
+      expect(found?.kind).toBe("label_photo");
+    });
+
+    it("reuses an older stored label photo without searching, citing its own date", async () => {
+      const search = fakeOfficialFacts({
+        "Quest Chocolate Chip Cookie Dough Protein Bar": {
+          brand: "Quest",
+          product: "Chocolate Chip Cookie Dough Protein Bar",
+          serving: "1 bar (60 g)",
+          protein: 20,
+          carbohydrate: 22,
+          fat: 9,
+          calories: 210,
+          url: "https://quest.example/cookie-dough",
+        },
+      });
+      const model = scriptedModel({ "quest bar": [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] }, {}, search, { "": questBar });
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), new Date("2026-01-04T05:00:00Z"));
+      const fresh = await bot.handle(privateText(222, "quest bar"), now);
+
+      expect(search.searches).toEqual([]);
+      expect(fresh[0]!.text).toContain("label photo, Sun 4 Jan");
+    });
+
+    it("cites a label photo in an answer to a question, and when the answer is logged later", async () => {
+      const model = scriptedModel(
+        { "protein in a quest bar?": { question: [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] } },
+        {},
+        fakeOfficialFacts({}),
+        { "": questBar },
+      );
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const answer = await bot.handle(privateText(222, "protein in a quest bar?"), now);
+      expect(answer[0]!.text).toContain("📎 Source: 🏷️ label photo, Fri 4 Dec · 1 serving = 60 g");
+
+      const logged = await bot.handle(buttonTap(222, answer[0]!.buttons![0]![0]!.data), now);
+      expect(logged[0]!.text).toContain("(🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)");
+    });
+
+    it("still answers a photo captioned with a question when the photo isn't a label", async () => {
+      const bot = await createTestBot({ "how much protein is in this?": { question: [barEstimate("Egg")] } });
+
+      const replies = await bot.handle(privatePhoto(111, photo, "how much protein is in this?"), now);
+
+      expect(replies[0]!.text).toContain("📝 Nothing logged");
+    });
+
+    it("uses a button prefix of its own", () => {
+      for (const other of ["tp:", "day:", "log:", "edit:"]) expect("label:skip".startsWith(other)).toBe(false);
+    });
+  });
 });
+

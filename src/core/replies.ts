@@ -49,13 +49,18 @@ export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay, t
   ].join("\n");
 }
 
+/** "🏷️ label photo, Fri 4 Dec · 1 serving = 40 g" for a Food Entry backed by a label photo, else null. */
+function labelPhotoCitation(entry: FoodEntry, timeZone: string): string | null {
+  const photoDate = entry.officialSource?.kind === "label_photo" ? entry.officialSource.retrievedAt : entry.labelPhotoAt;
+  if (!photoDate) return null;
+  const serving = entry.servingSize ? ` · 1 serving = ${entry.servingSize.amount} ${entry.servingSize.unit}` : "";
+  return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
+}
+
 /** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
 function provenance(entry: FoodEntry, timeZone: string): string {
-  const photoDate = entry.officialSource?.kind === "label_photo" ? entry.officialSource.retrievedAt : entry.labelPhotoAt;
-  if (photoDate) {
-    const serving = entry.servingSize ? ` · 1 serving = ${entry.servingSize.amount} ${entry.servingSize.unit}` : "";
-    return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
-  }
+  const photo = labelPhotoCitation(entry, timeZone);
+  if (photo) return photo;
   return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
 }
 
@@ -199,4 +204,47 @@ export function severalFoodsMatch(named: string): string {
 /** Keeps the User's own words short when echoing them back, so a reply stays within Telegram's limit. */
 function shorten(text: string, max = 60): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+// Nutrition questions and other messages
+
+export const LOG_THIS_LABEL = "➕ Log this";
+export const ALREADY_LOGGED = "✅ Already logged, so nothing changed.";
+export const ANSWER_EXPIRED = "🤷 I couldn't find that answer, so I logged nothing. Ask again or tell me what you ate.";
+export const ASK_ABOUT_FEWER_FOODS = "🙈 That's too many foods for one answer. Please ask about a few at a time.";
+
+/** What the bot does, for a message that is neither food nor a question. */
+export const OTHER_HINT = [
+  "👋 I track your macros. You can:",
+  '• 🍳 Tell me what you ate, e.g. "2 eggs and toast"',
+  "• 📷 Send a photo of your food",
+  '• ❓ Ask about a food, e.g. "how much protein is in tofu?"',
+].join("\n");
+
+/** The answer to a nutrition question: each Food's Macros, its source, and that nothing was logged. */
+export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay, timeZone = DEFAULT_TIME_ZONE): string {
+  const foods = foodEntries.map((entry) =>
+    [
+      `🔎 ${entry.name} (${entry.quantity})`,
+      `🥩 Protein: ${grams(entry.protein)} g`,
+      `🍞 Carbs: ${grams(entry.carbohydrate)} g`,
+      `🧈 Fat: ${grams(entry.fat)} g`,
+      `🔥 Calories: ${Math.round(entry.calories)} kcal`,
+      answerSource(entry, timeZone),
+    ].join("\n"),
+  );
+  const logsTo = pastDay ? ` It will log to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}.` : "";
+  return [...foods.flatMap((food) => [food, ""]), `📝 Nothing logged. Ate it? Tap below.${logsTo}`].join("\n");
+}
+
+/** Where a question's answer comes from: the Official Source's link, its label photo and date, or none. */
+function answerSource(entry: FoodEntry, timeZone: string): string {
+  const photo = labelPhotoCitation(entry, timeZone);
+  if (photo) return `📎 Source: ${photo}`;
+  return entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found";
+}
+
+/** Whole grams, or one decimal for small amounts such as 0.4 g. */
+function grams(amount: number): number {
+  return Number(amount.toFixed(amount < 10 ? 1 : 0));
 }

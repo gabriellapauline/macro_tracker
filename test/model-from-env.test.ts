@@ -5,7 +5,10 @@ import { modelFromEnv, type ModelProviders } from "../src/model/model-from-env.t
 /** A model port whose every method reports which provider answered. */
 function labelled(provider: string): ModelPort {
   return {
-    splitMeal: async () => [{ name: provider, quantity: "1", protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
+    splitMeal: async () => ({
+      kind: "meal",
+      foodEntries: [{ name: provider, quantity: "1", protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
+    }),
     readPortion: async () => ({ kind: "unclear" }),
     readLabel: async () => null,
     findOfficialFacts: async () => ({
@@ -27,7 +30,8 @@ const providers: ModelProviders = {
 };
 
 async function whoAnswers(model: ModelPort) {
-  const [entry] = await model.splitMeal({ text: "a big mac" });
+  const reading = await model.splitMeal({ text: "a big mac" });
+  const entry = reading.kind === "meal" ? reading.foodEntries[0] : undefined;
   const facts = await model.findOfficialFacts({ name: "Big Mac" });
   return { meals: entry?.name, search: facts?.brand };
 }
