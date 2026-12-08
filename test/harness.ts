@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
+import type { GovernmentDatabasePort, GovernmentFacts } from "../src/core/government-database-port.ts";
 import type {
   FoodEntryEstimate,
   MealImage,
@@ -73,6 +74,29 @@ export function fakeOfficialFacts(script: Record<string, OfficialFacts | null>):
   };
 }
 
+export type FakeGovernmentDatabase = GovernmentDatabasePort & {
+  /** Every name the bot looked up, in order. */
+  lookups: string[];
+};
+
+/**
+ * A fake government database port, answering from a script keyed by Food name
+ * (the Food's entries in each database) and recording each lookup. A name
+ * without a script has no entries; a script value of `Error` makes the lookup fail.
+ */
+export function fakeGovernmentDatabase(script: Record<string, GovernmentFacts[] | Error>): FakeGovernmentDatabase {
+  const lookups: string[] = [];
+  return {
+    lookups,
+    async lookUp({ name }) {
+      lookups.push(name);
+      const answer = script[name] ?? [];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+}
+
 /** A fresh, real (in-process) Postgres with the extensions the migrations need. */
 export function testDatabase() {
   return fromPGlite(new PGlite({ extensions: { pg_trgm } }));
@@ -84,13 +108,14 @@ export function testDatabase() {
  */
 export async function createTestBot(
   script: Script,
-  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts },
+  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts; governmentDatabase?: GovernmentDatabasePort },
 ) {
   const model =
     modelOrSearch && "splitMeal" in modelOrSearch
       ? modelOrSearch
       : scriptedModel(script, {}, modelOrSearch?.officialFacts);
-  return (await createRecordingTestBot(script, { model })).bot;
+  const governmentDatabase = modelOrSearch && !("splitMeal" in modelOrSearch) ? modelOrSearch.governmentDatabase : undefined;
+  return (await createRecordingTestBot(script, { model, governmentDatabase })).bot;
 }
 
 /**
@@ -100,14 +125,19 @@ export async function createTestBot(
  */
 export async function createRecordingTestBot(
   script: Script,
-  options: { model?: ModelPort; modelCallsPerDay?: number } = {},
+  options: { model?: ModelPort; modelCallsPerDay?: number; governmentDatabase?: GovernmentDatabasePort } = {},
 ) {
   const db = testDatabase();
   onTestFinished(() => db.close());
   await migrate(db);
   const modelCalls: { method: string; args: unknown[] }[] = [];
   const model = recording(options.model ?? scriptedModel(script), modelCalls);
-  return { bot: createBotCore({ db, model, modelCallsPerDay: options.modelCallsPerDay }), modelCalls };
+  return { bot: createBotCore({
+      db,
+      model,
+      modelCallsPerDay: options.modelCallsPerDay,
+      governmentDatabase: options.governmentDatabase,
+    }), modelCalls };
 }
 
 /** Records every method call on `model`, whatever methods the port grows. */

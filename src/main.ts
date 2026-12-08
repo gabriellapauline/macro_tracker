@@ -3,6 +3,7 @@ import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
+import { governmentDatabasesFromEnv } from "./government/government-databases.ts";
 import { modelFromEnv } from "./model/model-from-env.ts";
 import { runConfigFromEnv } from "./run-config.ts";
 import { createTelegramBot } from "./telegram/adapter.ts";
@@ -55,13 +56,16 @@ async function localDb(): Promise<Db> {
 }
 // Checked before migrating, so a bad provider setting fails before touching the database.
 const model = modelFromEnv();
+// Databases without a key are skipped; with none, generic Foods are Estimates.
+const governmentDatabase = governmentDatabasesFromEnv();
+if (!governmentDatabase) console.warn("USDA_API_KEY is not set: generic Foods will be Estimates");
 // Runs on every start, so a deploy migrates before it takes updates; the lock
 // makes two instances starting together safe.
 await migrate(db);
 
 const bot = createTelegramBot(
   config.telegramBotToken,
-  createBotCore({ db, model, modelCallsPerDay: config.modelCallsPerDay }),
+  createBotCore({ db, model, modelCallsPerDay: config.modelCallsPerDay, governmentDatabase }),
 );
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.

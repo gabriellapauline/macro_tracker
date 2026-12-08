@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { logMeal } from "./log-meal.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { ALBUM_FIRST_PHOTO_ONLY, COMMAND_HINT } from "./replies.ts";
@@ -28,7 +29,10 @@ export function createPhotoMealLogger() {
   /** Album id → when its first photo arrived. In memory: a restart mid-album is rare and only risks a second log. */
   const albumsSeen = new Map<string, number>();
 
-  return async function logPhotoMeal(deps: { db: Db; model: ModelPort }, photo: PhotoMeal): Promise<Reply[]> {
+  return async function logPhotoMeal(
+    deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
+    photo: PhotoMeal,
+  ): Promise<Reply[]> {
     const caption = photo.caption?.trim() ?? "";
     if (photo.albumId !== undefined) {
       forgetOldAlbums(albumsSeen, photo.now);

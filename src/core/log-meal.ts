@@ -1,5 +1,6 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { logFoodEntries } from "./log-food-entries.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { answerQuestion } from "./nutrition-question.ts";
@@ -16,7 +17,7 @@ const MAX_FOOD_ENTRIES = 50;
 
 /** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
 export async function logMeal(
-  deps: { db: Db; model: ModelPort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   meal: { userId: number; text: string; image?: MealImage; now: Date },
 ): Promise<Reply[]> {
   const { model } = deps;

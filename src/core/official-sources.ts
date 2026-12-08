@@ -1,9 +1,14 @@
 import type { Db } from "../db/db.ts";
-import { isSameFood, nameWords } from "./food-names.ts";
+import { isSameFood, nameWords, singular } from "./food-names.ts";
+import type { GovernmentDatabasePort, GovernmentFacts } from "./government-database-port.ts";
+import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
-import { caloriesFromMacros } from "./nutrition.ts";
+import { caloriesFromMacros, type Macros } from "./nutrition.ts";
+
+/** No single Food Entry weighs more than this; a model saying otherwise has misread the quantity (e.g. kg as g). */
+const MAX_GRAMS = 3000;
 
 /** At most this many web searches per Meal; further unknown Foods stay Estimates. */
 const MAX_SEARCHES_PER_MEAL = 3;
@@ -14,14 +19,17 @@ const SEARCH_TIMEOUT_MS = 45_000;
  * Backs each branded or restaurant Food Entry with an Official Source: a
  * stored one if its name matches, otherwise the brand's or restaurant's own
  * published Nutrition Facts found by web search, which are then stored for
- * every User. Anything left is an Estimate, which is never stored (ADR-0001).
- * Generic Foods stay Estimates here; government databases come separately.
+ * every User. Generic Foods, whose weight is known, are looked up in the
+ * government databases instead (free, so no web search is spent on them).
+ * Anything left is an Estimate, which is never stored (ADR-0001).
  */
 export async function resolveFoodEntries(
-  deps: { db: Db; model: ModelPort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   estimates: FoodEntryEstimate[],
 ): Promise<FoodEntry[]> {
   const { db, model } = deps;
+  // Started first and awaited last, so a slow government database doesn't add to the web searches' time.
+  const governmentLookups = lookUpGenericFoods(deps, estimates);
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
   const names = new Map<string, string>();
@@ -45,10 +53,43 @@ export async function resolveFoodEntries(
     }),
   );
 
+  const governmentSources = await governmentLookups;
   return estimates.map((estimate) => {
+    const governmentFacts = governmentSources.get(governmentKeyOf(estimate.name));
+    const fromDatabase = canHaveGovernmentSource(estimate) && governmentFacts ? fromGovernmentSource(governmentFacts, estimate) : null;
+    if (fromDatabase) return fromDatabase;
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     return source ? fromOfficialSource(source, estimate) : fromEstimate(estimate);
   });
+}
+
+/** Generic Foods with a known weight, since the databases give facts per 100 g. */
+function canHaveGovernmentSource(estimate: FoodEntryEstimate): boolean {
+  const { kind, grams } = estimate;
+  const known = typeof grams === "number" && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS;
+  return (kind === undefined || kind === "generic") && known;
+}
+
+/** Looked up once per name as spelled for matching, so spellings of one Food share a lookup. */
+async function lookUpGenericFoods(
+  deps: { db: Db; governmentDatabase?: GovernmentDatabasePort },
+  estimates: FoodEntryEstimate[],
+): Promise<Map<string, OfficialSource>> {
+  const names = new Map<string, FoodEntryEstimate>();
+  for (const estimate of estimates) {
+    const key = governmentKeyOf(estimate.name);
+    if (canHaveGovernmentSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate);
+  }
+  const sources = new Map<string, OfficialSource>();
+  const liveLookups = { left: MAX_LOOKUPS_PER_MEAL };
+  await Promise.all(
+    [...names].map(async ([key, estimate]) => {
+      const accept = (facts: GovernmentFacts) => isCredible(scaledCalories(facts, estimate), estimateCalories(estimate));
+      const source = await governmentSource(deps, estimate.name, { accept, liveLookups });
+      if (source) sources.set(key, source);
+    }),
+  );
+  return sources;
 }
 
 /** Branded and restaurant Foods eaten in a countable number of servings as sold. */
@@ -87,6 +128,11 @@ async function search(model: ModelPort, name: string): Promise<OfficialFacts | n
     clearTimeout(timer);
   }
   return facts && isPlausible(facts) ? facts : null;
+}
+
+/** Like keyOf, with plurals folded: "apple" and "apples" are one Food in the databases. */
+function governmentKeyOf(name: string): string {
+  return nameWords(name).map(singular).join(" ");
 }
 
 function keyOf(name: string): string {
@@ -176,6 +222,38 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     assumption: estimate.assumption ?? null,
     officialSource: { id: source.id, url: source.url },
   };
+}
+
+/** A government database's facts per 100 g, scaled to the weight eaten. Named as the User said it. */
+function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
+  const per100g = estimate.grams! / 100;
+  const calories = scaledCalories(source, estimate);
+  // A wrong weight or a loosely matching entry would pass as source-backed; the Estimate is the better answer.
+  if (!isCredible(calories, estimateCalories(estimate))) return null;
+  return {
+    name: estimate.name,
+    quantity: estimate.quantity,
+    protein: source.protein * per100g,
+    carbohydrate: source.carbohydrate * per100g,
+    fat: source.fat * per100g,
+    calories,
+    assumption: estimate.assumption ?? null,
+    officialSource: { id: source.id, url: source.url },
+  };
+}
+
+/** The Calories of the weight eaten, from a source's facts per 100 g. */
+function scaledCalories(source: { calories: number | null } & Macros, estimate: FoodEntryEstimate): number {
+  return (source.calories ?? caloriesFromMacros(source)) * (estimate.grams! / 100);
+}
+
+function estimateCalories(estimate: FoodEntryEstimate): number {
+  return estimate.calories ?? caloriesFromMacros(estimate);
+}
+
+/** Within a factor of 3 of the model's own Estimate, give or take 50 kcal for foods with next to no Calories. */
+function isCredible(calories: number, estimated: number): boolean {
+  return Number.isFinite(estimated) && calories <= estimated * 3 + 50 && calories >= estimated / 3 - 50;
 }
 
 function fromEstimate(estimate: FoodEntryEstimate): FoodEntry {

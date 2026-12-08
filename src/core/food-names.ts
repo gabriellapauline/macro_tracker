@@ -15,6 +15,19 @@ export function nameWords(name: string): string[] {
   return key === "" ? [] : key.split(" ");
 }
 
+/** One form for singular and plural, also for -y and -ie words: "berries", "berry"; "cookies", "cookie". */
+export function singular(word: string): string {
+  return stem(word).replace(/ie$/, "y");
+}
+
+function stem(word: string): string {
+  if (word.length <= 3) return word;
+  if (word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (/(ches|shes|sses|xes|oes)$/.test(word)) return word.slice(0, -2);
+  if (word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+}
+
 /**
  * True when `name` is the Food called `fullName` (brand first, e.g.
  * "McDonald's Big Mac") or, without the brand, `product` (e.g. "Big Mac"):

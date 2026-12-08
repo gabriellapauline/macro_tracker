@@ -64,6 +64,11 @@ export type FoodEntryEstimate = Macros & {
   kind?: FoodKind;
   /** How many servings as sold (one bar, one can, one burger) were eaten, e.g. 2 or 0.5. One when absent. */
   servings?: number | null;
+  /**
+   * The weight in grams of the whole quantity eaten, for generic Foods, so a
+   * government database's per-100 g facts can be scaled to it. Null or absent when unknown.
+   */
+  grams?: number | null;
 };
 
 export type FoodKind = "generic" | "branded" | "restaurant";
