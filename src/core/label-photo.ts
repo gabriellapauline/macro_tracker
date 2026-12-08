@@ -118,6 +118,8 @@ function labelNameButton(): InlineButton {
  * new Meal, not a product's name. "5 Hour Energy" and "7 Up" are names.
  */
 function looksLikeMeal(text: string): boolean {
+  // A question is no name either.
+  if (text.endsWith("?")) return true;
   if (!/^\d+(?:[.,]\d+)?\s*[\p{L}]/u.test(text)) return false;
   return /^\d+(?:[.,]\d+)?\s*(?:x|g|kg|ml|l)\s+\p{L}/iu.test(text) || /,|\b(?:and|with)\b/i.test(text);
 }
@@ -215,7 +217,9 @@ function labelEntry(reading: LabelReading, name: string): FoodEntry {
     carbohydrate: facts.carbohydrate,
     fat: facts.fat,
     calories: facts.calories ?? caloriesFromMacros(facts),
-    ...(facts.basis === "serving" ? { servingSize: facts.servingSize } : {}),
+    ...(facts.basis === "serving"
+      ? { servingSize: facts.servingSize }
+      : { assumption: "🏷️ no serving size on the label, so I logged 100 g. Tap Edit to change the amount" }),
   };
 }
 

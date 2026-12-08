@@ -357,7 +357,7 @@ describe("label photos", () => {
       const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, fakeOfficialFacts({}), { "": noSize });
       const bot = await createTestBot({}, model);
       const own = await bot.handle(privatePhoto(111, photo), now);
-      expect(own[0]!.text).toContain("• Oat Crunch Bar (100 g): 10p 50c 20f · 400 kcal (🏷️ label photo, Fri 4 Dec)");
+      expect(own[0]!.text).toContain("• Oat Crunch Bar (100 g): 10p 50c 20f · 400 kcal (🏷️ label photo, Fri 4 Dec, 🏷️ no serving size on the label, so I logged 100 g. Tap Edit to change the amount)");
 
       const replies = await bot.handle(privateText(222, "2 oat crunch bars"), now);
 
@@ -378,6 +378,30 @@ describe("label photos", () => {
       const replies = await bot.handle(privateText(222, "300g pure juice"), now);
 
       expect(replies[0]!.text).toContain("• Pure Juice (1 bottle): 25p 125c 50f · 1000 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 250 ml)");
+    });
+
+    it("still searches for the brand's own per-serving facts when a per 100 g label can't scale the count", async () => {
+      const search = fakeOfficialFacts({
+        "Oat Crunch Bar": { brand: "Oat", product: "Crunch Bar", serving: "1 bar (40 g)", protein: 5, carbohydrate: 20, fat: 8, calories: 170, url: "https://oat.example/crunch" },
+      });
+      const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, search, { "": noSize });
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const replies = await bot.handle(privateText(222, "2 oat crunch bars"), now);
+
+      expect(search.searches).toEqual(["Oat Crunch Bar"]);
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (2 bars): 10p 40c 16f · 340 kcal (source: https://oat.example/crunch)");
+    });
+
+    it("treats a question typed while a label waits for a name as a new message, not a name", async () => {
+      const model = scriptedModel({ "how much protein is in tofu?": { question: [barEstimate("Tofu")] } }, {}, undefined, { "": unnamed });
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const replies = await bot.handle(privateText(111, "how much protein is in tofu?"), now);
+
+      expect(replies[0]!.text).toContain("📝 Nothing logged");
     });
 
     it("scales an explicit weight by 100 g when the per 100 g label has no serving size", async () => {

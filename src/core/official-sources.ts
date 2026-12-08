@@ -38,7 +38,11 @@ export async function resolveFoodEntries(
     if (canHaveOfficialSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
   }
   await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name))));
-  const toSearch = [...names].filter(([key]) => !sources.get(key));
+  // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
+  const toSearch = [...names].filter(([key]) => {
+    const source = sources.get(key);
+    return !source || (source.basis === "per_100" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null));
+  });
 
   // Searches are slow and paid, so a Meal's searches run together and are capped.
   await Promise.all(
@@ -60,7 +64,12 @@ export async function resolveFoodEntries(
     if (fromDatabase) return fromDatabase;
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     if (!source) return fromEstimate(estimate);
-    return fromOfficialSource(source, estimate) ?? { ...fromEstimate(estimate), assumption: UNSCALABLE_LABEL };
+    return (
+      fromOfficialSource(source, estimate) ?? {
+        ...fromEstimate(estimate),
+        assumption: estimate.assumption ? `${estimate.assumption}; ${UNSCALABLE_LABEL}` : UNSCALABLE_LABEL,
+      }
+    );
   });
 }
 
@@ -207,6 +216,12 @@ function isPlausible(facts: OfficialFacts): boolean {
   return values.every((v) => Number.isFinite(v) && v >= 0) && /^https?:\/\//i.test(facts.url);
 }
 
+/** The weight the User stated, when there is a usable one. */
+function gramsOf(estimate: FoodEntryEstimate): number | null {
+  const { grams } = estimate;
+  return typeof grams === "number" && Number.isFinite(grams) && grams > 0 ? grams : null;
+}
+
 /** Why a label's per 100 g facts weren't used for a count of items. */
 const UNSCALABLE_LABEL = "🏷️ label has no serving size, so I couldn't scale it";
 
@@ -219,7 +234,7 @@ const UNSCALABLE_LABEL = "🏷️ label has no serving size, so I couldn't scale
  * Per 100 g facts are never multiplied by a count of items.
  */
 function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
-  const grams = typeof estimate.grams === "number" && Number.isFinite(estimate.grams) && estimate.grams > 0 ? estimate.grams : null;
+  const grams = gramsOf(estimate);
   let servings: number;
   if (source.basis === "per_100") {
     if (grams === null) return null;
