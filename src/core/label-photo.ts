@@ -52,12 +52,12 @@ export async function logLabelPhoto(
   const reading = await readLabel(deps.model, { image: photo.image, text: mention.text });
   // A photo that isn't a label is left to the caller, which also drops any question about an earlier label.
   if (!reading || isBlank(reading)) return null;
-  // A new label answers no question the bot asked about an earlier one.
+  // A label photo answers no question the bot asked about an earlier label, and replaces any
+  // Edit the User started, so their next message isn't read as either.
   await clearPendingLabel(deps.db, photo.userId);
+  await clearPendingEdit(deps.db, photo.userId);
   if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
-  // A label handled here replaces any Edit the User started, so their next message isn't read as that edit.
-  await clearPendingEdit(deps.db, photo.userId);
   const name = nameOf(reading);
   if (name) return logLabel(deps, { userId: photo.userId, reading, name, daysAgo: mention.daysAgo, now: photo.now });
   await startPendingLabel(deps.db, photo.userId, { reading, daysAgo: mention.daysAgo, receivedAt: photo.now });
