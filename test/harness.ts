@@ -5,6 +5,7 @@ import { createBotCore, type Incoming, type LocationShare } from "../src/core/bo
 import type { GovernmentDatabasePort, GovernmentFacts } from "../src/core/government-database-port.ts";
 import type {
   FoodEntryEstimate,
+  LabelReading,
   MealImage,
   MealReading,
   ModelPort,
@@ -29,16 +30,25 @@ function reading(scripted: Script[string]): MealReading {
  * A fake model port that answers from a script keyed by the message text (a
  * photo's caption, or "" for a photo without one). It records every Meal it
  * is asked to split in `calls`. `portions` scripts readings of replies to an
- * Edit, keyed by the reply, and `officialFacts` the web searches for Official Sources.
+ * Edit, keyed by the reply, `officialFacts` the web searches for Official Sources,
+ * and `labels` the readings of label photos, keyed by caption (a photo with no
+ * scripted label is a photo of food). Every label read is recorded in `labelReads`.
  */
 export function scriptedModel(
   script: Script,
   portions: Record<string, PortionReading> = {},
   officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
+  labels: Record<string, LabelReading> = {},
 ) {
   const calls: Parameters<ModelPort["splitMeal"]>[0][] = [];
-  const model: ModelPort & { calls: typeof calls } = {
+  const labelReads: Parameters<ModelPort["readLabel"]>[0][] = [];
+  const model: ModelPort & { calls: typeof calls; labelReads: typeof labelReads } = {
     calls,
+    labelReads,
+    async readLabel(input) {
+      labelReads.push(input);
+      return labels[input.text] ?? null;
+    },
     async splitMeal(input) {
       calls.push(input);
       const scripted = script[input.text];

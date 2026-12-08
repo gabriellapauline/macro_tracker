@@ -1,6 +1,8 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import { logLabelPhoto } from "./label-photo.ts";
+import { clearPendingLabel } from "./label-store.ts";
 import { logMeal } from "./log-meal.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { ALBUM_FIRST_PHOTO_ONLY, COMMAND_HINT } from "./replies.ts";
@@ -17,7 +19,8 @@ export type PhotoMeal = {
 };
 
 /**
- * Logs a Meal shown in a photo, using its caption too.
+ * Logs a photo: a nutrition label becomes an Official Source (see logLabelPhoto),
+ * otherwise it is a Meal shown in the photo, using its caption too.
  *
  * Telegram sends each photo of an album as its own message, with the caption
  * on the first. Only an album's first photo is handled, whatever comes of it
@@ -44,7 +47,14 @@ export function createPhotoMealLogger() {
 
     // Downloaded only now, after the album is claimed: a failed download skips the album too.
     const image = await photo.loadImage();
-    const replies = await logMeal(deps, { userId: photo.userId, text: caption, image, now: photo.now });
+    // A photo of a nutrition label is stored as an Official Source; anything else is a photo of food.
+    const labelReplies = await logLabelPhoto(deps, { userId: photo.userId, image, caption, now: photo.now });
+    const replies =
+      labelReplies ??
+      (await logMeal(deps, { userId: photo.userId, text: caption, image, now: photo.now }));
+    // A photo of food answers no question about an earlier label. Cleared after the Meal is logged,
+    // so a model call that hit the daily limit leaves the question waiting.
+    if (!labelReplies) await clearPendingLabel(deps.db, photo.userId);
     return photo.albumId === undefined ? replies : [...replies, { text: ALBUM_FIRST_PHOTO_ONLY }];
   };
 }

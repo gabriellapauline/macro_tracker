@@ -1,5 +1,7 @@
 import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
+import { continueLabel, isLabelButton, skipLabelName } from "./label-photo.ts";
+import { clearPendingLabel } from "./label-store.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
@@ -100,6 +102,9 @@ async function route(
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
   if (incoming.chat.type !== "private") return [];
+  if (incoming.kind === "button" && isLabelButton(incoming.data)) {
+    return skipLabelName(deps, { userId: incoming.from.id, now });
+  }
   if (incoming.kind === "button" && incoming.data.startsWith("tp:")) {
     return handlePresetButton(deps, { userId: incoming.from.id, data: incoming.data, now });
   }
@@ -108,6 +113,8 @@ async function route(
     if (day) return day;
     const logged = await logAnswer(deps, { userId: incoming.from.id, data: incoming.data, now });
     if (logged) return logged;
+    // Tapping Edit leaves a label waiting for a name behind, so the User's next message is the edit.
+    await clearPendingLabel(deps.db, incoming.from.id);
     return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
   }
   if (incoming.kind === "photo") {
@@ -122,6 +129,9 @@ async function route(
   // The reply-keyboard buttons stand for their commands, and are routed before any model path.
   const { messageId } = incoming;
   const text = menuCommand(incoming.text) ?? incoming.text;
+  // After a label photo without a name, the next text message is the name.
+  const labelled = await continueLabel(deps, { userId: incoming.from.id, text, now });
+  if (labelled) return labelled;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;
   const timeZoneQuery = timeZoneCommand(text);

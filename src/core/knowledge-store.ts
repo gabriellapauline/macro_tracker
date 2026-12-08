@@ -13,16 +13,24 @@ import { preferredSource, type SourceKind } from "./source-preference.ts";
 /** Nutrition Facts for one stated serving of a Food, from an Official Source. */
 export type OfficialSource = Macros & {
   id: string;
-  /** What kind of Official Source it is; a Nutrition Correction is never stored here. */
+  /** What kind of Official Source it is; a Nutrition Correction is never stored here. The date it was retrieved is `retrievedAt`. */
   kind: StoredKind;
   /** The full name, brand first, e.g. "McDonald's Big Mac". */
   foodName: string;
   /** The name without the brand, e.g. "Big Mac". */
   product: string;
   serving: string;
+  /**
+   * What the facts are stated per: one serving (a count of items scales them), or
+   * 100 g/ml (only a weight scales them).
+   */
+  basis: "serving" | "per_100";
+  /** How much one serving weighs, when the source says. */
+  servingSize: { amount: number; unit: "g" | "ml" } | null;
   /** Null when the source gives no Calories. */
   calories: number | null;
-  url: string;
+  /** Null for a label photo, which has no link. */
+  url: string | null;
   retrievedAt: Date;
 };
 
@@ -37,18 +45,21 @@ type Row = {
   food_name: string;
   product: string;
   serving: string;
+  basis: "serving" | "per_100";
+  serving_size: string | null;
+  serving_unit: "g" | "ml";
   protein: string;
   carbohydrate: string;
   fat: string;
   calories: string | null;
-  url: string;
+  url: string | null;
   retrieved_at: Date | string;
 };
 
-const COLUMNS = `id, kind, food_name, product, serving, protein, carbohydrate, fat, calories, url, retrieved_at`;
+const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at`;
 
 /**
- * The stored brand or restaurant Official Source for the Food called `name`,
+ * The stored Official Source for the Food called `name`,
  * matched against its full name or its name without the brand ("Big Mac" for
  * "McDonald's Big Mac"), tolerating typos but not a different word (see
  * food-names.ts). Postgres finds the most similar names with as many words by
@@ -91,33 +102,38 @@ export async function findOfficialSource(
 }
 
 /**
- * Brand names tolerate typos (see isSameFood). A government database's Food is
+ * Brand names and label photos' names tolerate typos (see isSameFood). A government database's Food is
  * stored under the generic name it was looked up by, where one letter makes
  * another Food ("roast", "toast"), so only the same words match, in singular or plural.
  */
 function isSameName(name: string, row: Row): boolean {
-  if (row.kind === "brand") return isSameFood(name, { fullName: row.food_name, product: row.product });
+  if (row.kind === "brand" || row.kind === "label_photo") return isSameFood(name, { fullName: row.food_name, product: row.product });
   const key = (text: string) => nameWords(text).map(singular).join(" ");
   return key(name) === key(row.food_name);
 }
 
 /**
- * Stores a brand's or restaurant's published Nutrition Facts as a shared
- * Official Source. Older sources for the same Food are kept for the Food
+ * Stores Nutrition Facts as a shared Official Source: a brand's or
+ * restaurant's published facts (the default), or a label photo, which has no url. Older sources for the same Food are kept for the Food
  * Entries logged with them; lookups prefer the newest. Null when the name has
  * no words to match on.
  */
 export async function saveOfficialSource(
   db: Queryable,
-  /** `kind` is "brand" unless given: a government database's facts are stored as "hpb" or "usda". */
-  source: Omit<OfficialSource, "id" | "kind"> & { kind?: StoredKind },
+  /**
+   * `kind` is "brand" unless given: a label photo is stored as "label_photo", a government database's
+   * facts as "hpb" or "usda". `basis` is "serving" and `servingSize` null unless given.
+   */
+  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize"> &
+    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize">>,
 ): Promise<OfficialSource | null> {
   const nameKey = nameWords(source.foodName).join(" ");
   if (nameKey === "") return null;
   const { rows } = await db.query<Row>(
     `INSERT INTO official_sources
-       (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at)
-     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at,
+        basis, serving_size, serving_unit)
+     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15)
      RETURNING ${COLUMNS}`,
     [
       source.foodName,
@@ -132,6 +148,9 @@ export async function saveOfficialSource(
       source.url,
       source.retrievedAt.toISOString(),
       source.kind ?? "brand",
+      source.basis ?? "serving",
+      source.servingSize?.amount ?? null,
+      source.servingSize?.unit ?? "g",
     ],
   );
   return fromRow(rows[0]!);
@@ -144,6 +163,8 @@ function fromRow(row: Row): OfficialSource {
     foodName: row.food_name,
     product: row.product,
     serving: row.serving,
+    basis: row.basis,
+    servingSize: row.serving_size === null ? null : { amount: Number(row.serving_size), unit: row.serving_unit },
     protein: Number(row.protein),
     carbohydrate: Number(row.carbohydrate),
     fat: Number(row.fat),

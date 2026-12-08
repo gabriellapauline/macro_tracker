@@ -1,4 +1,5 @@
 import type { Db, Queryable } from "../db/db.ts";
+import type { StoredKind } from "./knowledge-store.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /** A Food Entry ready to be logged. An Estimate unless an Official Source backs it. */
@@ -7,7 +8,11 @@ export type FoodEntry = Nutrition & {
   quantity: string;
   /** What its Estimate assumes; shown in the reply, not stored. */
   assumption?: string | null;
-  officialSource?: { id: string; url: string };
+  officialSource?: { id: string; kind: StoredKind; /** Null for a label photo. */ url: string | null; retrievedAt: Date };
+  /** How much one serving of the label or Official Source behind this entry weighs; shown in the reply, not stored. */
+  servingSize?: { amount: number; unit: "g" | "ml" } | null;
+  /** Set for a label photo that isn't stored as an Official Source (the User wouldn't name the product): when it was sent. */
+  labelPhotoAt?: Date;
 };
 
 /** Logs the Meal and returns the ids of its Food Entries, in order. */
@@ -40,8 +45,8 @@ async function insertMeal(tx: Queryable, meal: NewMeal): Promise<string[]> {
   for (const [position, entry] of meal.foodEntries.entries()) {
     const inserted = await tx.query<{ id: string }>(
       `INSERT INTO food_entries
-         (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id, label_photo_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING id::text`,
       [
         mealId,
@@ -52,8 +57,9 @@ async function insertMeal(tx: Queryable, meal: NewMeal): Promise<string[]> {
         entry.carbohydrate,
         entry.fat,
         entry.calories,
-        entry.officialSource ? "official" : "estimate",
+        entry.officialSource ? "official" : entry.labelPhotoAt ? "label_photo" : "estimate",
         entry.officialSource?.id ?? null,
+        entry.labelPhotoAt?.toISOString() ?? null,
       ],
     );
     ids.push(inserted.rows[0]!.id);

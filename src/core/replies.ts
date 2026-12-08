@@ -1,4 +1,4 @@
-import { dayOf } from "./days.ts";
+import { DEFAULT_TIME_ZONE, dayOf } from "./days.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { Macros, Nutrition } from "./nutrition.ts";
 
@@ -35,19 +35,32 @@ export const SEVERAL_DAYS = "That mentions more than one Day. Please send each D
 /** A Meal logged to an earlier Day than today. */
 export type PastDay = { day: string; daysAgo: number };
 
-/** The "Logged:" block listing each Food Entry of a Meal, naming the Day when it isn't today. */
-export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay): string {
+/**
+ * The "Logged:" block listing each Food Entry of a Meal, naming the Day when it isn't today.
+ * Label photos are cited by the date they were sent in the User's time zone.
+ */
+export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay, timeZone = DEFAULT_TIME_ZONE): string {
   return [
     pastDay ? `Logged to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}:` : "Logged:",
     ...foodEntries.map(
       (entry) =>
-        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry)}${entry.assumption ? `, ${entry.assumption}` : ""})`,
+        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry, timeZone)}${entry.assumption ? `, ${entry.assumption}` : ""})`,
     ),
   ].join("\n");
 }
 
-/** Links the Official Source backing a Food Entry, or marks it as an Estimate. */
-function provenance(entry: FoodEntry): string {
+/** "🏷️ label photo, Fri 4 Dec · 1 serving = 40 g" for a Food Entry backed by a label photo, else null. */
+function labelPhotoCitation(entry: FoodEntry, timeZone: string): string | null {
+  const photoDate = entry.officialSource?.kind === "label_photo" ? entry.officialSource.retrievedAt : entry.labelPhotoAt;
+  if (!photoDate) return null;
+  const serving = entry.servingSize ? ` · 1 serving = ${entry.servingSize.amount} ${entry.servingSize.unit}` : "";
+  return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
+}
+
+/** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
+function provenance(entry: FoodEntry, timeZone: string): string {
+  const photo = labelPhotoCitation(entry, timeZone);
+  if (photo) return photo;
   return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
 }
 
@@ -128,6 +141,18 @@ export function formatDay(day: string): string {
   );
 }
 
+// Label photos
+
+export const LABEL_NAME_PROMPT = [
+  "🏷️ I read the label, but not the product's name.",
+  '• Reply with the name, e.g. "Quest protein bar"',
+  "• Or tap below to use the label for this food only",
+].join("\n");
+export const LABEL_NAME_TOO_LONG = "🏷️ That's too long for a name. Reply with just the product's name, or tap below.";
+export const LABEL_NOT_WAITING = "🏷️ There's no label waiting for a name, so nothing changed.";
+export const LABEL_SKIP_BUTTON_TEXT = "🙈 Don't name it";
+export const LABEL_SKIP_BUTTON_DATA = "label:skip";
+
 // Editing a Food Entry
 
 export function editButtonLabel(foodEntryName: string): string {
@@ -197,7 +222,7 @@ export const OTHER_HINT = [
 ].join("\n");
 
 /** The answer to a nutrition question: each Food's Macros, its source, and that nothing was logged. */
-export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay): string {
+export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay, timeZone = DEFAULT_TIME_ZONE): string {
   const foods = foodEntries.map((entry) =>
     [
       `🔎 ${entry.name} (${entry.quantity})`,
@@ -205,11 +230,18 @@ export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay): s
       `🍞 Carbs: ${grams(entry.carbohydrate)} g`,
       `🧈 Fat: ${grams(entry.fat)} g`,
       `🔥 Calories: ${Math.round(entry.calories)} kcal`,
-      entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found",
+      answerSource(entry, timeZone),
     ].join("\n"),
   );
   const logsTo = pastDay ? ` It will log to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}.` : "";
   return [...foods.flatMap((food) => [food, ""]), `📝 Nothing logged. Ate it? Tap below.${logsTo}`].join("\n");
+}
+
+/** Where a question's answer comes from: the Official Source's link, its label photo and date, or none. */
+function answerSource(entry: FoodEntry, timeZone: string): string {
+  const photo = labelPhotoCitation(entry, timeZone);
+  if (photo) return `📎 Source: ${photo}`;
+  return entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found";
 }
 
 /** Whole grams, or one decimal for small amounts such as 0.4 g. */

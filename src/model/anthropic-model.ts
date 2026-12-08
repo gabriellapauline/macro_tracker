@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { MealReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
+import type { LabelReading, MealReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
   matchSearchedUrl,
@@ -11,6 +11,7 @@ import {
   toOfficialFacts,
   withCitations,
 } from "./official-facts.ts";
+import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
 import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
@@ -125,6 +126,30 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       }, { signal });
       if (!parsed.parsed_output) return null;
       return toOfficialFacts(parsed.parsed_output, searchedUrls);
+    },
+
+    async readLabel({ image, text }): Promise<LabelReading | null> {
+      const response = await client.messages.parse({
+        model: MODEL,
+        max_tokens: 1024,
+        system: READ_LABEL_SYSTEM,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image",
+                source: { type: "base64", media_type: image.mimeType, data: Buffer.from(image.data).toString("base64") },
+              },
+              { type: "text", text: labelPrompt(text) },
+            ],
+          },
+        ],
+        output_config: { format: zodOutputFormat(LabelAnswer) },
+      });
+      // Not reading a label is the safe answer: the photo is then treated as food.
+      if (!response.parsed_output) return null;
+      return toLabelReading(response.parsed_output);
     },
 
     async readPortion(input): Promise<PortionReading> {

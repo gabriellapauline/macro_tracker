@@ -38,7 +38,11 @@ export async function resolveFoodEntries(
     if (canHaveOfficialSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
   }
   await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name))));
-  const toSearch = [...names].filter(([key]) => !sources.get(key));
+  // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
+  const toSearch = [...names].filter(([key]) => {
+    const source = sources.get(key);
+    return !source || (source.basis === "per_100" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null));
+  });
 
   // Searches are slow and paid, so a Meal's searches run together and are capped.
   await Promise.all(
@@ -59,7 +63,13 @@ export async function resolveFoodEntries(
     const fromDatabase = canHaveGovernmentSource(estimate) && governmentFacts ? fromGovernmentSource(governmentFacts, estimate) : null;
     if (fromDatabase) return fromDatabase;
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
-    return source ? fromOfficialSource(source, estimate) : fromEstimate(estimate);
+    if (!source) return fromEstimate(estimate);
+    return (
+      fromOfficialSource(source, estimate) ?? {
+        ...fromEstimate(estimate),
+        assumption: estimate.assumption ? `${estimate.assumption}; ${UNSCALABLE_LABEL}` : UNSCALABLE_LABEL,
+      }
+    );
   });
 }
 
@@ -142,7 +152,8 @@ function keyOf(name: string): string {
 /** A failed lookup leaves the Food Entry to a search rather than failing the Meal. */
 async function lookUp(db: Db, name: string): Promise<OfficialSource | null> {
   try {
-    return await findOfficialSource(db, name);
+    // Label photos are per serving like a brand's own facts; the newest wins, then the order of ADR-0001.
+    return await findOfficialSource(db, name, ["brand", "label_photo"]);
   } catch (error) {
     console.error(`Looking up the Official Source for ${name} failed`, error);
     return null;
@@ -173,7 +184,7 @@ async function save(db: Db, facts: OfficialFacts): Promise<OfficialSource | null
  * the brand (e.g. "Big Mac"), also when the source's product name already
  * starts with the brand, however it's spelled.
  */
-function foodNames(brand: string, product: string): { foodName: string; product: string } {
+export function foodNames(brand: string, product: string): { foodName: string; product: string } {
   const brandWords = nameWords(brand);
   const productWords = nameWords(product);
   const startsWithBrand =
@@ -205,12 +216,32 @@ function isPlausible(facts: OfficialFacts): boolean {
   return values.every((v) => Number.isFinite(v) && v >= 0) && /^https?:\/\//i.test(facts.url);
 }
 
+/** The weight the User stated, when there is a usable one. */
+function gramsOf(estimate: FoodEntryEstimate): number | null {
+  const { grams } = estimate;
+  return typeof grams === "number" && Number.isFinite(grams) && grams > 0 ? grams : null;
+}
+
+/** Why a label's per 100 g facts weren't used for a count of items. */
+const UNSCALABLE_LABEL = "🏷️ label has no serving size, so I couldn't scale it";
+
 /**
- * The Official Source's Nutrition Facts per serving, scaled to the servings
- * eaten. Named as the source names it, so the User sees which Food matched.
+ * The Official Source's Nutrition Facts scaled to what was eaten, named as the
+ * source names it so the User sees which Food matched:
+ * - a weight scales by the source's serving size, or by 100 g for per 100 g facts;
+ * - a count of items means that many servings.
+ * Null when the amount can't be worked out: per 100 g facts, no weight eaten.
+ * Per 100 g facts are never multiplied by a count of items.
  */
-function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry {
-  const servings = servingsOf(estimate)!;
+function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
+  const grams = gramsOf(estimate);
+  let servings: number;
+  if (source.basis === "per_100") {
+    if (grams === null) return null;
+    servings = grams / 100;
+  } else {
+    servings = grams !== null && source.servingSize?.unit === "g" ? grams / source.servingSize.amount : servingsOf(estimate)!;
+  }
   return {
     name: source.foodName,
     quantity: estimate.quantity,
@@ -220,7 +251,8 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     calories: (source.calories ?? caloriesFromMacros(source)) * servings,
     // A photo's assumption (e.g. how many were eaten) still applies to the servings.
     assumption: estimate.assumption ?? null,
-    officialSource: { id: source.id, url: source.url },
+    officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt },
+    ...(source.basis === "serving" ? { servingSize: source.servingSize } : {}),
   };
 }
 
@@ -238,7 +270,7 @@ function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimat
     fat: source.fat * per100g,
     calories,
     assumption: estimate.assumption ?? null,
-    officialSource: { id: source.id, url: source.url },
+    officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt },
   };
 }
 

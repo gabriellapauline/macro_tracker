@@ -41,7 +41,7 @@ export async function answerQuestion(
   const user = await ensureUser(deps.db, question.userId);
   const { daysAgo } = question;
   const pastDay = daysAgo > 0 ? { day: addDays(dayOf(question.now, user.timeZone), -daysAgo), daysAgo } : undefined;
-  const text = answerToQuestion(foodEntries, pastDay);
+  const text = answerToQuestion(foodEntries, pastDay, user.timeZone);
   if (text.length > TELEGRAM_MAX_MESSAGE_LENGTH) return [{ text: ASK_ABOUT_FEWER_FOODS }];
 
   const id = await saveAnswer(deps.db, user.id, foodEntries, question);
@@ -107,10 +107,19 @@ async function findAnswer(db: Db, userId: number, answerId: string) {
   const row = rows[0];
   return (
     row && {
-      foodEntries: row.food_entries,
+      foodEntries: row.food_entries.map(reviveDates),
       daysAgo: row.days_ago,
       answeredAt: new Date(row.answered_at),
       loggedAt: row.logged_at,
     }
   );
+}
+
+/** Food Entries come back from JSON with their dates as text. */
+function reviveDates(entry: FoodEntry): FoodEntry {
+  return {
+    ...entry,
+    ...(entry.officialSource ? { officialSource: { ...entry.officialSource, retrievedAt: new Date(entry.officialSource.retrievedAt) } } : {}),
+    ...(entry.labelPhotoAt ? { labelPhotoAt: new Date(entry.labelPhotoAt) } : {}),
+  };
 }

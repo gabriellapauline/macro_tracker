@@ -48,7 +48,7 @@ export async function logFoodEntries(
   const day = addDays(dayOf(meal.dayFrom ?? meal.now, user.timeZone), -daysAgo);
   const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
 
-  const logged = loggedFoodEntries(foodEntries, pastDay);
+  const logged = loggedFoodEntries(foodEntries, pastDay, user.timeZone);
   if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) {
     return [{ text: TOO_MANY_FOODS }];
   }

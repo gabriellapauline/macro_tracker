@@ -30,8 +30,8 @@ describe("the daily model-call limit", () => {
     expect(modelCalls).toHaveLength(2);
   });
 
-  it("counts a food photo's model call too", async () => {
-    const { bot, modelCalls } = await createRecordingTestBot({ egg, "": egg }, { modelCallsPerDay: 1 });
+  it("counts a food photo's two model calls: checking it for a label, then splitting the Meal", async () => {
+    const { bot, modelCalls } = await createRecordingTestBot({ egg, "": egg }, { modelCallsPerDay: 2 });
     const now = new Date("2026-12-04T05:00:00Z");
     const image = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
 
@@ -40,9 +40,9 @@ describe("the daily model-call limit", () => {
     const text = await bot.handle(privateText(111, "egg"), now);
 
     expect(first[0]!.text).toContain("Logged:");
-    expect(second).toEqual([{ text: limitReached(1) }]);
-    expect(text).toEqual([{ text: limitReached(1) }]);
-    expect(modelCalls).toHaveLength(1);
+    expect(second).toEqual([{ text: limitReached(2) }]);
+    expect(text).toEqual([{ text: limitReached(2) }]);
+    expect(modelCalls.map((call) => call.method)).toEqual(["readLabel", "splitMeal"]);
   });
 
   it("names a time zone set at sea as a UTC offset in the reset time", async () => {
