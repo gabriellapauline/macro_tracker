@@ -60,7 +60,6 @@ export async function logLabelPhoto(
   await clearPendingEdit(deps.db, photo.userId);
   const name = nameOf(reading);
   if (name) return logLabel(deps, { userId: photo.userId, reading, name, daysAgo: mention.daysAgo, now: photo.now });
-  await clearPendingEdit(deps.db, photo.userId);
   await startPendingLabel(deps.db, photo.userId, { reading, daysAgo: mention.daysAgo, receivedAt: photo.now });
   return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
 }

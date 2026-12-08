@@ -362,6 +362,22 @@ describe("label photos", () => {
       expect(replies[0]!.text).toContain("• Oat Crunch Bar (2 bars): 10p 10c 10f · 100 kcal (estimate, 🏷️ label has no serving size, so I couldn't scale it)");
     });
 
+    it("doesn't divide a weight in grams by a serving size in ml, and counts servings instead", async () => {
+      const juice: LabelReading = { ...per100, brand: "Pure", product: "Juice", serving: "100 ml", servingSize: 250, servingUnit: "ml" };
+      const model = scriptedModel(
+        { "300g pure juice": [{ ...barEstimate("Pure Juice"), quantity: "1 bottle", grams: 300, servings: 1 }] },
+        {},
+        fakeOfficialFacts({}),
+        { "": juice },
+      );
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const replies = await bot.handle(privateText(222, "300g pure juice"), now);
+
+      expect(replies[0]!.text).toContain("• Pure Juice (1 bottle): 25p 125c 50f · 1000 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 250 ml)");
+    });
+
     it("scales an explicit weight by 100 g when the per 100 g label has no serving size", async () => {
       const model = scriptedModel({ "80g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "80 g", grams: 80 }] }, {}, fakeOfficialFacts({}), { "": noSize });
       const bot = await createTestBot({}, model);

@@ -178,7 +178,7 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     if (grams === null) return null;
     servings = grams / 100;
   } else {
-    servings = grams !== null && source.servingSize ? grams / source.servingSize.amount : servingsOf(estimate)!;
+    servings = grams !== null && source.servingSize?.unit === "g" ? grams / source.servingSize.amount : servingsOf(estimate)!;
   }
   return {
     name: source.foodName,
