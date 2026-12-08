@@ -9,6 +9,8 @@ export type FoodEntry = Nutrition & {
   /** What its Estimate assumes; shown in the reply, not stored. */
   assumption?: string | null;
   officialSource?: { id: string; kind: OfficialSourceKind; /** Null for a label photo. */ url: string | null; retrievedAt: Date };
+  /** How much one serving of the label or Official Source behind this entry weighs; shown in the reply, not stored. */
+  servingSize?: { amount: number; unit: "g" | "ml" } | null;
   /** Set for a label photo that isn't stored as an Official Source (the User wouldn't name the product): when it was sent. */
   labelPhotoAt?: Date;
 };

@@ -4,10 +4,10 @@ import { nameWords } from "./food-names.ts";
 import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
 import { isPlausible, logFoodEntries } from "./log-meal.ts";
 import { ModelLimitReached } from "./model-limit.ts";
-import { saveOfficialSource } from "./knowledge-store.ts";
+import { type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
-import { caloriesFromMacros } from "./nutrition.ts";
+import { caloriesFromMacros, type Macros } from "./nutrition.ts";
 import { foodNames } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import { clearPendingEdit } from "./edit-store.ts";
@@ -153,15 +153,18 @@ async function logLabel(
 ): Promise<Reply[]> {
   const { db } = deps;
   const { reading, name } = label;
+  const facts = normalizeLabel(reading);
   const names = reading.brand && reading.product ? foodNames(reading.brand, reading.product) : { foodName: name, product: name };
   const source = await saveOfficialSource(db, {
     kind: "label_photo",
     ...names,
-    serving: reading.serving,
-    protein: reading.protein,
-    carbohydrate: reading.carbohydrate,
-    fat: reading.fat,
-    calories: reading.calories,
+    serving: facts.serving,
+    basis: facts.basis,
+    servingSize: facts.servingSize,
+    protein: facts.protein,
+    carbohydrate: facts.carbohydrate,
+    fat: facts.fat,
+    calories: facts.calories,
     url: null,
     retrievedAt: label.now,
   });
@@ -175,15 +178,45 @@ async function logLabel(
   return logFoodEntries(db, { userId: label.userId, foodEntries: [entry], daysAgo: label.daysAgo, now: label.now });
 }
 
-/** One serving of the label's Nutrition Facts as a Food Entry. */
+/** A label's Nutrition Facts as they are stored: per serving whenever the serving's weight is known. */
+type LabelFacts = Macros & Pick<OfficialSource, "serving" | "basis" | "servingSize" | "calories">;
+
+/**
+ * Per 100 g facts with a serving size become per-serving facts (1 serving = size x per 100 g / 100),
+ * so a count of items scales them. Without a serving size they stay per 100 g, which only a weight can scale.
+ */
+function normalizeLabel(reading: LabelReading): LabelFacts {
+  const amount = reading.servingSize !== null && Number.isFinite(reading.servingSize) && reading.servingSize > 0 ? reading.servingSize : null;
+  const servingSize = amount === null ? null : { amount, unit: reading.servingUnit };
+  if (reading.basis === "per_100" && amount === null) {
+    return { ...reading, basis: "per_100", servingSize: null };
+  }
+  if (reading.basis === "per_100") {
+    const share = amount! / 100;
+    return {
+      serving: `1 serving (${amount} ${reading.servingUnit})`,
+      basis: "serving",
+      servingSize,
+      protein: reading.protein * share,
+      carbohydrate: reading.carbohydrate * share,
+      fat: reading.fat * share,
+      calories: reading.calories === null ? null : reading.calories * share,
+    };
+  }
+  return { ...reading, basis: "serving", servingSize };
+}
+
+/** The label's Nutrition Facts, for the amount they are stated for, as a Food Entry. */
 function labelEntry(reading: LabelReading, name: string): FoodEntry {
+  const facts = normalizeLabel(reading);
   return {
     name,
-    quantity: reading.serving,
-    protein: reading.protein,
-    carbohydrate: reading.carbohydrate,
-    fat: reading.fat,
-    calories: reading.calories ?? caloriesFromMacros(reading),
+    quantity: facts.serving,
+    protein: facts.protein,
+    carbohydrate: facts.carbohydrate,
+    fat: facts.fat,
+    calories: facts.calories ?? caloriesFromMacros(facts),
+    ...(facts.basis === "serving" ? { servingSize: facts.servingSize } : {}),
   };
 }
 

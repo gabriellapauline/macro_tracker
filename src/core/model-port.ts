@@ -38,9 +38,17 @@ export type LabelReading = Macros & {
   brand: string | null;
   /** The product's name without the brand, e.g. "Chocolate Chip Cookie Dough Protein Bar", or null when not shown. */
   product: string | null;
-  /** The serving the facts are for, e.g. "1 bar (60 g)". */
+  /** The serving the facts are for as the label words it, e.g. "1 bar (60 g)", or "100 g" for per 100 g facts. */
   serving: string;
-  /** Calories per serving, or null when the label doesn't give them; then 4/4/9 applies. */
+  /**
+   * What the Nutrition Facts are given per: one serving, or 100 g (or 100 ml).
+   * A label with both columns is read per serving.
+   */
+  basis: "serving" | "per_100";
+  /** How much one serving weighs, when the label says; null when it doesn't. */
+  servingSize: number | null;
+  servingUnit: "g" | "ml";
+  /** Calories on that basis, or null when the label doesn't give them; then 4/4/9 applies. */
   calories: number | null;
 };
 
@@ -72,6 +80,11 @@ export type FoodEntryEstimate = Macros & {
   kind?: FoodKind;
   /** How many servings as sold (one bar, one can, one burger) were eaten, e.g. 2 or 0.5. One when absent. */
   servings?: number | null;
+  /**
+   * The weight in grams of the whole quantity eaten, for generic Foods, so a
+   * government database's per-100 g facts can be scaled to it. Null or absent when unknown.
+   */
+  grams?: number | null;
 };
 
 export type FoodKind = "generic" | "branded" | "restaurant";

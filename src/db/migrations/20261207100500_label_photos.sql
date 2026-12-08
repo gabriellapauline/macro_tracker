@@ -17,3 +17,11 @@ ALTER TABLE food_entries ADD CONSTRAINT food_entries_provenance_check
   CHECK (provenance IN ('estimate', 'official', 'nutrition_correction', 'imported', 'label_photo'));
 ALTER TABLE food_entries ADD CONSTRAINT food_entries_label_photo_has_date
   CHECK (provenance <> 'label_photo' OR label_photo_at IS NOT NULL);
+
+-- What a source's facts are stated per: one serving (the default, as brands'
+-- published facts are), or per 100 g/ml for a label that gives nothing else.
+-- serving_size is how much one serving weighs, when the source says; a count of
+-- items scales by servings, a weight by serving_size, and per 100 g facts only by a weight.
+ALTER TABLE official_sources ADD COLUMN basis text NOT NULL DEFAULT 'serving' CHECK (basis IN ('serving', 'per_100'));
+ALTER TABLE official_sources ADD COLUMN serving_size numeric CHECK (serving_size > 0);
+ALTER TABLE official_sources ADD COLUMN serving_unit text NOT NULL DEFAULT 'g' CHECK (serving_unit IN ('g', 'ml'));

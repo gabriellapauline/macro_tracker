@@ -52,7 +52,10 @@ export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay, t
 /** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
 function provenance(entry: FoodEntry, timeZone: string): string {
   const photoDate = entry.officialSource?.kind === "label_photo" ? entry.officialSource.retrievedAt : entry.labelPhotoAt;
-  if (photoDate) return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}`;
+  if (photoDate) {
+    const serving = entry.servingSize ? ` · 1 serving = ${entry.servingSize.amount} ${entry.servingSize.unit}` : "";
+    return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
+  }
   return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
 }
 

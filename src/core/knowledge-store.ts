@@ -19,6 +19,13 @@ export type OfficialSource = Macros & {
   /** The name without the brand, e.g. "Big Mac". */
   product: string;
   serving: string;
+  /**
+   * What the facts are stated per: one serving (a count of items scales them), or
+   * 100 g/ml (only a weight scales them).
+   */
+  basis: "serving" | "per_100";
+  /** How much one serving weighs, when the source says. */
+  servingSize: { amount: number; unit: "g" | "ml" } | null;
   /** Null when the source gives no Calories. */
   calories: number | null;
   /** Null for a label photo, which has no link. */
@@ -37,6 +44,9 @@ type Row = {
   food_name: string;
   product: string;
   serving: string;
+  basis: "serving" | "per_100";
+  serving_size: string | null;
+  serving_unit: "g" | "ml";
   protein: string;
   carbohydrate: string;
   fat: string;
@@ -45,7 +55,7 @@ type Row = {
   retrieved_at: Date | string;
 };
 
-const COLUMNS = `id, kind, food_name, product, serving, protein, carbohydrate, fat, calories, url, retrieved_at`;
+const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at`;
 
 /**
  * The stored brand, restaurant or label photo Official Source for the Food called `name`,
@@ -89,14 +99,16 @@ export async function findOfficialSource(db: Queryable, name: string): Promise<O
  */
 export async function saveOfficialSource(
   db: Queryable,
-  source: Omit<OfficialSource, "id" | "kind"> & { kind?: OfficialSourceKind },
+  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize"> &
+    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize">>,
 ): Promise<OfficialSource | null> {
   const nameKey = nameWords(source.foodName).join(" ");
   if (nameKey === "") return null;
   const { rows } = await db.query<Row>(
     `INSERT INTO official_sources
-       (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at)
-     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at,
+        basis, serving_size, serving_unit)
+     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15)
      RETURNING ${COLUMNS}`,
     [
       source.foodName,
@@ -111,6 +123,9 @@ export async function saveOfficialSource(
       source.url,
       source.retrievedAt.toISOString(),
       source.kind ?? "brand",
+      source.basis ?? "serving",
+      source.servingSize?.amount ?? null,
+      source.servingSize?.unit ?? "g",
     ],
   );
   return fromRow(rows[0]!);
@@ -123,6 +138,8 @@ function fromRow(row: Row): OfficialSource {
     foodName: row.food_name,
     product: row.product,
     serving: row.serving,
+    basis: row.basis,
+    servingSize: row.serving_size === null ? null : { amount: Number(row.serving_size), unit: row.serving_unit },
     protein: Number(row.protein),
     carbohydrate: Number(row.carbohydrate),
     fat: Number(row.fat),

@@ -9,6 +9,9 @@ const questBar: LabelReading = {
   brand: "Quest",
   product: "Chocolate Chip Cookie Dough Protein Bar",
   serving: "1 bar (60 g)",
+  basis: "serving",
+  servingSize: 60,
+  servingUnit: "g",
   protein: 21,
   carbohydrate: 22,
   fat: 8,
@@ -39,7 +42,7 @@ describe("label photos", () => {
       {
         text: [
           "Logged:",
-          "• Quest Chocolate Chip Cookie Dough Protein Bar (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+          "• Quest Chocolate Chip Cookie Dough Protein Bar (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)",
           "",
           "Day total: 21p 22c 8f · 200 kcal",
         ].join("\n"),
@@ -65,7 +68,7 @@ describe("label photos", () => {
 
     expect(search.searches).toEqual([]);
     expect(replies[0]!.text).toContain(
-      "• Quest Chocolate Chip Cookie Dough Protein Bar (1 bar): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+      "• Quest Chocolate Chip Cookie Dough Protein Bar (1 bar): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)",
     );
   });
 
@@ -77,7 +80,7 @@ describe("label photos", () => {
     const replies = await bot.handle(privatePhoto(111, photo, "my bar"), now);
 
     expect(model.labelReads).toEqual([{ text: "my bar", image: photo }]);
-    expect(replies[0]!.text).toContain("(🏷️ label photo, Thu 3 Dec)");
+    expect(replies[0]!.text).toContain("(🏷️ label photo, Thu 3 Dec · 1 serving = 60 g)");
   });
 
   it("asks for the name when the label doesn't show it, then stores the label under that name", async () => {
@@ -102,7 +105,7 @@ describe("label photos", () => {
     expect(replies[0]!.text).toBe(
       [
         "Logged:",
-        "• Quest protein bar (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+        "• Quest protein bar (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)",
         "",
         "Day total: 21p 22c 8f · 200 kcal",
       ].join("\n"),
@@ -122,7 +125,7 @@ describe("label photos", () => {
     const replies = await bot.handle(privateText(222, "quest protein bar"), now);
 
     expect(search.searches).toEqual([]);
-    expect(replies[0]!.text).toContain("21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)");
+    expect(replies[0]!.text).toContain("21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)");
   });
 
   it("applies a label the User won't name to that Food Entry only, and doesn't store it", async () => {
@@ -136,7 +139,7 @@ describe("label photos", () => {
     expect(replies[0]!.text).toBe(
       [
         "Logged:",
-        "• Packaged food (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)",
+        "• Packaged food (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)",
         "",
         "Day total: 21p 22c 8f · 200 kcal",
       ].join("\n"),
@@ -155,7 +158,7 @@ describe("label photos", () => {
 
     const replies = await bot.handle(privateText(111, "no"), now);
 
-    expect(replies[0]!.text).toContain("• Packaged food (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec)");
+    expect(replies[0]!.text).toContain("• Packaged food (1 bar (60 g)): 21p 22c 8f · 200 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 60 g)");
   });
 
   it("logs the label once even if the skip button is tapped twice", async () => {
@@ -301,5 +304,72 @@ describe("label photos", () => {
     const replies = await bot.handle(privatePhoto(111, photo), now);
 
     expect(replies[0]!.text).toContain("21p 22c 8f · 244 kcal");
+  });
+
+  describe("labels given per 100 g", () => {
+    /** A label whose only column is per 100 g; its serving size is printed as 40 g, or not at all. */
+    const per100: LabelReading = {
+      brand: "Oat",
+      product: "Crunch Bar",
+      serving: "100 g",
+      basis: "per_100",
+      servingSize: 40,
+      servingUnit: "g",
+      protein: 10,
+      carbohydrate: 50,
+      fat: 20,
+      calories: 400,
+    };
+    const noSize: LabelReading = { ...per100, servingSize: null };
+
+    it("logs a per 100 g label with a serving size as one serving, and shows the serving", async () => {
+      const bot = await createTestBot({}, scriptedModel({}, {}, undefined, { "": per100 }));
+
+      const replies = await bot.handle(privatePhoto(111, photo), now);
+
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (1 serving (40 g)): 4p 20c 8f · 160 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 40 g)");
+    });
+
+    it("scales '2 bars' for another User by servings of the label's serving size, never by 100 g", async () => {
+      const search = fakeOfficialFacts({});
+      const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, search, { "": per100 });
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const replies = await bot.handle(privateText(222, "2 oat crunch bars"), now);
+
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (2 bars): 8p 40c 16f · 320 kcal (🏷️ label photo, Fri 4 Dec · 1 serving = 40 g)");
+    });
+
+    it("scales an explicit weight by the serving size", async () => {
+      const model = scriptedModel({ "60g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "60 g", grams: 60 }] }, {}, fakeOfficialFacts({}), { "": per100 });
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const replies = await bot.handle(privateText(222, "60g oat crunch bar"), now);
+
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (60 g): 6p 30c 12f · 240 kcal");
+    });
+
+    it("keeps '2 bars' an Estimate that says why when the per 100 g label has no serving size", async () => {
+      const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, fakeOfficialFacts({}), { "": noSize });
+      const bot = await createTestBot({}, model);
+      const own = await bot.handle(privatePhoto(111, photo), now);
+      expect(own[0]!.text).toContain("• Oat Crunch Bar (100 g): 10p 50c 20f · 400 kcal (🏷️ label photo, Fri 4 Dec)");
+
+      const replies = await bot.handle(privateText(222, "2 oat crunch bars"), now);
+
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (2 bars): 10p 10c 10f · 100 kcal (estimate, 🏷️ label has no serving size, so I couldn't scale it)");
+    });
+
+    it("scales an explicit weight by 100 g when the per 100 g label has no serving size", async () => {
+      const model = scriptedModel({ "80g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "80 g", grams: 80 }] }, {}, fakeOfficialFacts({}), { "": noSize });
+      const bot = await createTestBot({}, model);
+      await bot.handle(privatePhoto(111, photo), now);
+
+      const replies = await bot.handle(privateText(222, "80g oat crunch bar"), now);
+
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (80 g): 8p 40c 16f · 320 kcal");
+    });
   });
 });

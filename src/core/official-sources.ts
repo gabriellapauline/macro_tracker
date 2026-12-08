@@ -47,7 +47,8 @@ export async function resolveFoodEntries(
 
   return estimates.map((estimate) => {
     const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
-    return source ? fromOfficialSource(source, estimate) : fromEstimate(estimate);
+    if (!source) return fromEstimate(estimate);
+    return fromOfficialSource(source, estimate) ?? { ...fromEstimate(estimate), assumption: UNSCALABLE_LABEL };
   });
 }
 
@@ -159,12 +160,26 @@ function isPlausible(facts: OfficialFacts): boolean {
   return values.every((v) => Number.isFinite(v) && v >= 0) && /^https?:\/\//i.test(facts.url);
 }
 
+/** Why a label's per 100 g facts weren't used for a count of items. */
+const UNSCALABLE_LABEL = "🏷️ label has no serving size, so I couldn't scale it";
+
 /**
- * The Official Source's Nutrition Facts per serving, scaled to the servings
- * eaten. Named as the source names it, so the User sees which Food matched.
+ * The Official Source's Nutrition Facts scaled to what was eaten, named as the
+ * source names it so the User sees which Food matched:
+ * - a weight scales by the source's serving size, or by 100 g for per 100 g facts;
+ * - a count of items means that many servings.
+ * Null when the amount can't be worked out: per 100 g facts, no weight eaten.
+ * Per 100 g facts are never multiplied by a count of items.
  */
-function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry {
-  const servings = servingsOf(estimate)!;
+function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
+  const grams = typeof estimate.grams === "number" && Number.isFinite(estimate.grams) && estimate.grams > 0 ? estimate.grams : null;
+  let servings: number;
+  if (source.basis === "per_100") {
+    if (grams === null) return null;
+    servings = grams / 100;
+  } else {
+    servings = grams !== null && source.servingSize ? grams / source.servingSize.amount : servingsOf(estimate)!;
+  }
   return {
     name: source.foodName,
     quantity: estimate.quantity,
@@ -175,6 +190,7 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     // A photo's assumption (e.g. how many were eaten) still applies to the servings.
     assumption: estimate.assumption ?? null,
     officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt },
+    ...(source.basis === "serving" ? { servingSize: source.servingSize } : {}),
   };
 }
 
