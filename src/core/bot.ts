@@ -1,13 +1,16 @@
 import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
+import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 import { isTargetRequest, setTarget } from "./set-target.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
+import { menuCommand, showDayFromButton, showView, viewRequest } from "./views.ts";
 
 type Chat = { type: "private" | "group" | "supergroup" | "channel" };
 
@@ -53,7 +56,14 @@ export type LocationShare = {
 export type InlineButton = { text: string; data: string };
 
 /** A message to the User, optionally with rows of inline buttons. */
-export type Reply = { text: string; buttons?: InlineButton[][] };
+export type Reply = {
+  text: string;
+  buttons?: InlineButton[][];
+  /** `text` is Telegram HTML (already escaped); plain text is sent unformatted. */
+  html?: boolean;
+  /** Replaces the message a tapped button was on, instead of sending a new one. */
+  replace?: boolean;
+};
 
 export interface BotCore {
   handle(incoming: Incoming, now: Date): Promise<Reply[]>;
@@ -90,7 +100,16 @@ async function route(
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
   if (incoming.chat.type !== "private") return [];
-  if (incoming.kind === "button") return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
+  if (incoming.kind === "button" && incoming.data.startsWith("tp:")) {
+    return handlePresetButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
+  if (incoming.kind === "button") {
+    const day = await showDayFromButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+    if (day) return day;
+    const logged = await logAnswer(deps, { userId: incoming.from.id, data: incoming.data, now });
+    if (logged) return logged;
+    return startEdit(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
   if (incoming.kind === "photo") {
     const { caption, albumId, loadImage } = incoming;
     return logPhotoMeal(deps, { userId: incoming.from.id, loadImage, caption, albumId, now });
@@ -100,16 +119,22 @@ async function route(
     return setTimeZoneByLocation(deps.db, { userId: incoming.from.id, latitude, longitude, shared, now });
   }
   // After an Edit tap, the next text message is the edit. A command cancels it and is handled below.
-  const { messageId, text } = incoming;
+  // The reply-keyboard buttons stand for their commands, and are routed before any model path.
+  const { messageId } = incoming;
+  const text = menuCommand(incoming.text) ?? incoming.text;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;
-  const timeZoneQuery = timeZoneCommand(incoming.text);
+  const timeZoneQuery = timeZoneCommand(text);
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });
   }
-  const message = { userId: incoming.from.id, text: incoming.text, now };
-  if (isTargetRequest(incoming.text)) return setTarget(deps, message);
+  const view = viewRequest(text);
+  if (view) return showView(deps, { userId: incoming.from.id, ...view, now });
+  const message = { userId: incoming.from.id, text, now };
+  if (isTargetRequest(text)) return setTarget(deps, message);
+  const preset = await handlePresetMessage(deps, message);
+  if (preset) return preset;
   // Other commands arrive with their own tickets (e.g. /start with onboarding); never log them as a Meal.
-  if (incoming.text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
+  if (text.trimStart().startsWith("/")) return [{ text: COMMAND_HINT }];
   return logMeal(deps, message);
 }

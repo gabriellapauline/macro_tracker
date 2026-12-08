@@ -1,30 +1,12 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
-import { budgetLines } from "./budget.ts";
-import { addDays, dayOf } from "./days.ts";
-import { editButton } from "./edit-food-entry.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
-import { dayTotal, type FoodEntry, saveMeal } from "./meal-store.ts";
+import { logFoodEntries } from "./log-food-entries.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
+import { answerQuestion } from "./nutrition-question.ts";
 import { resolveFoodEntries } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
-import {
-  dayTotalLine,
-  IMPLAUSIBLE_NUTRITION,
-  loggedFoodEntries,
-  NO_FOOD_FOUND,
-  NO_FOOD_IN_PHOTO,
-  SEVERAL_DAYS,
-  TELEGRAM_MAX_MESSAGE_LENGTH,
-  TOO_MANY_FOODS,
-} from "./replies.ts";
-import { ensureUser } from "./users.ts";
-
-/**
- * Room kept for the Day total and Budget lines, which are only known after
- * saving. With 7-digit amounts both lines and their line breaks take about 110 characters.
- */
-const DAY_TOTAL_RESERVE = 150;
+import { NO_FOOD_FOUND, NO_FOOD_IN_PHOTO, OTHER_HINT, SEVERAL_DAYS, TOO_MANY_FOODS } from "./replies.ts";
 
 /**
  * Each Food Entry gets an Edit button, and Telegram rejects a reply with too
@@ -38,14 +20,19 @@ export async function logMeal(
   deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
   meal: { userId: number; text: string; image?: MealImage; now: Date },
 ): Promise<Reply[]> {
-  const { db, model } = deps;
+  const { model } = deps;
   const mention = readPastDay(meal.text);
   if ("severalDays" in mention) return [{ text: SEVERAL_DAYS }];
   const { text, daysAgo } = mention;
   // A photo needs no caption; a text Meal needs some text besides the Day.
   if (!text && !meal.image) return [{ text: NO_FOOD_FOUND }];
-  const estimates = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
-  if (estimates.length === 0) return [{ text: meal.image ? NO_FOOD_IN_PHOTO : NO_FOOD_FOUND }];
+  const reading = await model.splitMeal(meal.image ? { text, image: meal.image } : { text });
+  // Neither food nor a question: tell the User what the bot does. A photo with a question as its caption is answered, not logged.
+  if (reading.kind === "other") return [{ text: meal.image ? NO_FOOD_IN_PHOTO : OTHER_HINT }];
+  if (reading.kind === "question") {
+    return answerQuestion(deps, { userId: meal.userId, estimates: reading.foodEntries, now: meal.now, daysAgo });
+  }
+  const estimates = reading.foodEntries;
   // Before any paid Official Source search, which a refused Meal would waste.
   if (estimates.length > MAX_FOOD_ENTRIES) return [{ text: TOO_MANY_FOODS }];
   // Assumptions are only asked for on photos; a text Meal says what was eaten.
@@ -53,33 +40,5 @@ export async function logMeal(
     deps,
     meal.image ? estimates : estimates.map((e) => ({ ...e, assumption: null })),
   );
-  if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
-
-  const user = await ensureUser(db, meal.userId);
-  const day = addDays(dayOf(meal.now, user.timeZone), -daysAgo);
-  const pastDay = daysAgo > 0 ? { day, daysAgo } : undefined;
-
-  const logged = loggedFoodEntries(foodEntries, pastDay);
-  if (logged.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return [{ text: TOO_MANY_FOODS }];
-
-  const ids = await saveMeal(db, { userId: user.id, day, receivedAt: meal.now, foodEntries });
-  const total = await dayTotal(db, user.id, day);
-  const budget = await budgetLines(db, user.id, day, total);
-
-  return [
-    {
-      text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
-      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
-    },
-  ];
-}
-
-/**
- * Rejects impossible model output: Macros and Calories must be real,
- * non-negative numbers. Checked after Calories are worked out, so 4/4/9 on
- * absurd Macros is caught too.
- */
-function isPlausible(entry: FoodEntry): boolean {
-  const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
-  return values.every((v) => Number.isFinite(v) && v >= 0);
+  return (await logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo }))!;
 }
