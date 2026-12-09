@@ -165,18 +165,6 @@ describe("a Portion Correction", () => {
 
     expect(replies[0]!.text).toContain("left Chicken rice as it was");
   });
-
-  it("says politely that Nutrition Corrections aren't supported yet, and changes nothing", async () => {
-    const { bot, meal } = await logLunch({ "it has 40g protein": { kind: "nutrition" } });
-
-    await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
-    const replies = await bot.handle(privateText(111, "it has 40g protein"), later(2));
-    const next = await bot.handle(privateText(111, "egg"), later(3));
-
-    expect(replies[0]!.text).toContain("nutrition");
-    expect(replies[0]!.text).toContain("left Chicken rice as it was");
-    expect(next[0]!.text).toContain("Day total: 36p 80c 25f · 672 kcal");
-  });
 });
 
 describe("deleting", () => {

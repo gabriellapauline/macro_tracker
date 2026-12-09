@@ -1,5 +1,5 @@
 import type { Db, Queryable } from "../db/db.ts";
-import type { FoodEntry } from "./meal-store.ts";
+import { type FoodEntry, provenanceOf } from "./meal-store.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /**
@@ -176,4 +176,50 @@ export async function latestEditReply(db: Queryable, userId: number): Promise<Ed
   return row
     ? { messageId: Number(row.message_id), reply: row.reply, applied: row.applied, receivedAt: new Date(row.received_at) }
     : null;
+}
+
+/**
+ * Sets a Food Entry's Macros and Calories to the User's Nutrition Correction. It no longer
+ * cites an Official Source or label photo. False if it isn't the User's.
+ */
+export async function updateNutrition(db: Queryable, userId: number, id: string, nutrition: Nutrition): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE food_entries f
+        SET protein = $3, carbohydrate = $4, fat = $5, calories = $6,
+            provenance = 'nutrition_correction', official_source_id = NULL, label_photo_at = NULL
+       FROM meals m
+      WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
+      RETURNING f.id`,
+    [id, userId, nutrition.protein, nutrition.carbohydrate, nutrition.fat, nutrition.calories],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Replaces a Food Entry with another (a label photo's facts, backed by its Official Source),
+ * keeping its place in its Meal. False if it isn't the User's.
+ */
+export async function replaceFoodEntry(db: Queryable, userId: number, id: string, entry: FoodEntry): Promise<boolean> {
+  const { rows } = await db.query(
+    `UPDATE food_entries f
+        SET name = $3, quantity = $4, protein = $5, carbohydrate = $6, fat = $7, calories = $8,
+            provenance = $9, official_source_id = $10, label_photo_at = $11
+       FROM meals m
+      WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
+      RETURNING f.id`,
+    [
+      id,
+      userId,
+      entry.name,
+      entry.quantity,
+      entry.protein,
+      entry.carbohydrate,
+      entry.fat,
+      entry.calories,
+      provenanceOf(entry),
+      entry.officialSource?.id ?? null,
+      entry.labelPhotoAt?.toISOString() ?? null,
+    ],
+  );
+  return rows.length > 0;
 }

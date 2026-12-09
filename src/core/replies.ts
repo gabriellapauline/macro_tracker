@@ -42,11 +42,20 @@ export type PastDay = { day: string; daysAgo: number };
 export function loggedFoodEntries(foodEntries: FoodEntry[], pastDay?: PastDay, timeZone = DEFAULT_TIME_ZONE): string {
   return [
     pastDay ? `Logged to ${daysAgoName(pastDay.daysAgo)}, ${formatDay(pastDay.day)}:` : "Logged:",
-    ...foodEntries.map(
-      (entry) =>
-        `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry, timeZone)}${entry.assumption ? `, ${entry.assumption}` : ""})`,
-    ),
+    ...foodEntries.map((entry) => foodEntryLine(entry, timeZone)),
   ].join("\n");
+}
+
+/** One Food Entry as a bullet: its Nutrition Facts and where they come from. */
+export function foodEntryLine(entry: FoodEntry, timeZone = DEFAULT_TIME_ZONE): string {
+  return `• ${entry.name} (${entry.quantity}): ${formatNutrition(entry)} (${provenance(entry, timeZone)}${entry.assumption ? `, ${entry.assumption}` : ""})`;
+}
+
+/** "your Nutrition Correction, Fri 4 Dec" for a Food Entry backed by the User's own correction, else null. */
+function correctionCitation(entry: FoodEntry, timeZone: string): string | null {
+  return entry.nutritionCorrection
+    ? `your Nutrition Correction, ${formatDay(dayOf(entry.nutritionCorrection.correctedAt, timeZone))}`
+    : null;
 }
 
 /** "🏷️ label photo, Fri 4 Dec · 1 serving = 40 g" for a Food Entry backed by a label photo, else null. */
@@ -59,7 +68,7 @@ function labelPhotoCitation(entry: FoodEntry, timeZone: string): string | null {
 
 /** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
 function provenance(entry: FoodEntry, timeZone: string): string {
-  const photo = labelPhotoCitation(entry, timeZone);
+  const photo = labelPhotoCitation(entry, timeZone) ?? correctionCitation(entry, timeZone);
   if (photo) return photo;
   return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
 }
@@ -149,6 +158,8 @@ export const LABEL_NAME_PROMPT = [
   "• Or tap below to use the label for this food only",
 ].join("\n");
 export const LABEL_NAME_TOO_LONG = "🏷️ That's too long for a name. Reply with just the product's name, or tap below.";
+export const LABEL_CANT_SCALE =
+  "🏷️ That label doesn't say how much one serving weighs, so I can't scale it to the amount you logged. I left the food as it was. Tap Edit to try again with the portion as a count, e.g. \"2 bars\".";
 export const LABEL_NOT_WAITING = "🏷️ There's no label waiting for a name, so nothing changed.";
 export const LABEL_SKIP_BUTTON_TEXT = "🙈 Don't name it";
 export const LABEL_SKIP_BUTTON_DATA = "label:skip";
@@ -181,8 +192,64 @@ export function portionNotUnderstood(foodEntryName: string): string {
   return `I couldn't work out a new portion from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "300g" or "half". If you meant to log a new meal, send it again.`;
 }
 
-export function nutritionCorrectionNotYet(foodEntryName: string): string {
-  return `That sounds like a change to the nutrition, which I can't make yet, so I left ${foodEntryName} as it was. I can change its portion (e.g. "300g") or delete it.`;
+export function nutritionNotUnderstood(foodEntryName: string): string {
+  return `I couldn't work out the nutrition from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "30g protein" or "250 kcal".`;
+}
+
+/** The Food Entry's Nutrition Facts were fixed by the User's own typed correction. */
+export function nutritionCorrected(entry: { name: string; quantity: string } & Nutrition, remembered = true): string {
+  return [
+    `🥗 Nutrition Correction saved for ${entry.name} (${entry.quantity})`,
+    `• Now: ${formatNutrition(entry)}`,
+    remembered
+      ? `• 🔒 Only you: I'll use it whenever you log ${entry.name} again`
+      : "• 🙈 This food's name has no words to match on, so this fixes only this entry",
+    "• 🔔 A newer Official Source would replace it, and I'd tell you",
+  ].join("\n");
+}
+
+/** The question when a reply to Edit could be a Portion Correction or a Nutrition Correction. */
+export function whichCorrection(
+  entry: { name: string; quantity: string },
+  portion: { quantity: string },
+  facts: Partial<Nutrition>,
+): string {
+  return [
+    `🤔 Did you mean a different portion, or different nutrition for ${entry.name} (${entry.quantity})?`,
+    `• ⚖️ Portion: ${portion.quantity}`,
+    `• 🥗 Nutrition: ${describeFacts(facts)}`,
+    'Tap one below, or reply "portion" or "nutrition".',
+  ].join("\n");
+}
+
+function describeFacts(facts: Partial<Nutrition>): string {
+  const parts = [
+    facts.protein !== undefined && `${formatGrams(facts.protein)} g protein`,
+    facts.carbohydrate !== undefined && `${formatGrams(facts.carbohydrate)} g carbohydrate`,
+    facts.fat !== undefined && `${formatGrams(facts.fat)} g fat`,
+    facts.calories !== undefined && `${formatGrams(facts.calories)} kcal`,
+  ];
+  return parts.filter(Boolean).join(", ");
+}
+
+function formatGrams(n: number): string {
+  return String(Number(n.toFixed(1)));
+}
+
+export const CORRECTION_PORTION_BUTTON = { text: "⚖️ Portion", data: "nc:portion" };
+export const CORRECTION_NUTRITION_BUTTON = { text: "🥗 Nutrition", data: "nc:nutrition" };
+export const CORRECTION_NOT_WAITING = "🤔 There's no question waiting about a correction, so nothing changed.";
+
+/** Said once, on the Food Entry an Official Source newer than the User's Nutrition Correction now backs. */
+export const NEWER_SOURCE_NOTICE = "🔔 a newer Official Source replaced your Nutrition Correction";
+
+/** A label photo sent as a correction fixed this Food Entry. */
+export function labelFixed(entryLine: string, shared: boolean): string {
+  return [
+    "🏷️ Fixed from the label photo:",
+    entryLine,
+    shared ? "• 📎 Saved as an Official Source for everyone, not just you" : "• 🙈 Used for this food only, since it has no name",
+  ].join("\n");
 }
 
 export function foodEntryDeleted(entry: { name: string; quantity: string }): string {
@@ -241,6 +308,8 @@ export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay, ti
 function answerSource(entry: FoodEntry, timeZone: string): string {
   const photo = labelPhotoCitation(entry, timeZone);
   if (photo) return `📎 Source: ${photo}`;
+  const correction = correctionCitation(entry, timeZone);
+  if (correction) return `📎 Source: ${correction}`;
   return entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found";
 }
 
