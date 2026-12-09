@@ -1,4 +1,4 @@
-import type { Macros } from "./nutrition.ts";
+import type { Macros, Nutrition } from "./nutrition.ts";
 
 /**
  * The only door to an AI model. Every model-backed operation the bot needs is
@@ -64,12 +64,20 @@ export type MealReading =
   | { kind: "other" };
 
 /**
+ * The nutrition a User stated in a reply to an Edit, for the Food Entry as logged.
+ * Only what the User gave is present: "30g protein" is `{ protein: 30 }`.
+ */
+export type NutritionFix = Partial<Nutrition>;
+
+/**
  * A reply to an Edit, as the model reads it: a new portion, with the factor its
- * Macros and Calories scale by; a change to the nutrition instead; or neither.
+ * Macros and Calories scale by; a change to the nutrition instead; both readings
+ * being possible (e.g. "30g" for a bar), so the User must say which; or neither.
  */
 export type PortionReading =
   | { kind: "portion"; /** e.g. "300 g" */ quantity: string; scale: number }
-  | { kind: "nutrition" }
+  | { kind: "nutrition"; facts: NutritionFix }
+  | { kind: "ambiguous"; portion: { quantity: string; scale: number }; facts: NutritionFix }
   | { kind: "unclear" };
 
 /**

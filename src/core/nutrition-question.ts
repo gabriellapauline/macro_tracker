@@ -34,7 +34,7 @@ export async function answerQuestion(
   if (question.estimates.length > MAX_FOODS_PER_ANSWER) return [{ text: ASK_ABOUT_FEWER_FOODS }];
   // A question states no assumptions; the Foods are whatever the User asked about.
   const foodEntries = await resolveFoodEntries(
-    deps,
+    { ...deps, userId: question.userId },
     question.estimates.map((e) => ({ ...e, assumption: null })),
   );
   if (!foodEntries.every(isPlausible)) return [{ text: IMPLAUSIBLE_NUTRITION }];
