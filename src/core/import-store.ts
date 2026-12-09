@@ -50,29 +50,49 @@ export async function findOverlap(
   return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
-/** Remembers an import awaiting confirmation, replacing any earlier one. */
-export async function savePendingImport(db: Queryable, userId: number, parsed: ParsedImport, now: Date): Promise<void> {
+/**
+ * Remembers an import awaiting confirmation, replacing any earlier one. `confirmedDays` are the Days the
+ * User was shown; the confirming tap may only replace those. Returns the token that its buttons carry.
+ */
+export async function savePendingImport(
+  db: Queryable,
+  userId: number,
+  parsed: ParsedImport,
+  confirmedDays: string[],
+  now: Date,
+): Promise<string> {
   await db.query(
     `INSERT INTO pending_imports (user_id, parsed, created_at) VALUES ($1, $2, $3)
      ON CONFLICT (user_id) DO UPDATE SET parsed = EXCLUDED.parsed, created_at = EXCLUDED.created_at`,
-    [userId, JSON.stringify(parsed), now.toISOString()],
+    [userId, JSON.stringify({ ...parsed, confirmedDays }), now.toISOString()],
   );
+  return String(now.getTime());
 }
 
-/** Uses up the User's pending import; null if there is none, so each import is applied at most once. */
+export type PendingImport = { parsed: ParsedImport; confirmedDays: string[]; expired: boolean };
+
+/**
+ * Uses up the User's pending import, so each import is applied at most once. Null if there is none.
+ * `"stale"` (and nothing used up) when `token` is not the one the pending import's buttons carry,
+ * i.e. the tap is on the prompt of an older file.
+ */
 export async function takePendingImport(
   db: Queryable,
   userId: number,
+  token: string,
   now: Date,
-): Promise<{ parsed: ParsedImport; expired: boolean } | null> {
-  const { rows } = await db.query<{ parsed: ParsedImport; created_at: string | Date }>(
-    `DELETE FROM pending_imports WHERE user_id = $1 RETURNING parsed, created_at`,
+): Promise<PendingImport | "stale" | null> {
+  const { rows } = await db.query<{ parsed: ParsedImport & { confirmedDays: string[] }; created_at: string | Date }>(
+    `SELECT parsed, created_at FROM pending_imports WHERE user_id = $1`,
     [userId],
   );
   const row = rows[0];
   if (!row) return null;
-  const ageMinutes = (now.getTime() - new Date(row.created_at).getTime()) / 60_000;
-  return { parsed: row.parsed, expired: ageMinutes > PENDING_IMPORT_MINUTES };
+  const createdAt = new Date(row.created_at).getTime();
+  if (String(createdAt) !== token) return "stale";
+  await db.query(`DELETE FROM pending_imports WHERE user_id = $1`, [userId]);
+  const { confirmedDays, ...parsed } = row.parsed;
+  return { parsed, confirmedDays, expired: (now.getTime() - createdAt) / 60_000 > PENDING_IMPORT_MINUTES };
 }
 
 export async function clearPendingImport(db: Queryable, userId: number): Promise<void> {
@@ -83,7 +103,7 @@ export async function clearPendingImport(db: Queryable, userId: number): Promise
  * Removes the Meals (and so the Food Entries) the User logged on `days`.
  *
  * Replacing Days must delete nothing but Meals and Food Entries: Nutrition Corrections, Official
- * Sources, Targets and presets stay. Nutrition Corrections (ticket #14) belong to the Food, not to a
+ * Sources, Targets and presets stay (a pending edit on a replaced Food Entry goes with it, since its entry is gone). Nutrition Corrections (ticket #14) belong to the Food, not to a
  * Food Entry; if that table ever references a Food Entry, detach or keep it here before the DELETE.
  */
 async function deleteMealsOn(db: Queryable, userId: number, days: string[]): Promise<void> {

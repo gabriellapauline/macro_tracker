@@ -94,6 +94,14 @@ describe("import parsers", () => {
     expect(parsed.skippedRows).toBe(1);
   });
 
+  it("skips hex, exponent and absurdly large numbers", () => {
+    const parsed = parseImport(
+      "date,food,quantity,protein,carbs,fat,calories\n2026-12-01,A,1,0x1F,0,0,10\n2026-12-01,B,1,1e5,0,0,10\n2026-12-01,C,1,1,0,0,1000000\n",
+    )!;
+    expect(parsed.foodEntries).toEqual([]);
+    expect(parsed.skippedRows).toBe(3);
+  });
+
   it("recognises nothing else", () => {
     expect(parseImport("a,b,c\n1,2,3\n")).toBeNull();
     expect(parseImport("")).toBeNull();

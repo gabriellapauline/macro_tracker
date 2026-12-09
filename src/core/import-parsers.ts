@@ -62,14 +62,19 @@ function readDay(text: string | undefined): string | null {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day ? day : null;
 }
 
+/** No Food Entry has more of anything than this; larger cells are typos or unit mix-ups. */
+const MAX_VALUE = 100_000;
+
 /** undefined: blank cell; NaN: unreadable or negative. */
 function readNumber(text: string | undefined): number | undefined {
   const t = (text ?? "").trim();
   if (t === "") return undefined;
   // A comma is a thousands separator only in "1,234"; "12,5" is a decimal comma we don't read.
   if (t.includes(",") && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number.NaN;
-  const value = Number(t.replace(/,/g, ""));
-  return Number.isFinite(value) && value >= 0 ? value : Number.NaN;
+  const plain = t.replace(/,/g, "");
+  if (!/^\d+(\.\d+)?$/.test(plain)) return Number.NaN;
+  const value = Number(plain);
+  return value <= MAX_VALUE ? value : Number.NaN;
 }
 
 type Layout = {

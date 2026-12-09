@@ -5,6 +5,7 @@ import {
   IMPORT_CANCELLED,
   IMPORT_EMPTY,
   IMPORT_EXPIRED,
+  IMPORT_STALE,
   IMPORT_HOW_TO,
   IMPORT_NOT_CSV,
   IMPORT_TOO_BIG,
@@ -57,13 +58,16 @@ export async function importDocument(
   }
 
   const user = await ensureUser(deps.db, message.userId);
-  const overlap = await findOverlap(deps.db, user.id, parsed);
-  if (overlap.length > 0) {
-    await savePendingImport(deps.db, user.id, parsed, message.now);
-    return [confirmReplace(overlap, parsed)];
-  }
-  await clearPendingImport(deps.db, user.id);
-  return [await runImport(deps.db, user.id, user.timeZone, parsed, message.now, 0)];
+  // Checking and importing share one transaction, so a Meal logged meanwhile is never replaced unasked.
+  return deps.db.transaction(async (tx): Promise<Reply[]> => {
+    const overlap = await findOverlap(tx, user.id, parsed);
+    if (overlap.length > 0) {
+      const token = await savePendingImport(tx, user.id, parsed, overlap.map((o) => o.day), message.now);
+      return [confirmReplace(overlap, parsed, token)];
+    }
+    await clearPendingImport(tx, user.id);
+    return [await summarise(tx, user, parsed, message.now, 0)];
+  });
 }
 
 /** A tap on Replace or Cancel. */
@@ -72,29 +76,24 @@ export async function handleImportButton(
   tap: { userId: number; data: string; now: Date },
 ): Promise<Reply[]> {
   const user = await ensureUser(deps.db, tap.userId);
+  const [, action, token = ""] = tap.data.split(":");
   // The pending import is used up in the same transaction that applies it: a failure puts it back for another tap,
   // and a repeated tap finds nothing.
   const reply = await deps.db.transaction(async (tx): Promise<Reply> => {
-    const pending = await takePendingImport(tx, tap.userId, tap.now);
+    const pending = await takePendingImport(tx, tap.userId, token, tap.now);
     if (!pending) return NOTHING_TO_CONFIRM;
+    if (pending === "stale") return IMPORT_STALE;
     if (pending.expired) return IMPORT_EXPIRED;
-    if (tap.data !== IMPORT_YES) return IMPORT_CANCELLED;
-    // Days may have been logged since the file was sent; the replaced count is what is replaced now.
+    if (`imp:${action}` !== IMPORT_YES) return IMPORT_CANCELLED;
     const overlap = await findOverlap(tx, user.id, pending.parsed);
-    return summarise(tx, user, pending.parsed, tap.now, overlap.length);
+    // Days logged since the prompt were never shown: ask again rather than replace them unasked.
+    if (overlap.some((o) => !pending.confirmedDays.includes(o.day))) {
+      const fresh = await savePendingImport(tx, user.id, pending.parsed, overlap.map((o) => o.day), tap.now);
+      return confirmReplace(overlap, pending.parsed, fresh);
+    }
+    return summarise(tx, user, pending.parsed, tap.now, overlap.filter((o) => o.foodEntries > 0).length);
   });
   return [{ ...reply, replace: true }];
-}
-
-async function runImport(
-  db: Db,
-  userId: number,
-  timeZone: string,
-  parsed: ParsedImport,
-  now: Date,
-  replacedDays: number,
-): Promise<Reply> {
-  return db.transaction((tx) => summarise(tx, { id: userId, timeZone }, parsed, now, replacedDays));
 }
 
 async function summarise(

@@ -71,12 +71,14 @@ export const NOTHING_TO_CONFIRM: Reply = { text: "🤷 There is no import waitin
 
 export const IMPORT_CANCELLED: Reply = { text: "❌ Import cancelled. Nothing changed." };
 
-/** The list of Days the import would replace, with the Replace and Cancel buttons. */
+export const IMPORT_STALE: Reply = { text: "🤷 That button belongs to an older import. Use the latest prompt, or send the file again." };
+
 export const IMPORT_EXPIRED: Reply = { text: "⏰ That import was waiting too long, so I dropped it. Send the file again." };
 
 export type Overlap = { day: string; foodEntries: number; target: boolean };
 
-export function confirmReplace(overlap: Overlap[], parsed: ParsedImport): Reply {
+/** The list of Days the import would replace, with the Replace and Cancel buttons (which carry `token`). */
+export function confirmReplace(overlap: Overlap[], parsed: ParsedImport, token: string): Reply {
   const listed = overlap.slice(0, MAX_LISTED_DAYS);
   const rows = listed.map(
     (o) => `${formatDay(o.day).padEnd(11)} ${String(o.foodEntries).padStart(3)} ${o.foodEntries === 1 ? "entry " : "entries"}  ${o.target ? "🎯" : ""}`,
@@ -94,8 +96,8 @@ export function confirmReplace(overlap: Overlap[], parsed: ParsedImport): Reply 
     ].join("\n"),
     buttons: [
       [
-        { text: `✅ Replace ${overlap.length} ${overlap.length === 1 ? "Day" : "Days"}`, data: IMPORT_YES },
-        { text: "❌ Cancel", data: IMPORT_NO },
+        { text: `✅ Replace ${overlap.length} ${overlap.length === 1 ? "Day" : "Days"}`, data: `${IMPORT_YES}:${token}` },
+        { text: "❌ Cancel", data: `${IMPORT_NO}:${token}` },
       ],
     ],
   };
