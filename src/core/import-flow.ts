@@ -84,7 +84,7 @@ export async function importDocument(
   }
 
   const user = await ensureUser(deps.db, message.userId);
-  // Checking and importing share one transaction, so a Meal logged meanwhile is never replaced unasked.
+  // Checking and importing share one transaction. A User's updates are handled one at a time (update-queue.ts), so no Meal of theirs is logged meanwhile.
   return deps.db.transaction(async (tx): Promise<Reply[]> => {
     const overlap = await findOverlap(tx, user.id, parsed);
     if (overlap.length > 0) {
