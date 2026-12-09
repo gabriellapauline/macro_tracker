@@ -236,7 +236,7 @@ async function fixFoodEntry(
   if (!isPlausible(fixed)) return [{ text: IMPLAUSIBLE_NUTRITION }];
   if (!(await replaceFoodEntry(deps.db, request.userId, tapped.id, fixed))) return [{ text: FOOD_ENTRY_NOT_FOUND }];
   const { timeZone } = await ensureUser(deps.db, request.userId);
-  const [reply] = await withDayTotal(deps.db, request, tapped.day, labelFixed(foodEntryLine(fixed, timeZone)));
+  const [reply] = await withDayTotal(deps.db, request, tapped.day, labelFixed(foodEntryLine(fixed, timeZone), fixed.officialSource !== undefined));
   return [{ ...reply!, buttons: [[editButton({ id: tapped.id, name: fixed.name })]] }];
 }
 

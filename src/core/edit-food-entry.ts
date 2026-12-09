@@ -369,8 +369,11 @@ export function chooseCorrection(deps: Deps, tap: { userId: number; data: string
  */
 export async function continueCorrectionChoice(
   deps: Deps,
-  message: { userId: number; text: string; now: Date },
+  message: { userId: number; messageId: number; text: string; now: Date },
 ): Promise<Reply[] | null> {
+  // The same answer delivered again: it was applied when it first came.
+  const earlier = await findEditReply(deps.db, message.userId, message.messageId);
+  if (earlier) return alreadyHandled(earlier);
   const pending = await findCorrectionChoice(deps.db, message.userId);
   if (!pending) return null;
   const text = message.text.trim();
@@ -383,7 +386,9 @@ export async function continueCorrectionChoice(
     await clearCorrectionChoice(deps.db, message.userId);
     return null;
   }
-  return applyChoice(deps, message, answer as "portion" | "nutrition");
+  const replies = await applyChoice(deps, message, answer as "portion" | "nutrition");
+  await recordEditReply(deps.db, message.userId, editReply(message, true));
+  return replies;
 }
 
 function isLate(startedAt: Date, now: Date): boolean {

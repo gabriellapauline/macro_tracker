@@ -240,8 +240,12 @@ export const CORRECTION_NOT_WAITING = "🤔 There's no question waiting about a 
 export const NEWER_SOURCE_NOTICE = "🔔 a newer Official Source replaced your Nutrition Correction";
 
 /** A label photo sent as a correction fixed this Food Entry. */
-export function labelFixed(entryLine: string): string {
-  return ["🏷️ Fixed from the label photo:", entryLine, "• 📎 Saved as an Official Source for everyone, not just you"].join("\n");
+export function labelFixed(entryLine: string, shared: boolean): string {
+  return [
+    "🏷️ Fixed from the label photo:",
+    entryLine,
+    shared ? "• 📎 Saved as an Official Source for everyone, not just you" : "• 🙈 Used for this food only, since it has no name",
+  ].join("\n");
 }
 
 export function foodEntryDeleted(entry: { name: string; quantity: string }): string {

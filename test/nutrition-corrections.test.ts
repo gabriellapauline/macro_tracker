@@ -211,6 +211,41 @@ describe("a reply that could be either kind of correction", () => {
   });
 });
 
+describe("scaling a Nutrition Correction by weight", () => {
+  const script: Script = {
+    "1 kg chicken": [{ name: "Chicken", quantity: "1 kg", protein: 100, carbohydrate: 0, fat: 50, calories: 850, grams: 1000 }],
+    "500 g chicken": [{ name: "Chicken", quantity: "500 g", protein: 50, carbohydrate: 0, fat: 25, calories: 425, grams: 500 }],
+    "2 kg chicken": [{ name: "Chicken", quantity: "2 kg", protein: 200, carbohydrate: 0, fat: 100, calories: 1700 }],
+  };
+
+  it("converts kilograms, so a later weight scales the correction and a count-less weight does too", async () => {
+    const model = scriptedModel(script, { "it is 600 kcal": { kind: "nutrition", facts: { calories: 600 } } });
+    const bot = await createTestBot(script, model);
+    const [meal] = await bot.handle(privateText(111, "1 kg chicken"), DAY4);
+    await bot.handle(buttonTap(111, editTap(meal!)), minutes(DAY4, 1));
+    await bot.handle(privateText(111, "it is 600 kcal"), minutes(DAY4, 2));
+
+    const half = await bot.handle(privateText(111, "500 g chicken"), DAY5);
+    const two = await bot.handle(privateText(111, "2 kg chicken"), DAY5);
+
+    expect(half[0]!.text).toContain("· 300 kcal (your Nutrition Correction");
+    expect(two[0]!.text).toContain("· 1200 kcal (your Nutrition Correction");
+  });
+});
+
+describe("a typed answer to the question, delivered twice", () => {
+  it("changes the Food Entry once and confirms the second time", async () => {
+    const { bot } = await setup({ "30g": { kind: "ambiguous", portion: { quantity: "30 g", scale: 0.5 }, facts: { protein: 30 } } });
+    await startEditing(bot);
+    await bot.handle(privateText(111, "30g"), minutes(DAY4, 2));
+
+    await bot.handle(privateText(111, "portion", 900), minutes(DAY4, 3));
+    const again = await bot.handle(privateText(111, "portion", 900), minutes(DAY4, 3));
+
+    expect(again[0]!.text).toMatch(/already made/);
+  });
+});
+
 describe("a label photo sent as a correction", () => {
   it("is stored as a shared Official Source and fixes the tapped Food Entry, not a private Nutrition Correction", async () => {
     const { bot } = await setup({}, { "": theLabel });
@@ -263,6 +298,7 @@ describe("a label photo sent as a correction", () => {
 
     expect(replies[0]!.text).toContain("Quest bar");
     expect(replies[0]!.text).toContain("Day total: 21p 22c 8f · 200 kcal");
+    expect(replies[0]!.text).not.toContain("Official Source");
     expect(other[0]!.text).toContain("(estimate");
   });
 

@@ -136,7 +136,7 @@ async function route(
   const labelled = await continueLabel(deps, { userId: incoming.from.id, text, now });
   if (labelled) return labelled;
   // After a reply to Edit that could be a portion or nutrition, "portion" or "nutrition" answers the question.
-  const chosen = await continueCorrectionChoice(deps, { userId: incoming.from.id, text, now });
+  const chosen = await continueCorrectionChoice(deps, { userId: incoming.from.id, messageId, text, now });
   if (chosen) return chosen;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;

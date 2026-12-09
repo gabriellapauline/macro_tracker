@@ -32,18 +32,27 @@ export function mergeFacts(entry: Nutrition, facts: NutritionFix): Nutrition | n
   return { ...macros, calories };
 }
 
+// A Map, so units like "constructor" don't find inherited keys.
+const GRAMS_PER_UNIT = new Map<string, number>([
+  ["g", 1], ["gram", 1], ["grams", 1], ["kg", 1000], ["oz", 28.35], ["lb", 453.6], ["lbs", 453.6],
+  ["ml", 1], ["cl", 10], ["dl", 100], ["l", 1000],
+]);
+
 /** What a quantity is a count or a weight of, for scaling a correction to another amount. */
 export type Reference = { servings: number; grams: number | null };
 
-/** "2 bars" is 2 servings, "300 g" is 300 grams, "1 plate" or "a bowl" one serving; other units ("330 ml") one. */
+/**
+ * "2 bars" is 2 servings, "300 g" is 300 grams, "1 plate" or "a bowl" one serving. Other weights
+ * convert to grams ("1 kg" is 1000), and a volume counts as its weight in water ("330 ml" is 330).
+ */
 export function referenceOf(quantity: string): Reference {
   const match = /^(\d+(?:\.\d+)?)\s*([\p{L}]*)/u.exec(quantity.trim().toLowerCase());
   if (!match) return { servings: 1, grams: null };
   const amount = Number(match[1]);
   if (!(amount > 0)) return { servings: 1, grams: null };
   const unit = match[2]!;
-  if (unit === "g" || unit === "gram" || unit === "grams") return { servings: 1, grams: amount };
-  if (/^(?:kg|ml|l|oz|lb|lbs|cl|dl)$/.test(unit)) return { servings: 1, grams: null };
+  const perUnit = GRAMS_PER_UNIT.get(unit);
+  if (perUnit !== undefined) return { servings: 1, grams: amount * perUnit };
   return { servings: amount, grams: null };
 }
 
@@ -183,11 +192,11 @@ async function applyTo(deps: { db: Db; userId: number }, estimate: FoodEntryEsti
 
 /** How many times the corrected amount the estimate is: by weight when both are weights, else by count. Null if nonsense. */
 function scaleFactor(reference: Reference, estimate: FoodEntryEstimate): number | null {
-  const grams = estimate.grams;
-  const factor =
-    reference.grams !== null && typeof grams === "number" && grams > 0
-      ? grams / reference.grams
-      : (estimate.servings ?? referenceOf(estimate.quantity).servings) / reference.servings;
+  const quantity = referenceOf(estimate.quantity);
+  const grams = typeof estimate.grams === "number" && estimate.grams > 0 ? estimate.grams : quantity.grams;
+  // A correction made on a weight can only scale a weight; a count of items can't be turned into one.
+  if (reference.grams !== null && grams === null) return null;
+  const factor = reference.grams !== null ? grams! / reference.grams : (estimate.servings ?? quantity.servings) / reference.servings;
   return Number.isFinite(factor) && factor > 0 ? factor : null;
 }
 
