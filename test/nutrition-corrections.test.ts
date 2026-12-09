@@ -443,6 +443,29 @@ describe("review fixes", () => {
     expect(ok[0]!.text).toContain("Updated the portion");
   });
 
+  it.each([["it is 15000 kcal", { calories: 15000 }], ["it has 5000 g protein", { protein: 5000 }]])(
+    "refuses an implausible fix (%s)",
+    async (reply, facts) => {
+      const b = await bot({ [reply]: { kind: "nutrition", facts } });
+      await editFirst(b, "a quest bar");
+
+      const replies = await b.handle(privateText(111, reply), minutes(DAY4, 2));
+
+      expect(replies[0]!.text).toContain("left Quest bar as it was");
+    },
+  );
+
+  it("cites the User's Nutrition Correction in a question's answer", async () => {
+    const b = await bot({ "this bar has 30g protein": FIX_PROTEIN });
+    await editFirst(b, "a quest bar");
+    await b.handle(privateText(111, "this bar has 30g protein"), minutes(DAY4, 2));
+
+    const answer = await b.handle(privateText(111, "how much is in a quest bar"), DAY5);
+
+    expect(answer[0]!.text).toContain("Protein: 30 g");
+    expect(answer[0]!.text).toContain("Source: your Nutrition Correction, Fri 4 Dec");
+  });
+
   it("doesn't use up the one-time notice on a nutrition question", async () => {
     const model = scriptedModel(script, { "this bar has 30g protein": FIX_PROTEIN }, undefined, { "": theLabel });
     const b = await createTestBot(script, model);

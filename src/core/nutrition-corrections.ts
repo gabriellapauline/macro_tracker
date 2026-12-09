@@ -14,14 +14,16 @@ import { NEWER_SOURCE_NOTICE } from "./replies.ts";
  * source-preference.ts, never here.
  */
 
-/** Largest value accepted for any Macro or for Calories; a typo like "3000g protein" must not be stored. */
-const MAX_VALUE = 20_000;
+/** Largest amount of any Macro, and of Calories, accepted for one Food Entry; a typo like "5000g protein" must not be stored. */
+const MAX_MACRO_GRAMS = 1_000;
+const MAX_CALORIES = 5_000;
 
 /** The Food Entry with the User's typed nutrition applied, or null if the fix says nothing usable. */
 export function mergeFacts(entry: Nutrition, facts: NutritionFix): Nutrition | null {
   const given = (["protein", "carbohydrate", "fat", "calories"] as const).filter((key) => facts[key] !== undefined);
   if (given.length === 0) return null;
-  if (!given.every((key) => Number.isFinite(facts[key]) && facts[key]! >= 0 && facts[key]! <= MAX_VALUE)) return null;
+  const limit = (key: (typeof given)[number]) => (key === "calories" ? MAX_CALORIES : MAX_MACRO_GRAMS);
+  if (!given.every((key) => Number.isFinite(facts[key]) && facts[key]! >= 0 && facts[key]! <= limit(key))) return null;
   const macros = {
     protein: facts.protein ?? entry.protein,
     carbohydrate: facts.carbohydrate ?? entry.carbohydrate,
@@ -29,7 +31,7 @@ export function mergeFacts(entry: Nutrition, facts: NutritionFix): Nutrition | n
   };
   // Fixing a Macro without Calories leaves the old Calories wrong, so they follow the Macros (4/4/9).
   const calories = facts.calories ?? (given.some((key) => key !== "calories") ? caloriesFromMacros(macros) : entry.calories);
-  return { ...macros, calories };
+  return calories <= MAX_CALORIES ? { ...macros, calories } : null;
 }
 
 /** "1.5", "1,5", "1/2" or "½" as a number; NaN if it isn't one. */
@@ -251,10 +253,12 @@ export async function findCorrectionChoice(db: Queryable, userId: number): Promi
 }
 
 /** Uses up the User's waiting question, so its answer is applied at most once; null if none is waiting. */
-export async function takeCorrectionChoice(db: Queryable, userId: number): Promise<CorrectionChoice | null> {
+export async function takeCorrectionChoice(db: Queryable, userId: number, expected: CorrectionChoice): Promise<CorrectionChoice | null> {
+  // Only the question that was read: a newer one asked meanwhile stays waiting.
   const { rows } = await db.query<ChoiceRow>(
-    `DELETE FROM pending_correction_choices WHERE user_id = $1 RETURNING food_entry_id::text, portion, facts, asked_at`,
-    [userId],
+    `DELETE FROM pending_correction_choices WHERE user_id = $1 AND food_entry_id = $2 AND asked_at = $3
+     RETURNING food_entry_id::text, portion, facts, asked_at`,
+    [userId, expected.foodEntryId, expected.askedAt.toISOString()],
   );
   return rows[0] ? toChoice(rows[0]) : null;
 }

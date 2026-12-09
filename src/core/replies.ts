@@ -304,6 +304,8 @@ export function answerToQuestion(foodEntries: FoodEntry[], pastDay?: PastDay, ti
 function answerSource(entry: FoodEntry, timeZone: string): string {
   const photo = labelPhotoCitation(entry, timeZone);
   if (photo) return `📎 Source: ${photo}`;
+  const correction = correctionCitation(entry, timeZone);
+  if (correction) return `📎 Source: ${correction}`;
   return entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found";
 }
 

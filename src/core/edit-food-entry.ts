@@ -423,7 +423,7 @@ async function applyChoice(
   }
   // Taking the question and writing happen together, so a doubled tap changes the Food Entry once.
   const outcome = await db.transaction(async (tx) => {
-    if (!(await takeCorrectionChoice(tx, userId))) return "used";
+    if (!(await takeCorrectionChoice(tx, userId, pending))) return "used";
     const written = portion
       ? await updatePortion(tx, userId, entry.id, portion)
       : await writeNutrition(tx, request, entry, nutrition!);
