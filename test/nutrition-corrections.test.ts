@@ -502,3 +502,21 @@ describe("round 4", () => {
     expect(replies[0]!.text).not.toContain("Updated the portion");
   });
 });
+
+describe("round 5", () => {
+  it("reads a mixed fraction", () => {
+    expect(referenceOf("1 1/2 bars")).toEqual({ servings: 1.5, grams: null });
+  });
+
+  it("won't replace a weight eaten with one serving of a label that has no serving weight", async () => {
+    const script: Script = { "150 g granola": [{ name: "Granola", quantity: "150 g", protein: 15, carbohydrate: 90, fat: 30, calories: 700, grams: 150 }] };
+    const model = scriptedModel(script, {}, undefined, { "": { ...theLabel, product: "Granola", servingSize: null } });
+    const bot = await createTestBot(script, model);
+    const [meal] = await bot.handle(privateText(111, "150 g granola"), DAY4);
+    await bot.handle(buttonTap(111, editTap(meal!)), minutes(DAY4, 1));
+
+    const replies = await bot.handle(privatePhoto(111, photo), minutes(DAY4, 2));
+
+    expect(replies[0]!.text).toContain("doesn't say how much one serving weighs");
+  });
+});

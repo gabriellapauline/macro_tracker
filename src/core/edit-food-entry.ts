@@ -28,6 +28,7 @@ import {
 import {
   askCorrectionChoice,
   clearCorrectionChoice,
+  correctionKey,
   findCorrectionChoice,
   mergeFacts,
   saveNutritionCorrection,
@@ -318,7 +319,7 @@ async function nutritionReply(
   entry: StoredFoodEntry,
   corrected: Nutrition,
 ): Promise<Reply[]> {
-  const [updated] = await withDayTotal(db, message, entry.day, nutritionCorrected({ name: entry.name, quantity: entry.quantity, ...corrected }));
+  const [updated] = await withDayTotal(db, message, entry.day, nutritionCorrected({ name: entry.name, quantity: entry.quantity, ...corrected }, correctionKey(entry.name) !== ""));
   return [{ ...updated!, buttons: [[editButton(entry)]] }];
 }
 

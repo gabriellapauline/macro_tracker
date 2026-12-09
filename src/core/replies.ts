@@ -158,6 +158,8 @@ export const LABEL_NAME_PROMPT = [
   "• Or tap below to use the label for this food only",
 ].join("\n");
 export const LABEL_NAME_TOO_LONG = "🏷️ That's too long for a name. Reply with just the product's name, or tap below.";
+export const LABEL_CANT_SCALE =
+  "🏷️ That label doesn't say how much one serving weighs, so I can't scale it to the amount you logged. I left the food as it was. Tap Edit to try again with the portion as a count, e.g. \"2 bars\".";
 export const LABEL_NOT_WAITING = "🏷️ There's no label waiting for a name, so nothing changed.";
 export const LABEL_SKIP_BUTTON_TEXT = "🙈 Don't name it";
 export const LABEL_SKIP_BUTTON_DATA = "label:skip";
@@ -195,11 +197,13 @@ export function nutritionNotUnderstood(foodEntryName: string): string {
 }
 
 /** The Food Entry's Nutrition Facts were fixed by the User's own typed correction. */
-export function nutritionCorrected(entry: { name: string; quantity: string } & Nutrition): string {
+export function nutritionCorrected(entry: { name: string; quantity: string } & Nutrition, remembered = true): string {
   return [
     `🥗 Nutrition Correction saved for ${entry.name} (${entry.quantity})`,
     `• Now: ${formatNutrition(entry)}`,
-    `• 🔒 Only you: I'll use it whenever you log ${entry.name} again`,
+    remembered
+      ? `• 🔒 Only you: I'll use it whenever you log ${entry.name} again`
+      : "• 🙈 This food's name has no words to match on, so this fixes only this entry",
     "• 🔔 A newer Official Source would replace it, and I'd tell you",
   ].join("\n");
 }

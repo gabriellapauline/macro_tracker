@@ -18,6 +18,7 @@ import {
   FOOD_ENTRY_NOT_FOUND,
   foodEntryLine,
   IMPLAUSIBLE_NUTRITION,
+  LABEL_CANT_SCALE,
   labelFixed,
   LABEL_NAME_PROMPT,
   LABEL_NAME_TOO_LONG,
@@ -236,6 +237,8 @@ async function fixFoodEntry(
         : labelled.servingSize === undefined
           ? reference.grams / 100
           : null;
+  // A weight eaten that the label can't scale ("150 g" of a label with no serving weight) is never replaced by one serving.
+  if (reference.grams !== null && weight === null) return [{ text: LABEL_CANT_SCALE }];
   const factor = weight ?? count;
   const fixed: FoodEntry =
     factor === 1
