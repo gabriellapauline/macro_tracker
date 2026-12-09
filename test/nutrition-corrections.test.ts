@@ -359,3 +359,100 @@ describe("a newer Official Source", () => {
     expect(replies[0]!.text).not.toContain("newer Official Source");
   });
 });
+
+describe("review fixes", () => {
+  const script: Script = {
+    "a quest bar": [bar("Quest bar")],
+    "half plate rice": [{ name: "Rice", quantity: "½ plate", protein: 4, carbohydrate: 40, fat: 1, calories: 200 }],
+    "a plate rice": [{ name: "Rice", quantity: "1 plate", protein: 8, carbohydrate: 80, fat: 2, calories: 400 }],
+    "50 g quest bar": [{ ...bar("Quest bar"), quantity: "50 g", grams: 50, servings: undefined }],
+    "150 g granola": [{ name: "Granola", quantity: "150 g", protein: 15, carbohydrate: 90, fat: 30, calories: 700, grams: 150 }],
+    "how much is in a quest bar": { question: [bar("Quest bar")] },
+  };
+  const granolaLabel: LabelReading = { ...theLabel, product: "Granola", serving: "40 g", servingSize: 40, protein: 4, carbohydrate: 28, fat: 8, calories: 200 };
+
+  async function bot(portions: Record<string, PortionReading> = {}, labels: Record<string, LabelReading> = {}) {
+    return createTestBot(script, scriptedModel(script, portions, undefined, labels));
+  }
+  async function editFirst(b: Awaited<ReturnType<typeof bot>>, text: string, at = DAY4) {
+    const [meal] = await b.handle(privateText(111, text), at);
+    await b.handle(buttonTap(111, editTap(meal!)), minutes(at, 1));
+  }
+
+  it("scales from a fractional quantity", async () => {
+    const b = await bot({ "it is 100 kcal": { kind: "nutrition", facts: { calories: 100 } } });
+    await editFirst(b, "half plate rice");
+    await b.handle(privateText(111, "it is 100 kcal"), minutes(DAY4, 2));
+
+    const replies = await b.handle(privateText(111, "a plate rice"), DAY5);
+
+    expect(replies[0]!.text).toContain("· 200 kcal (your Nutrition Correction");
+  });
+
+  it("doesn't apply a correction made on a count to a weight the model didn't count", async () => {
+    const b = await bot({ "this bar has 30g protein": FIX_PROTEIN });
+    await editFirst(b, "a quest bar");
+    await b.handle(privateText(111, "this bar has 30g protein"), minutes(DAY4, 2));
+
+    const replies = await b.handle(privateText(111, "50 g quest bar"), DAY5);
+
+    expect(replies[0]!.text).not.toContain("your Nutrition Correction");
+  });
+
+  it("answers a typed answer that comes too late with the edit expired, and a redelivery says nothing", async () => {
+    const b = await bot({ "30g": { kind: "ambiguous", portion: { quantity: "30 g", scale: 0.5 }, facts: { protein: 30 } } });
+    await editFirst(b, "a quest bar");
+    await b.handle(privateText(111, "30g"), minutes(DAY4, 2));
+
+    const late = await b.handle(privateText(111, "portion", 901), minutes(DAY4, 60));
+    const again = await b.handle(privateText(111, "portion", 901), minutes(DAY4, 60));
+
+    expect(late[0]!.text).toContain("expired");
+    expect(again).toEqual([]);
+  });
+
+  it("refuses an ambiguous reading when one of its readings is unusable, storing nothing", async () => {
+    const b = await bot({ "30g": { kind: "ambiguous", portion: { quantity: "30 g", scale: 0 }, facts: { protein: 30 } } });
+    await editFirst(b, "a quest bar");
+
+    const replies = await b.handle(privateText(111, "30g"), minutes(DAY4, 2));
+    const next = await b.handle(privateText(111, "a quest bar"), DAY5);
+
+    expect(replies[0]!.text).toContain("left Quest bar as it was");
+    expect(next[0]!.text).toContain("(estimate");
+  });
+
+  it("scales a label by the weight of the Food Entry it fixes", async () => {
+    const b = await bot({}, { "": granolaLabel });
+    await editFirst(b, "150 g granola");
+
+    const replies = await b.handle(privatePhoto(111, photo), minutes(DAY4, 2));
+
+    expect(replies[0]!.text).toContain("• Granola (150 g): 15p 105c 30f · 750 kcal");
+  });
+
+  it("keeps the Edit waiting when the label photo reads as implausible", async () => {
+    const b = await bot({}, { "": { ...theLabel, protein: -1 } });
+    await editFirst(b, "a quest bar");
+
+    const bad = await b.handle(privatePhoto(111, photo), minutes(DAY4, 2));
+
+    expect(bad[0]!.text).toContain("couldn't work out");
+    // Still waiting: a typed reply is still the edit.
+    const ok = await b.handle(privateText(111, "half"), minutes(DAY4, 3));
+    expect(ok[0]!.text).toContain("Updated the portion");
+  });
+
+  it("doesn't use up the one-time notice on a nutrition question", async () => {
+    const model = scriptedModel(script, { "this bar has 30g protein": FIX_PROTEIN }, undefined, { "": theLabel });
+    const b = await createTestBot(script, model);
+    await editFirst(b, "a quest bar");
+    await b.handle(privateText(111, "this bar has 30g protein"), minutes(DAY4, 2));
+    await b.handle(privatePhoto(222, photo), DAY6);
+
+    await b.handle(privateText(111, "how much is in a quest bar"), DAY7);
+    const logged = await b.handle(privateText(111, "a quest bar"), minutes(DAY7, 1));
+
+    expect(logged[0]!.text).toContain("newer Official Source");
+  });
+});

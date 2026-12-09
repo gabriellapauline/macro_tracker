@@ -15,6 +15,8 @@ export type FoodEntry = Nutrition & {
   labelPhotoAt?: Date;
   /** Set when the User's own Nutrition Correction backs this entry: when they made it. */
   nutritionCorrection?: { correctedAt: Date };
+  /** Set when an Official Source newer than this User's Nutrition Correction (its id) backs the entry; the reply tells them once. */
+  supersededCorrectionId?: string;
 };
 
 /** Where a Food Entry's Nutrition Facts come from, as stored. */

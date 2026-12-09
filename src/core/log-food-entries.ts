@@ -3,6 +3,7 @@ import type { Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
+import { tellOnce } from "./nutrition-corrections.ts";
 import { dayTotal, type FoodEntry, saveMeal, saveMealOnce } from "./meal-store.ts";
 import {
   dayTotalLine,
@@ -56,6 +57,7 @@ export async function logFoodEntries(
   const newMeal = { userId: user.id, day, receivedAt: meal.now, foodEntries };
   const ids = meal.claim ? await saveMealOnce(db, newMeal, meal.claim) : await saveMeal(db, newMeal);
   if (!ids) return null;
+  await tellOnce(db, user.id, foodEntries.flatMap((e) => (e.supersededCorrectionId ? [e.supersededCorrectionId] : [])));
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 

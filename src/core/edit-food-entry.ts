@@ -324,8 +324,8 @@ async function nutritionReply(
 
 /**
  * The reply reads as a new portion and as new nutrition: asks which was meant and
- * changes nothing until the User answers (see chooseCorrection). If only one reading
- * is usable, that one is applied.
+ * changes nothing until the User answers (see chooseCorrection). If either reading
+ * is unusable the question makes no sense, so nothing changes and the User is asked to try again.
  */
 async function askWhichCorrection(
   deps: Deps,
@@ -336,8 +336,8 @@ async function askWhichCorrection(
   const portion = rescale(entry, reading.portion);
   const nutrition = mergeFacts(entry, reading.facts);
   if (!portion && !nutrition) return [{ text: portionNotUnderstood(entry.name) }];
-  if (!portion) return correctNutrition(deps, message, entry, reading.facts);
-  if (!nutrition) return correctPortionTo(deps, message, entry, portion);
+  // The model wasn't sure, so a reading that stands alone isn't applied: least of all a stored Nutrition Correction.
+  if (!portion || !nutrition) return [{ text: portionNotUnderstood(entry.name) }];
   await askCorrectionChoice(deps.db, message.userId, {
     foodEntryId: entry.id,
     portion: reading.portion,
@@ -359,7 +359,7 @@ export function isCorrectionButton(data: string): boolean {
 
 /** The User's tap on "Portion" or "Nutrition". */
 export function chooseCorrection(deps: Deps, tap: { userId: number; data: string; now: Date }): Promise<Reply[]> {
-  return applyChoice(deps, tap, tap.data === CORRECTION_PORTION_BUTTON.data ? "portion" : "nutrition");
+  return applyChoice(deps, tap, tap.data === CORRECTION_PORTION_BUTTON.data ? "portion" : "nutrition").then((r) => r.replies);
 }
 
 /**
@@ -382,12 +382,12 @@ export async function continueCorrectionChoice(
     return [{ text: EDIT_CANCELLED }];
   }
   const answer = /^(?:the )?(portion|nutrition)(?: correction)?$/.exec(normalise(text))?.[1];
-  if (!answer || text.startsWith("/") || isLate(pending.askedAt, message.now)) {
+  if (!answer || text.startsWith("/")) {
     await clearCorrectionChoice(deps.db, message.userId);
     return null;
   }
-  const replies = await applyChoice(deps, message, answer as "portion" | "nutrition");
-  await recordEditReply(deps.db, message.userId, editReply(message, true));
+  const { replies, applied } = await applyChoice(deps, message, answer as "portion" | "nutrition");
+  await recordEditReply(deps.db, message.userId, editReply(message, applied));
   return replies;
 }
 
@@ -395,25 +395,31 @@ function isLate(startedAt: Date, now: Date): boolean {
   return Math.abs(now.getTime() - startedAt.getTime()) > EDIT_WINDOW_MS;
 }
 
-async function applyChoice(deps: Deps, request: { userId: number; now: Date }, choice: "portion" | "nutrition"): Promise<Reply[]> {
+/** Applies the answer; `applied` is whether the Food Entry changed. */
+async function applyChoice(
+  deps: Deps,
+  request: { userId: number; now: Date },
+  choice: "portion" | "nutrition",
+): Promise<{ replies: Reply[]; applied: boolean }> {
   const { db } = deps;
   const { userId } = request;
+  const unchanged = (text: string) => ({ replies: [{ text }], applied: false });
   const pending = await findCorrectionChoice(db, userId);
-  if (!pending) return [{ text: CORRECTION_NOT_WAITING }];
+  if (!pending) return unchanged(CORRECTION_NOT_WAITING);
   if (isLate(pending.askedAt, request.now)) {
     await clearCorrectionChoice(db, userId);
-    return [{ text: EDIT_EXPIRED }];
+    return unchanged(EDIT_EXPIRED);
   }
   const entry = await findFoodEntry(db, userId, pending.foodEntryId);
   if (!entry) {
     await clearCorrectionChoice(db, userId);
-    return [{ text: FOOD_ENTRY_NOT_FOUND }];
+    return unchanged(FOOD_ENTRY_NOT_FOUND);
   }
   const portion = choice === "portion" ? rescale(entry, pending.portion) : null;
   const nutrition = choice === "nutrition" ? mergeFacts(entry, pending.facts) : null;
   if (!portion && !nutrition) {
     await clearCorrectionChoice(db, userId);
-    return [{ text: choice === "portion" ? portionNotUnderstood(entry.name) : nutritionNotUnderstood(entry.name) }];
+    return unchanged(choice === "portion" ? portionNotUnderstood(entry.name) : nutritionNotUnderstood(entry.name));
   }
   // Taking the question and writing happen together, so a doubled tap changes the Food Entry once.
   const outcome = await db.transaction(async (tx) => {
@@ -423,9 +429,10 @@ async function applyChoice(deps: Deps, request: { userId: number; now: Date }, c
       : await writeNutrition(tx, request, entry, nutrition!);
     return written ? "written" : "missing";
   });
-  if (outcome === "used") return [{ text: CORRECTION_NOT_WAITING }];
-  if (outcome === "missing") return [{ text: FOOD_ENTRY_NOT_FOUND }];
-  return portion ? portionReply(db, request, entry, portion) : nutritionReply(db, request, entry, nutrition!);
+  if (outcome === "used") return unchanged(CORRECTION_NOT_WAITING);
+  if (outcome === "missing") return unchanged(FOOD_ENTRY_NOT_FOUND);
+  const replies = portion ? await portionReply(db, request, entry, portion) : await nutritionReply(db, request, entry, nutrition!);
+  return { replies, applied: true };
 }
 
 /** The Food Entry the User's pending, unexpired Edit is for, if any; the entry a label photo sent now would fix. */

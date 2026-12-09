@@ -32,6 +32,14 @@ export function mergeFacts(entry: Nutrition, facts: NutritionFix): Nutrition | n
   return { ...macros, calories };
 }
 
+/** "1.5", "1,5", "1/2" or "½" as a number; NaN if it isn't one. */
+function numberOf(text: string): number {
+  const vulgar = new Map([["½", 0.5], ["¼", 0.25], ["¾", 0.75], ["⅓", 1 / 3], ["⅔", 2 / 3]]).get(text);
+  if (vulgar !== undefined) return vulgar;
+  const fraction = /^(\d+)\s*\/\s*(\d+)$/.exec(text);
+  return fraction ? Number(fraction[1]) / Number(fraction[2]) : Number(text.replace(",", "."));
+}
+
 // A Map, so units like "constructor" don't find inherited keys.
 const GRAMS_PER_UNIT = new Map<string, number>([
   ["g", 1], ["gram", 1], ["grams", 1], ["kg", 1000], ["oz", 28.35], ["lb", 453.6], ["lbs", 453.6],
@@ -46,9 +54,11 @@ export type Reference = { servings: number; grams: number | null };
  * convert to grams ("1 kg" is 1000), and a volume counts as its weight in water ("330 ml" is 330).
  */
 export function referenceOf(quantity: string): Reference {
-  const match = /^(\d+(?:\.\d+)?)\s*([\p{L}]*)/u.exec(quantity.trim().toLowerCase());
+  const match = /^(?:about |around |approx\.? |~\s*)?(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?|[½¼¾⅓⅔])\s*([\p{L}]*)/u.exec(
+    quantity.trim().toLowerCase(),
+  );
   if (!match) return { servings: 1, grams: null };
-  const amount = Number(match[1]);
+  const amount = numberOf(match[1]!);
   if (!(amount > 0)) return { servings: 1, grams: null };
   const unit = match[2]!;
   const perUnit = GRAMS_PER_UNIT.get(unit);
@@ -129,13 +139,13 @@ async function findNutritionCorrection(db: Queryable, userId: number, names: str
   return rows[0] ? fromRow(rows[0]) : null;
 }
 
-/** Records that the User was told a newer Official Source replaced their correction. False if they already were. */
-async function markNotified(db: Queryable, userId: number, id: string): Promise<boolean> {
-  const { rows } = await db.query(
-    `UPDATE nutrition_corrections SET notified_at = now() WHERE id = $1 AND user_id = $2 AND notified_at IS NULL RETURNING id`,
-    [id, userId],
+/** Records that the User was told a newer Official Source replaced these corrections of theirs. */
+export async function tellOnce(db: Queryable, userId: number, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db.query(
+    `UPDATE nutrition_corrections SET notified_at = now() WHERE id = ANY($1::bigint[]) AND user_id = $2 AND notified_at IS NULL`,
+    [ids, userId],
   );
-  return rows.length > 0;
 }
 
 /**
@@ -173,8 +183,13 @@ async function applyTo(deps: { db: Db; userId: number }, estimate: FoodEntryEsti
     ...(source ? [{ kind: source.kind, date: source.retrievedAt }] : []),
   ]);
   if (winner?.kind !== "correction") {
-    if (correction.notified || !(await markNotified(db, userId, correction.id))) return entry;
-    return { ...entry, assumption: entry.assumption ? `${entry.assumption}; ${NEWER_SOURCE_NOTICE}` : NEWER_SOURCE_NOTICE };
+    if (correction.notified) return entry;
+    // Marked as told once the Food Entry is logged (see tellOnce), so a refused Meal or a question doesn't use the notice up.
+    return {
+      ...entry,
+      assumption: entry.assumption ? `${entry.assumption}; ${NEWER_SOURCE_NOTICE}` : NEWER_SOURCE_NOTICE,
+      supersededCorrectionId: correction.id,
+    };
   }
   const factor = scaleFactor(correction.reference, estimate);
   if (factor === null) return entry;
@@ -196,6 +211,8 @@ function scaleFactor(reference: Reference, estimate: FoodEntryEstimate): number 
   const grams = typeof estimate.grams === "number" && estimate.grams > 0 ? estimate.grams : quantity.grams;
   // A correction made on a weight can only scale a weight; a count of items can't be turned into one.
   if (reference.grams !== null && grams === null) return null;
+  // ...and a correction made on a count can't scale a weight, unless the model counted the items.
+  if (reference.grams === null && grams !== null && estimate.servings == null) return null;
   const factor = reference.grams !== null ? grams! / reference.grams : (estimate.servings ?? quantity.servings) / reference.servings;
   return Number.isFinite(factor) && factor > 0 ? factor : null;
 }

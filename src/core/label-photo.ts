@@ -65,8 +65,12 @@ export async function logLabelPhoto(
   // A label photo answers no question the bot asked about an earlier label, and replaces any
   // Edit the User started, so their next message isn't read as either.
   await clearPendingLabel(deps.db, photo.userId);
+  if (!isPlausibleReading(reading)) {
+    // The Edit being answered stays, so the User's next photo still fixes that Food Entry.
+    if (!photo.correcting) await clearPendingEdit(deps.db, photo.userId);
+    return [{ text: IMPLAUSIBLE_NUTRITION }];
+  }
   await clearPendingEdit(deps.db, photo.userId);
-  if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
 
   const name = nameOf(reading);
   if (name) {
@@ -222,16 +226,27 @@ async function fixFoodEntry(
   const reference = referenceOf(tapped.quantity);
   // Only per serving facts are scaled by a count; per 100 g facts have no serving to count.
   const count = reference.grams === null && labelled.servingSize !== undefined ? reference.servings : 1;
+  // A weight eaten ("150 g") scales by the label's serving weight, or by 100 g for per 100 g facts, and stays the quantity.
+  const weight =
+    reference.grams === null
+      ? null
+      : labelled.servingSize
+        ? reference.grams / labelled.servingSize.amount
+        : labelled.servingSize === undefined
+          ? reference.grams / 100
+          : null;
+  const factor = weight ?? count;
   const fixed: FoodEntry =
-    count === 1
+    factor === 1
       ? labelled
       : {
           ...labelled,
-          quantity: `${count} × ${labelled.quantity}`,
-          protein: labelled.protein * count,
-          carbohydrate: labelled.carbohydrate * count,
-          fat: labelled.fat * count,
-          calories: labelled.calories * count,
+          quantity: weight === null ? `${count} × ${labelled.quantity}` : tapped.quantity,
+          assumption: weight === null ? labelled.assumption : null,
+          protein: labelled.protein * factor,
+          carbohydrate: labelled.carbohydrate * factor,
+          fat: labelled.fat * factor,
+          calories: labelled.calories * factor,
         };
   if (!isPlausible(fixed)) return [{ text: IMPLAUSIBLE_NUTRITION }];
   if (!(await replaceFoodEntry(deps.db, request.userId, tapped.id, fixed))) return [{ text: FOOD_ENTRY_NOT_FOUND }];
