@@ -148,7 +148,7 @@ const MAX_PRESETS_LISTED = 30;
 /** /targets with amounts after it: the User most likely meant /target. */
 export const TARGETS_TAKES_NO_AMOUNTS = ["🎯 /targets only shows your Targets", "• ➕ To set one, drop the s: /target 160p 250c 70f"].join("\n");
 
-/** The Targets view:today's Target and where it comes from, the Weekly Schedule, the presets and how to change them. */
+/** The Targets view: today's Target and where it comes from, the Weekly Schedule, the presets and how to change them. */
 export function targetsView(view: {
   today: { target: Nutrition; source: PresetTargetSource | { kind: "target" } } | null;
   schedule: Map<Weekday, PresetName>;
