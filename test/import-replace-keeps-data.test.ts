@@ -13,15 +13,22 @@ describe("replacing Days with an import", () => {
     const db = testDatabase();
     onTestFinished(() => db.close());
     await migrate(db);
+    const bar = { name: "Quest bar", quantity: "1 bar", protein: 10, carbohydrate: 22, fat: 8, calories: 200, kind: "branded" as const, servings: 1 };
     const bot = createBotCore({
       db,
-      model: scriptedModel({
-        "I had egg": [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],
-      }),
+      model: scriptedModel(
+        { "a quest bar": [bar] },
+        { "this bar has 30g protein": { kind: "nutrition", facts: { protein: 30 } } },
+      ),
     });
     const now = new Date("2026-12-09T05:00:00Z");
     await bot.handle(privateText(1, "/preset training 160p 250c 70f"), now);
-    await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z")); // 1 Dec
+    // Log on 1 Dec and correct the bar's nutrition: a Nutrition Correction, which must survive the Replace.
+    const day1 = new Date("2026-12-01T05:00:00Z");
+    const [meal] = await bot.handle(privateText(1, "a quest bar"), day1);
+    await bot.handle(buttonTap(1, meal!.buttons![0]![0]!.data), day1);
+    const [fixed] = await bot.handle(privateText(1, "this bar has 30g protein"), day1);
+    expect(fixed!.text).toContain("Nutrition Correction");
     const { rows: tables } = await db.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'schema_migrations'`,
     );
@@ -41,9 +48,10 @@ describe("replacing Days with an import", () => {
     // The Replace really happened.
     const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), now);
     expect(day!.text).toContain("Toast");
-    expect(day!.text).not.toContain("Egg");
+    expect(day!.text).not.toContain("Quest bar");
     // And every other table kept all its rows.
     expect(await counts()).toEqual(before);
     expect(kept).toContain("target_presets");
+    expect(before.nutrition_corrections).toBeGreaterThan(0);
   });
 });
