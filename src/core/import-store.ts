@@ -203,7 +203,8 @@ async function importedPresetInUse(db: Queryable, userId: number): Promise<boole
 
 async function hasPresetsOrSchedule(db: Queryable, userId: number): Promise<boolean> {
   const { rows } = await db.query(
-    `SELECT 1 FROM target_presets WHERE user_id = $1 UNION ALL SELECT 1 FROM weekly_schedule WHERE user_id = $1 LIMIT 1`,
+    `SELECT 1 FROM target_presets WHERE user_id = $1 UNION ALL SELECT 1 FROM weekly_schedule WHERE user_id = $1
+     UNION ALL SELECT 1 FROM day_overrides WHERE user_id = $1 LIMIT 1`,
     [userId],
   );
   return rows.length > 0;
@@ -217,6 +218,7 @@ export async function savePendingScheduleChoice(
   deferredPreset: Nutrition | null,
 ): Promise<string> {
   const token = randomUUID().slice(0, 8);
+  await db.query(`DELETE FROM pending_schedule_choices WHERE created_at < $1::timestamptz - interval '1 day'`, [now.toISOString()]);
   await db.query(
     `INSERT INTO pending_schedule_choices (user_id, token, deferred_preset, created_at) VALUES ($1, $2, $3, $4)
      ON CONFLICT (user_id) DO UPDATE

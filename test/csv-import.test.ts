@@ -263,7 +263,7 @@ describe("CSV import", () => {
       expect(await todayOn(bot, wed)).toMatch(NEW);
     });
 
-    it("a later import without a schedule question disarms the earlier import's buttons", async () => {
+    it("a later food-only import leaves the earlier schedule choice usable", async () => {
       const bot = await botWithSchedule();
       const [first] = await upload(bot, fixture("macrofactor.csv"), wed);
       const noTargets = "date,food,quantity,protein,carbs,fat,calories\n2026-11-01,Toast,1,8,30,2,170\n";
@@ -271,8 +271,18 @@ describe("CSV import", () => {
 
       const [late] = await bot.handle(buttonTap(1, first!.buttons![0]![0]!.data), wed);
 
-      expect(late!.text).toMatch(/no schedule choice waiting/);
-      expect(await todayOn(bot, wed)).toMatch(TRAINING);
+      expect(late!.text).toMatch(/now applies on every weekday/);
+      expect(await todayOn(bot, wed)).toMatch(IMPORTED);
+    });
+
+    it("tapping Cancel on an old prompt says cancelled, not expired", async () => {
+      const bot = await createTestBot(script);
+      await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
+      await upload(bot, GENERIC, wed);
+
+      const [reply] = await bot.handle(buttonTap(1, no()), new Date(wed.getTime() + 11 * 60_000));
+
+      expect(reply!.text).toMatch(/cancelled/);
     });
 
     it("ignores an image or GIF sent as a file", async () => {

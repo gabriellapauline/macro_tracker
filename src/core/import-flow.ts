@@ -109,8 +109,8 @@ export async function handleImportButton(
     const pending = await takePendingImport(tx, tap.userId, token, tap.now);
     if (!pending) return NOTHING_TO_CONFIRM;
     if (pending === "stale") return IMPORT_STALE;
-    if (pending.expired) return IMPORT_EXPIRED;
     if (`imp:${action}` !== IMPORT_YES) return IMPORT_CANCELLED;
+    if (pending.expired) return IMPORT_EXPIRED;
     const overlap = await findOverlap(tx, user.id, pending.parsed);
     // Days logged since the prompt were never shown: ask again rather than replace them unasked.
     const grew = (o: (typeof overlap)[number]) => {
@@ -140,8 +140,8 @@ async function summarise(
   const done = await applyImport(tx, user.id, parsed, dayOf(now, user.timeZone));
   const reply: Reply = { html: true, text: importSummary(parsed, done, replacedDays) };
   if (done.schedule !== "ask") {
-    // Buttons of an earlier import's choice must not act on this import.
-    await clearPendingScheduleChoice(tx, user.id);
+    // Buttons of an earlier import's choice must not act on this import's Targets.
+    if (done.targets > 0) await clearPendingScheduleChoice(tx, user.id);
     return reply;
   }
   const token = await savePendingScheduleChoice(tx, user.id, now, done.deferredPreset);
