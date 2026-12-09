@@ -178,7 +178,7 @@ describe("setting a Target", () => {
     expect(replies[0]!.text).toContain("Budget: 120p 190c 55f · 1735 kcal");
   });
 
-  it.each(["/targets", "/start my target is 160p 250c 70f", "/help target 2000 kcal", " /start"])(
+  it.each(["/targetz", "/start my target is 160p 250c 70f", "/help target 2000 kcal", " /start"])(
     "keeps the hint for other commands, such as %j",
     async (message) => {
       const bot = await createTestBot({});
