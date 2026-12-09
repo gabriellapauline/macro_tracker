@@ -16,6 +16,7 @@ import {
   SCHEDULE_CHOICE_EXPIRED,
   SCHEDULE_KEEP,
   SCHEDULE_KEPT,
+  SCHEDULE_KEPT_UNCHANGED,
   SCHEDULE_USE,
   SCHEDULE_USED,
   MAX_IMPORT_BYTES,
@@ -46,7 +47,7 @@ export function importHowTo(): Reply[] {
   return [IMPORT_HOW_TO];
 }
 
-/** UTF-8, or UTF-16 when the file starts with its byte-order mark (Excel's "Unicode Text"). */
+/** UTF-8, or UTF-16 when the file starts with its byte-order mark (comma-separated only). */
 function decodeText(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
@@ -63,6 +64,8 @@ export async function importDocument(
   message: { userId: number; document: ImportDocument; now: Date },
 ): Promise<Reply[]> {
   const { document } = message;
+  // An image sent as a file is not ours to answer.
+  if (/^image\//i.test(document.mimeType ?? "")) return [];
   if (!looksLikeCsv(document)) return [IMPORT_NOT_CSV];
   if (document.size !== undefined && document.size > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
   const bytes = await document.loadFile();
@@ -80,9 +83,6 @@ export async function importDocument(
   }
 
   const user = await ensureUser(deps.db, message.userId);
-  // Sending a file leaves a label waiting for a name, or an Edit waiting for a reply, behind: the next text is not theirs.
-  await clearPendingLabel(deps.db, user.id);
-  await clearPendingEdit(deps.db, user.id);
   // Checking and importing share one transaction, so a Meal logged meanwhile is never replaced unasked.
   return deps.db.transaction(async (tx): Promise<Reply[]> => {
     const overlap = await findOverlap(tx, user.id, parsed);
@@ -128,10 +128,13 @@ async function summarise(
   now: Date,
   replacedDays: number,
 ): Promise<Reply> {
+  // An applied import leaves a label waiting for a name, or an Edit waiting for a reply, behind: the next text is not theirs.
+  await clearPendingLabel(tx, user.id);
+  await clearPendingEdit(tx, user.id);
   const done = await applyImport(tx, user.id, parsed, dayOf(now, user.timeZone));
   const reply: Reply = { html: true, text: importSummary(parsed, done, replacedDays) };
   if (done.schedule !== "ask") return reply;
-  const token = await savePendingScheduleChoice(tx, user.id, now);
+  const token = await savePendingScheduleChoice(tx, user.id, now, done.deferredPreset);
   return {
     ...reply,
     buttons: [
@@ -155,8 +158,8 @@ export async function handleScheduleChoice(
     if (!pending) return NO_SCHEDULE_CHOICE;
     if (pending === "stale") return IMPORT_STALE;
     if (pending.expired) return SCHEDULE_CHOICE_EXPIRED;
-    if (`${prefix}:${action}` !== SCHEDULE_USE) return SCHEDULE_KEPT;
-    await useImportedForEveryDay(tx, user.id, dayOf(tap.now, user.timeZone));
+    if (`${prefix}:${action}` !== SCHEDULE_USE) return pending.deferredPreset ? SCHEDULE_KEPT_UNCHANGED : SCHEDULE_KEPT;
+    await useImportedForEveryDay(tx, user.id, dayOf(tap.now, user.timeZone), pending.deferredPreset);
     return SCHEDULE_USED;
   });
   return [{ ...reply, replace: true }];

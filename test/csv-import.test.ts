@@ -246,6 +246,30 @@ describe("CSV import", () => {
       expect(await todayOn(bot, wed)).toMatch(TRAINING);
     });
 
+    it("when the schedule already uses 'imported', a later import changes it only if the User chooses Use", async () => {
+      const bot = await createTestBot(script);
+      const [first] = await upload(bot, fixture("macrofactor.csv"), wed); // new User: applied to every weekday
+      expect(first!.buttons).toBeUndefined();
+      const earlier =
+        "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Protein (g),Target Fat (g),Target Carbs (g)\n2026-11-20,1,,,,,150,50,100\n";
+      const NEW = /Target\s+150\s+100\s+50\s+1450/;
+
+      const [kept] = await upload(bot, earlier, wed);
+      await bot.handle(buttonTap(1, kept!.buttons![0]![1]!.data), wed);
+      expect(await todayOn(bot, wed)).toMatch(IMPORTED);
+
+      const [used] = await upload(bot, earlier.replace("2026-11-20", "2026-11-19"), wed);
+      await bot.handle(buttonTap(1, used!.buttons![0]![0]!.data), wed);
+      expect(await todayOn(bot, wed)).toMatch(NEW);
+    });
+
+    it("ignores an image sent as a file", async () => {
+      const bot = await createTestBot(script);
+      const document = { ...privateDocument(1, "x", "label.png"), mimeType: "image/png" };
+
+      expect(await bot.handle(document, wed)).toEqual([]);
+    });
+
     it("updates a preset the User already called 'imported'", async () => {
       const bot = await createTestBot(script);
       await bot.handle(privateText(1, "/preset imported 1p 1c 1f"), mon);

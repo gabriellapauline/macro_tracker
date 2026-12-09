@@ -1,4 +1,5 @@
 import type { Reply } from "./bot.ts";
+import type { Nutrition } from "./nutrition.ts";
 import type { ImportFormat, ParsedImport } from "./import-parsers.ts";
 import { formatDay } from "./replies.ts";
 import { escapeHtml } from "./view-replies.ts";
@@ -80,6 +81,7 @@ export const SCHEDULE_CHOICE_EXPIRED: Reply = {
   text: "⏰ That choice timed out. Your schedule is unchanged. Use /schedule to change it.",
 };
 export const SCHEDULE_KEPT: Reply = { text: '✋ Schedule kept. Your "imported" preset is saved for later.' };
+export const SCHEDULE_KEPT_UNCHANGED: Reply = { text: '✋ Schedule kept. Your "imported" preset is unchanged.' };
 export const SCHEDULE_USED: Reply = { text: '🗓️ Done. "imported" now applies on every weekday from today.' };
 
 export const IMPORT_CANCELLED: Reply = { text: "❌ Import cancelled. Nothing changed." };
@@ -119,7 +121,7 @@ export function confirmReplace(overlap: Overlap[], parsed: ParsedImport, token: 
 /** What an import did. */
 export function importSummary(
   parsed: ParsedImport,
-  done: { days: number; foodEntries: number; targets: number; schedule: "applied" | "ask" | "none" },
+  done: { days: number; foodEntries: number; targets: number; schedule: "applied" | "ask" | "none"; deferredPreset: Nutrition | null },
   replacedDays: number,
 ): string {
   const firstLast = (days: string[]) => (days.length === 0 ? "-" : `${formatDay(days[0]!)} to ${formatDay(days.at(-1)!)}`);
@@ -138,7 +140,12 @@ export function importSummary(
     pre(rows),
     `• 🗓 ${escapeHtml(firstLast(days))}`,
     "• 🏷 Marked Imported, never used as nutrition knowledge",
-    ...(done.targets > 0 ? ["• 🎯 Each imported Day keeps its own Target", '• 💾 Latest Target saved as the "imported" preset'] : []),
+    ...(done.targets > 0 ? [
+          "• 🎯 Each imported Day keeps its own Target",
+          done.deferredPreset
+            ? '• 💾 "imported" preset is updated only if you use it for every day'
+            : '• 💾 Latest Target saved as the "imported" preset',
+        ] : []),
     ...(done.schedule === "applied" ? ['• 🗓️ "imported" is on every weekday from today'] : []),
     ...(done.schedule === "ask" ? ['• 🗓️ Your schedule is unchanged. Use "imported" for every day?'] : []),
   ].join("\n");

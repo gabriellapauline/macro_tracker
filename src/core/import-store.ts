@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db/db.ts";
+import type { Nutrition } from "./nutrition.ts";
 import type { ParsedImport } from "./import-parsers.ts";
 import { freezePastDays, saveDayTarget, savePreset, setSchedule, type Weekday } from "./preset-store.ts";
 
@@ -124,7 +125,7 @@ export async function applyImport(
   userId: number,
   parsed: ParsedImport,
   today: string,
-): Promise<{ days: number; foodEntries: number; targets: number; schedule: "applied" | "ask" | "none" }> {
+): Promise<{ days: number; foodEntries: number; targets: number; schedule: "applied" | "ask" | "none"; deferredPreset: Nutrition | null }> {
   const days = [...new Set(parsed.foodEntries.map((e) => e.day))].sort();
   if (days.length > 0) {
     await deleteMealsOn(tx, userId, days);
@@ -162,6 +163,7 @@ export async function applyImport(
   }
 
   let schedule: "applied" | "ask" | "none" = "none";
+  let deferredPreset: Nutrition | null = null;
   const latest = parsed.dayTargets.at(-1);
   if (latest) {
     // Asked before the "imported" preset exists, so a first import is told apart from a later one.
@@ -169,15 +171,31 @@ export async function applyImport(
     // Past Days that take their Target from a preset keep it, before the preset and schedule change.
     await freezePastDays(tx, userId, today);
     for (const { day, target } of parsed.dayTargets) await saveDayTarget(tx, { userId, day, target });
-    await savePreset(tx, { userId, name: IMPORTED_PRESET, target: latest.target });
     // A User who has no presets and no schedule yet gets "imported" on every weekday. Anyone else is asked.
+    // When their schedule already uses an "imported" preset, new numbers would change their Targets even if they
+    // keep the schedule, so the preset is only updated once they choose to use it.
+    if (established && (await importedPresetInUse(tx, userId))) {
+      deferredPreset = latest.target;
+    } else {
+      await savePreset(tx, { userId, name: IMPORTED_PRESET, target: latest.target });
+    }
     if (established) schedule = "ask";
     else {
       await setSchedule(tx, { userId, weekdays: EVERY_WEEKDAY, presetName: IMPORTED_PRESET, from: today });
       schedule = "applied";
     }
   }
-  return { days: days.length, foodEntries: parsed.foodEntries.length, targets: parsed.dayTargets.length, schedule };
+  return { days: days.length, foodEntries: parsed.foodEntries.length, targets: parsed.dayTargets.length, schedule, deferredPreset };
+}
+
+/** Whether the Weekly Schedule or a Day Override points at the "imported" preset. */
+async function importedPresetInUse(db: Queryable, userId: number): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM weekly_schedule WHERE user_id = $1 AND preset_name = $2
+     UNION ALL SELECT 1 FROM day_overrides WHERE user_id = $1 AND preset_name = $2 LIMIT 1`,
+    [userId, IMPORTED_PRESET],
+  );
+  return rows.length > 0;
 }
 
 async function hasPresetsOrSchedule(db: Queryable, userId: number): Promise<boolean> {
@@ -189,12 +207,18 @@ async function hasPresetsOrSchedule(db: Queryable, userId: number): Promise<bool
 }
 
 /** Remembers the schedule choice offered after an import, replacing any earlier one. Returns the token its buttons carry. */
-export async function savePendingScheduleChoice(db: Queryable, userId: number, now: Date): Promise<string> {
+export async function savePendingScheduleChoice(
+  db: Queryable,
+  userId: number,
+  now: Date,
+  deferredPreset: Nutrition | null,
+): Promise<string> {
   const token = randomUUID().slice(0, 8);
   await db.query(
-    `INSERT INTO pending_schedule_choices (user_id, token, created_at) VALUES ($1, $2, $3)
-     ON CONFLICT (user_id) DO UPDATE SET token = EXCLUDED.token, created_at = EXCLUDED.created_at`,
-    [userId, token, now.toISOString()],
+    `INSERT INTO pending_schedule_choices (user_id, token, deferred_preset, created_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id) DO UPDATE
+       SET token = EXCLUDED.token, deferred_preset = EXCLUDED.deferred_preset, created_at = EXCLUDED.created_at`,
+    [userId, token, deferredPreset ? JSON.stringify(deferredPreset) : null, now.toISOString()],
   );
   return token;
 }
@@ -205,20 +229,29 @@ export async function takePendingScheduleChoice(
   userId: number,
   token: string,
   now: Date,
-): Promise<{ expired: boolean } | "stale" | null> {
-  const { rows } = await db.query<{ token: string; created_at: string | Date }>(
-    `SELECT token, created_at FROM pending_schedule_choices WHERE user_id = $1 FOR UPDATE`,
+): Promise<{ expired: boolean; deferredPreset: Nutrition | null } | "stale" | null> {
+  const { rows } = await db.query<{ token: string; deferred_preset: Nutrition | null; created_at: string | Date }>(
+    `SELECT token, deferred_preset, created_at FROM pending_schedule_choices WHERE user_id = $1 FOR UPDATE`,
     [userId],
   );
   const row = rows[0];
   if (!row) return null;
   if (row.token !== token) return "stale";
   await db.query(`DELETE FROM pending_schedule_choices WHERE user_id = $1`, [userId]);
-  return { expired: (now.getTime() - new Date(row.created_at).getTime()) / 60_000 > PENDING_IMPORT_MINUTES };
+  return {
+    expired: (now.getTime() - new Date(row.created_at).getTime()) / 60_000 > PENDING_IMPORT_MINUTES,
+    deferredPreset: row.deferred_preset,
+  };
 }
 
 /** Puts the "imported" preset on every weekday from `today`; earlier Days keep their Target. */
-export async function useImportedForEveryDay(tx: Queryable, userId: number, today: string): Promise<void> {
+export async function useImportedForEveryDay(
+  tx: Queryable,
+  userId: number,
+  today: string,
+  deferredPreset: Nutrition | null,
+): Promise<void> {
   await freezePastDays(tx, userId, today);
+  if (deferredPreset) await savePreset(tx, { userId, name: IMPORTED_PRESET, target: deferredPreset });
   await setSchedule(tx, { userId, weekdays: EVERY_WEEKDAY, presetName: IMPORTED_PRESET, from: today });
 }
