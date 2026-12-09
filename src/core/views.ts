@@ -3,35 +3,39 @@ import type { Reply } from "./bot.ts";
 import { addDays, dayOf } from "./days.ts";
 import { dayTotal, mealsOn } from "./meal-store.ts";
 import { formatDay } from "./replies.ts";
-import { targetOn } from "./target-store.ts";
+import { getSchedule, listPresets } from "./preset-store.ts";
+import { targetOn, targetWithSourceOn } from "./target-store.ts";
 import { ensureUser } from "./users.ts";
-import { DAY_HOW_TO, dayView, MENU_BUTTONS, weekView } from "./view-replies.ts";
+import { DAY_HOW_TO, dayView, MENU_BUTTONS, targetsView, weekView } from "./view-replies.ts";
 
 /**
  * Text that stands for a view: the slash command, or the label of the matching
- * reply-keyboard button. Returns the command to run (/target and /timezone are
- * handled by their own flows), or null if the text is neither.
+ * reply-keyboard button. Returns the command to run (/timezone is
+ * handled by its own flow), or null if the text is neither.
  */
 export function menuCommand(text: string): string | null {
   const trimmed = text.trim();
   return MENU_BUTTONS.find((b) => b.label === trimmed)?.command ?? null;
 }
 
-const COMMAND = /^\/(today|day|week)(?:@\w+)?(?:\s+([\s\S]*))?$/i;
+type View = "today" | "day" | "week" | "targets";
 
-/** The view a message asks for, or null if it isn't /today, /day or /week. */
-export function viewRequest(text: string): { view: "today" | "day" | "week"; argument: string } | null {
+const COMMAND = /^\/(today|day|week|targets)(?:@\w+)?(?:\s+([\s\S]*))?$/i;
+
+/** The view a message asks for, or null if it isn't /today, /day, /week or /targets. */
+export function viewRequest(text: string): { view: View; argument: string } | null {
   const match = COMMAND.exec(text.trim());
-  return match ? { view: match[1]!.toLowerCase() as "today" | "day" | "week", argument: (match[2] ?? "").trim() } : null;
+  return match ? { view: match[1]!.toLowerCase() as View, argument: (match[2] ?? "").trim() } : null;
 }
 
 export async function showView(
   deps: { db: Db },
-  request: { userId: number; view: "today" | "day" | "week"; argument: string; now: Date },
+  request: { userId: number; view: View; argument: string; now: Date },
 ): Promise<Reply[]> {
   const user = await ensureUser(deps.db, request.userId);
   const today = dayOf(request.now, user.timeZone);
   if (request.view === "today") return [await showDay(deps.db, user, today, today, false)];
+  if (request.view === "targets") return [await showTargets(deps.db, user.id, today)];
   if (request.view === "week") return [await showWeek(deps.db, user.id, today)];
   const day = parseDay(request.argument, today);
   return [day ? await showDay(deps.db, user, day, today) : { text: DAY_HOW_TO }];
@@ -87,4 +91,13 @@ async function showWeek(db: Db, userId: number, today: string): Promise<Reply> {
     })),
   );
   return { text: weekView(days), html: true };
+}
+
+async function showTargets(db: Db, userId: number, today: string): Promise<Reply> {
+  const [current, schedule, presets] = await Promise.all([
+    targetWithSourceOn(db, userId, today),
+    getSchedule(db, userId),
+    listPresets(db, userId),
+  ]);
+  return { text: targetsView({ today: current, schedule, presets }), html: true };
 }

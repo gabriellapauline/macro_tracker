@@ -142,9 +142,9 @@ describe("Week view", () => {
 });
 
 describe("reply keyboard buttons", () => {
-  it("routes 🎯 Targets and ⚙️ Settings like /target and /timezone without the model", async () => {
+  it("routes 🎯 Targets and ⚙️ Settings like /targets and /timezone without the model", async () => {
     const bot = await createTestBot({});
-    expect(await bot.handle(privateText(1, "🎯 Targets"), FRI)).toEqual(await bot.handle(privateText(1, "/target"), FRI));
+    expect(await bot.handle(privateText(1, "🎯 Targets"), FRI)).toEqual(await bot.handle(privateText(1, "/targets"), FRI));
     expect(await bot.handle(privateText(1, "⚙️ Settings"), FRI)).toEqual(
       await bot.handle(privateText(1, "/timezone"), FRI),
     );
