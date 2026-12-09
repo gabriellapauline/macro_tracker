@@ -6,6 +6,7 @@ import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./k
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
 import { caloriesFromMacros, type Macros } from "./nutrition.ts";
+import { applyNutritionCorrections } from "./nutrition-corrections.ts";
 
 /** No single Food Entry weighs more than this; a model saying otherwise has misread the quantity (e.g. kg as g). */
 const MAX_GRAMS = 3000;
@@ -24,7 +25,8 @@ const SEARCH_TIMEOUT_MS = 45_000;
  * Anything left is an Estimate, which is never stored (ADR-0001).
  */
 export async function resolveFoodEntries(
-  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
+  /** With `userId`, that User's Nutrition Corrections apply to the Food Entries. */
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort; userId?: number },
   estimates: FoodEntryEstimate[],
 ): Promise<FoodEntry[]> {
   const { db, model } = deps;
@@ -58,7 +60,7 @@ export async function resolveFoodEntries(
   );
 
   const governmentSources = await governmentLookups;
-  return estimates.map((estimate) => {
+  const resolved = estimates.map((estimate) => {
     const governmentFacts = governmentSources.get(governmentKeyOf(estimate.name));
     const fromDatabase = canHaveGovernmentSource(estimate) && governmentFacts ? fromGovernmentSource(governmentFacts, estimate) : null;
     if (fromDatabase) return fromDatabase;
@@ -71,6 +73,7 @@ export async function resolveFoodEntries(
       }
     );
   });
+  return deps.userId === undefined ? resolved : applyNutritionCorrections({ db, userId: deps.userId }, estimates, resolved);
 }
 
 /**

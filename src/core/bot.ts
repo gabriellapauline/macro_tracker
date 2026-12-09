@@ -1,5 +1,5 @@
 import type { Db } from "../db/db.ts";
-import { continueEdit, startEdit } from "./edit-food-entry.ts";
+import { chooseCorrection, continueCorrectionChoice, continueEdit, isCorrectionButton, startEdit } from "./edit-food-entry.ts";
 import { continueLabel, isLabelButton, skipLabelName } from "./label-photo.ts";
 import { clearPendingLabel } from "./label-store.ts";
 import { handleImportButton, handleScheduleChoice, importDocument, importHowTo, isImportCommand, type ImportDocument } from "./import-flow.ts";
@@ -126,6 +126,9 @@ async function route(
   if (incoming.kind === "button" && incoming.data.startsWith("tp:")) {
     return handlePresetButton(deps, { userId: incoming.from.id, data: incoming.data, now });
   }
+  if (incoming.kind === "button" && isCorrectionButton(incoming.data)) {
+    return chooseCorrection(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
   if (incoming.kind === "button") {
     const day = await showDayFromButton(deps, { userId: incoming.from.id, data: incoming.data, now });
     if (day) return day;
@@ -150,6 +153,9 @@ async function route(
   // After a label photo without a name, the next text message is the name.
   const labelled = await continueLabel(deps, { userId: incoming.from.id, text, now });
   if (labelled) return labelled;
+  // After a reply to Edit that could be a portion or nutrition, "portion" or "nutrition" answers the question.
+  const chosen = await continueCorrectionChoice(deps, { userId: incoming.from.id, messageId, text, now });
+  if (chosen) return chosen;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;
   const timeZoneQuery = timeZoneCommand(text);

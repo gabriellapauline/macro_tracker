@@ -13,7 +13,18 @@ export type FoodEntry = Nutrition & {
   servingSize?: { amount: number; unit: "g" | "ml" } | null;
   /** Set for a label photo that isn't stored as an Official Source (the User wouldn't name the product): when it was sent. */
   labelPhotoAt?: Date;
+  /** Set when the User's own Nutrition Correction backs this entry: when they made it. */
+  nutritionCorrection?: { correctedAt: Date };
+  /** Set when an Official Source newer than this User's Nutrition Correction (its id) backs the entry; the reply tells them once. */
+  supersededCorrectionId?: string;
 };
+
+/** Where a Food Entry's Nutrition Facts come from, as stored. */
+export function provenanceOf(entry: FoodEntry): "official" | "label_photo" | "nutrition_correction" | "estimate" {
+  if (entry.officialSource) return "official";
+  if (entry.labelPhotoAt) return "label_photo";
+  return entry.nutritionCorrection ? "nutrition_correction" : "estimate";
+}
 
 /** Logs the Meal and returns the ids of its Food Entries, in order. */
 export async function saveMeal(db: Db, meal: NewMeal): Promise<string[]> {
@@ -57,7 +68,7 @@ async function insertMeal(tx: Queryable, meal: NewMeal): Promise<string[]> {
         entry.carbohydrate,
         entry.fat,
         entry.calories,
-        entry.officialSource ? "official" : entry.labelPhotoAt ? "label_photo" : "estimate",
+        provenanceOf(entry),
         entry.officialSource?.id ?? null,
         entry.labelPhotoAt?.toISOString() ?? null,
       ],

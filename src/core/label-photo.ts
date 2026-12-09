@@ -10,9 +10,16 @@ import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros, type Macros } from "./nutrition.ts";
 import { foodNames } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
-import { clearPendingEdit } from "./edit-store.ts";
+import { editButton, withDayTotal } from "./edit-food-entry.ts";
+import { clearPendingEdit, findFoodEntry, replaceFoodEntry, type StoredFoodEntry } from "./edit-store.ts";
+import { clearCorrectionChoice, referenceOf } from "./nutrition-corrections.ts";
+import { ensureUser } from "./users.ts";
 import {
+  FOOD_ENTRY_NOT_FOUND,
+  foodEntryLine,
   IMPLAUSIBLE_NUTRITION,
+  LABEL_CANT_SCALE,
+  labelFixed,
   LABEL_NAME_PROMPT,
   LABEL_NAME_TOO_LONG,
   LABEL_NOT_WAITING,
@@ -41,10 +48,14 @@ const WONT_NAME = /^(?:no|nope|nah|skip|idk|n a|na|none|unknown|no name|dont kno
  * - a name on the label (or in the caption): the label is stored as a shared
  *   Official Source and logged as a Food Entry that cites the photo and its date;
  * - no name: the bot asks for it, and `continueLabel` finishes the job.
+ *
+ * With `correcting`, the photo was sent as a reply to Edit: the label is stored the
+ * same way, as a shared Official Source and never a private Nutrition Correction,
+ * but it fixes that Food Entry instead of logging a new one.
  */
 export async function logLabelPhoto(
   deps: { db: Db; model: ModelPort },
-  photo: { userId: number; image: MealImage; caption?: string; now: Date },
+  photo: { userId: number; image: MealImage; caption?: string; now: Date; correcting?: StoredFoodEntry },
 ): Promise<Reply[] | null> {
   const mention = readPastDay(photo.caption?.trim() ?? "");
   // The Meal path refuses a caption naming several Days; the label path doesn't second-guess it.
@@ -55,12 +66,24 @@ export async function logLabelPhoto(
   // A label photo answers no question the bot asked about an earlier label, and replaces any
   // Edit the User started, so their next message isn't read as either.
   await clearPendingLabel(deps.db, photo.userId);
+  if (!isPlausibleReading(reading)) {
+    // The Edit being answered stays, so the User's next photo still fixes that Food Entry.
+    if (!photo.correcting) await clearPendingEdit(deps.db, photo.userId);
+    return [{ text: IMPLAUSIBLE_NUTRITION }];
+  }
   await clearPendingEdit(deps.db, photo.userId);
-  if (!isPlausibleReading(reading)) return [{ text: IMPLAUSIBLE_NUTRITION }];
+  await clearCorrectionChoice(deps.db, photo.userId);
 
   const name = nameOf(reading);
-  if (name) return logLabel(deps, { userId: photo.userId, reading, name, daysAgo: mention.daysAgo, now: photo.now });
-  await startPendingLabel(deps.db, photo.userId, { reading, daysAgo: mention.daysAgo, receivedAt: photo.now });
+  if (name) {
+    return logLabel(deps, { userId: photo.userId, reading, name, daysAgo: mention.daysAgo, now: photo.now, correcting: photo.correcting });
+  }
+  await startPendingLabel(deps.db, photo.userId, {
+    reading,
+    daysAgo: mention.daysAgo,
+    receivedAt: photo.now,
+    foodEntryId: photo.correcting?.id,
+  });
   return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
 }
 
@@ -106,7 +129,15 @@ export async function continueLabel(
 
   const taken = await takePendingLabel(db, message.userId);
   if (!taken) return null;
-  return logLabel(deps, { userId: message.userId, reading: taken.reading, name: text, daysAgo: taken.daysAgo, now: message.now });
+  const correcting = await entryToFix(db, message.userId, taken.foodEntryId);
+  if (correcting === "gone") return [{ text: FOOD_ENTRY_NOT_FOUND }];
+  return logLabel(deps, { userId: message.userId, reading: taken.reading, name: text, daysAgo: taken.daysAgo, now: message.now, correcting });
+}
+
+/** The Food Entry a label sent as a correction fixes; undefined for a label that is a new Meal, "gone" if it was deleted since. */
+async function entryToFix(db: Db, userId: number, id: string | undefined): Promise<StoredFoodEntry | undefined | "gone"> {
+  if (id === undefined) return undefined;
+  return (await findFoodEntry(db, userId, id)) ?? "gone";
 }
 
 function labelNameButton(): InlineButton {
@@ -138,7 +169,11 @@ export function isLabelButton(data: string): boolean {
 export async function skipLabelName(deps: { db: Db }, request: { userId: number; now: Date }): Promise<Reply[]> {
   const taken = await takePendingLabel(deps.db, request.userId);
   if (!taken || isExpired(taken.receivedAt, request.now)) return [{ text: LABEL_NOT_WAITING }];
-  const entry = labelEntry(taken.reading, UNNAMED_LABEL_FOOD);
+  const correcting = await entryToFix(deps.db, request.userId, taken.foodEntryId);
+  if (correcting === "gone") return [{ text: FOOD_ENTRY_NOT_FOUND }];
+  // A label fixing a Food Entry keeps the Food Entry's own name.
+  const entry = labelEntry(taken.reading, correcting?.name ?? UNNAMED_LABEL_FOOD);
+  if (correcting) return fixFoodEntry(deps, request, correcting, { ...entry, labelPhotoAt: taken.receivedAt });
   return (await logFoodEntries(deps, {
     userId: request.userId,
     foodEntries: [{ ...entry, labelPhotoAt: taken.receivedAt }],
@@ -150,7 +185,7 @@ export async function skipLabelName(deps: { db: Db }, request: { userId: number;
 /** Stores the label under `name` as a shared Official Source and logs a Food Entry backed by it. */
 async function logLabel(
   deps: { db: Db },
-  label: { userId: number; reading: LabelReading; name: string; daysAgo: number; now: Date },
+  label: { userId: number; reading: LabelReading; name: string; daysAgo: number; now: Date; correcting?: StoredFoodEntry },
 ): Promise<Reply[]> {
   const { db } = deps;
   const { reading, name } = label;
@@ -176,7 +211,52 @@ async function logLabel(
         officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt },
       }
     : { ...labelEntry(reading, name), labelPhotoAt: label.now };
+  if (label.correcting) return fixFoodEntry(deps, { userId: label.userId, now: label.now }, label.correcting, entry);
   return (await logFoodEntries(deps, { userId: label.userId, foodEntries: [entry], daysAgo: label.daysAgo, now: label.now }))!;
+}
+
+/**
+ * Replaces a Food Entry with the label's facts, in the Food Entry's place in its Meal. A count of items
+ * ("2 bars") stays a count: that many servings of the label. A label photo never makes a Nutrition Correction.
+ */
+async function fixFoodEntry(
+  deps: { db: Db },
+  request: { userId: number; now: Date },
+  tapped: StoredFoodEntry,
+  labelled: FoodEntry,
+): Promise<Reply[]> {
+  const reference = referenceOf(tapped.quantity);
+  // Only per serving facts are scaled by a count; per 100 g facts have no serving to count.
+  const count = reference.grams === null && labelled.servingSize !== undefined ? reference.servings : 1;
+  // A weight eaten ("150 g") scales by the label's serving weight, or by 100 g for per 100 g facts, and stays the quantity.
+  const weight =
+    reference.grams === null
+      ? null
+      : labelled.servingSize
+        ? reference.grams / labelled.servingSize.amount
+        : labelled.servingSize === undefined
+          ? reference.grams / 100
+          : null;
+  // A weight eaten that the label can't scale ("150 g" of a label with no serving weight) is never replaced by one serving.
+  if (reference.grams !== null && weight === null) return [{ text: LABEL_CANT_SCALE }];
+  const factor = weight ?? count;
+  const fixed: FoodEntry =
+    factor === 1
+      ? labelled
+      : {
+          ...labelled,
+          quantity: weight === null ? `${count} × ${labelled.quantity}` : tapped.quantity,
+          assumption: weight === null ? labelled.assumption : null,
+          protein: labelled.protein * factor,
+          carbohydrate: labelled.carbohydrate * factor,
+          fat: labelled.fat * factor,
+          calories: labelled.calories * factor,
+        };
+  if (!isPlausible(fixed)) return [{ text: IMPLAUSIBLE_NUTRITION }];
+  if (!(await replaceFoodEntry(deps.db, request.userId, tapped.id, fixed))) return [{ text: FOOD_ENTRY_NOT_FOUND }];
+  const { timeZone } = await ensureUser(deps.db, request.userId);
+  const [reply] = await withDayTotal(deps.db, request, tapped.day, labelFixed(foodEntryLine(fixed, timeZone), fixed.officialSource !== undefined));
+  return [{ ...reply!, buttons: [[editButton({ id: tapped.id, name: fixed.name })]] }];
 }
 
 /** A label's Nutrition Facts as they are stored: per serving whenever the serving's weight is known. */

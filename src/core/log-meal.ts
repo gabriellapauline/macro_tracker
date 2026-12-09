@@ -37,7 +37,7 @@ export async function logMeal(
   if (estimates.length > MAX_FOOD_ENTRIES) return [{ text: TOO_MANY_FOODS }];
   // Assumptions are only asked for on photos; a text Meal says what was eaten.
   const foodEntries = await resolveFoodEntries(
-    deps,
+    { ...deps, userId: meal.userId },
     meal.image ? estimates : estimates.map((e) => ({ ...e, assumption: null })),
   );
   return (await logFoodEntries(deps, { userId: meal.userId, foodEntries, now: meal.now, daysAgo }))!;

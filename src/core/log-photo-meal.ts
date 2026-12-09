@@ -1,6 +1,7 @@
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import { pendingEditEntry } from "./edit-food-entry.ts";
 import { logLabelPhoto } from "./label-photo.ts";
 import { clearPendingLabel } from "./label-store.ts";
 import { logMeal } from "./log-meal.ts";
@@ -48,7 +49,9 @@ export function createPhotoMealLogger() {
     // Downloaded only now, after the album is claimed: a failed download skips the album too.
     const image = await photo.loadImage();
     // A photo of a nutrition label is stored as an Official Source; anything else is a photo of food.
-    const labelReplies = await logLabelPhoto(deps, { userId: photo.userId, image, caption, now: photo.now });
+    // Sent while an Edit waits, it is a correction: the label fixes that Food Entry.
+    const correcting = (await pendingEditEntry(deps.db, photo.userId, photo.now)) ?? undefined;
+    const labelReplies = await logLabelPhoto(deps, { userId: photo.userId, image, caption, now: photo.now, correcting });
     const replies =
       labelReplies ??
       (await logMeal(deps, { userId: photo.userId, text: caption, image, now: photo.now }));
