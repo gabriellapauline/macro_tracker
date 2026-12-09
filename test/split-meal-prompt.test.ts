@@ -17,9 +17,14 @@ describe("the Meal split's grams", () => {
     const parsed = MealEstimate.parse({
       intent: "meal",
       foodEntries: [
-        { name: "Brand Granola", quantity: "50 g", protein: 5, carbohydrate: 30, fat: 8, calories: 220, kind: "branded", servings: 1, grams: 50, assumption: null },
+        { name: "Brand Granola", quantity: "50 g", protein: 5, carbohydrate: 30, fat: 8, calories: 220, kind: "branded", servings: 1, grams: 50, typicalServingGrams: null, assumption: null },
       ],
     });
     expect(parsed.foodEntries[0]!.grams).toBe(50);
+  });
+
+  it("asks for the weight of one typical serving of a generic Food, and the number eaten", () => {
+    expect(SPLIT_MEAL_SYSTEM).toContain("typicalServingGrams");
+    expect(MealEstimate.shape.foodEntries.element.shape.typicalServingGrams.description).toContain("ONE typical serving");
   });
 });

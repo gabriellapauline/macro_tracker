@@ -26,4 +26,8 @@ export type GovernmentFacts = Macros & {
   calories: number | null;
   /** A link to the Food's entry in the database. */
   url: string;
+  /** True when the entry matched only once the name's descriptive words were dropped ("soft boiled egg" -> "Egg, whole, cooked, hard-boiled"). */
+  nearMatch?: boolean;
+  /** The database's common portion of the Food, e.g. "1 large = 50 g": the weight of one, and what it is called. */
+  portion?: { grams: number; label: string };
 };

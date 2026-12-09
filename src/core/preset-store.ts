@@ -169,22 +169,34 @@ export async function freezePastDays(db: Queryable, userId: number, today: strin
   );
 }
 
+/** Where a preset-system Target comes from: a frozen Day Target, a Day Override or the Weekly Schedule. */
+export type PresetTargetSource = { kind: "day_target" } | { kind: "override" | "schedule"; presetName: PresetName };
+
 /**
  * The Target a Day gets from the preset system: its frozen Day Target, else its
  * Day Override's preset, else its weekday's preset in the Weekly Schedule.
  * Null when none of those apply.
  */
 export async function presetTargetOn(db: Queryable, userId: number, day: string): Promise<Nutrition | null> {
-  const { rows } = await db.query<TargetRow>(
-    `SELECT protein, carbohydrate, fat, calories FROM (
-       SELECT 1 AS rank, protein, carbohydrate, fat, calories
+  return (await presetTargetWithSourceOn(db, userId, day))?.target ?? null;
+}
+
+/** `presetTargetOn`, with where the Target comes from. */
+export async function presetTargetWithSourceOn(
+  db: Queryable,
+  userId: number,
+  day: string,
+): Promise<{ target: Nutrition; source: PresetTargetSource } | null> {
+  const { rows } = await db.query<TargetRow & { rank: number; preset_name: string | null }>(
+    `SELECT rank, preset_name, protein, carbohydrate, fat, calories FROM (
+       SELECT 1 AS rank, NULL::text AS preset_name, protein, carbohydrate, fat, calories
          FROM day_targets WHERE user_id = $1 AND day = $2
        UNION ALL
-       SELECT 2, p.protein, p.carbohydrate, p.fat, p.calories
+       SELECT 2, o.preset_name, p.protein, p.carbohydrate, p.fat, p.calories
          FROM day_overrides o JOIN target_presets p ON p.user_id = o.user_id AND p.name = o.preset_name
         WHERE o.user_id = $1 AND o.day = $2
        UNION ALL
-       SELECT 3, p.protein, p.carbohydrate, p.fat, p.calories
+       SELECT 3, s.preset_name, p.protein, p.carbohydrate, p.fat, p.calories
          FROM weekly_schedule s JOIN target_presets p ON p.user_id = s.user_id AND p.name = s.preset_name
         WHERE s.user_id = $1 AND s.weekday = $3 AND s.effective_from <= $2
      ) AS candidates
@@ -192,5 +204,9 @@ export async function presetTargetOn(db: Queryable, userId: number, day: string)
      LIMIT 1`,
     [userId, day, weekdayOf(day)],
   );
-  return rows[0] ? toTarget(rows[0]) : null;
+  const row = rows[0];
+  if (!row) return null;
+  const source: PresetTargetSource =
+    row.rank === 1 ? { kind: "day_target" } : { kind: row.rank === 2 ? "override" : "schedule", presetName: row.preset_name! };
+  return { target: toTarget(row), source };
 }

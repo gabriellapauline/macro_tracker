@@ -1,6 +1,6 @@
 import type { Queryable } from "../db/db.ts";
 import type { Nutrition } from "./nutrition.ts";
-import { presetTargetOn } from "./preset-store.ts";
+import { presetTargetWithSourceOn, type PresetTargetSource } from "./preset-store.ts";
 
 /** A Target: the Macros and Calories a User aims for on one Day. */
 export type Target = Nutrition;
@@ -30,7 +30,19 @@ export async function saveTarget(
  * Target set on or before it. Null if the User had none yet.
  */
 export async function targetOn(db: Queryable, userId: number, day: string): Promise<Target | null> {
-  return (await presetTargetOn(db, userId, day)) ?? (await savedTargetOn(db, userId, day));
+  return (await targetWithSourceOn(db, userId, day))?.target ?? null;
+}
+
+/** `targetOn`, with where the Target comes from: the preset system, or a plain Target set with /target. */
+export async function targetWithSourceOn(
+  db: Queryable,
+  userId: number,
+  day: string,
+): Promise<{ target: Target; source: PresetTargetSource | { kind: "target" } } | null> {
+  const fromPresets = await presetTargetWithSourceOn(db, userId, day);
+  if (fromPresets) return fromPresets;
+  const target = await savedTargetOn(db, userId, day);
+  return target ? { target, source: { kind: "target" } } : null;
 }
 
 async function savedTargetOn(db: Queryable, userId: number, day: string): Promise<Target | null> {

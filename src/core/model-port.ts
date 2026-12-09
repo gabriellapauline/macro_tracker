@@ -104,6 +104,11 @@ export type FoodEntryEstimate = Macros & {
    * government database's per-100 g facts can be scaled to it. Null or absent when unknown.
    */
   grams?: number | null;
+  /**
+   * The weight in grams of one typical serving (one egg, one apple, one bowl) of a generic Food, for when
+   * `grams` is null and the government database has no common portion of its own. Null or absent when unknown.
+   */
+  typicalServingGrams?: number | null;
 };
 
 export type FoodKind = "generic" | "branded" | "restaurant";
