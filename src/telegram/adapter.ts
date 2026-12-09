@@ -72,6 +72,24 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     for (const reply of replies) await send(ctx, reply);
   });
 
+  // Private chats only: the core ignores the rest anyway. The file is downloaded only if the core wants it.
+  bot.chatType("private").on("message:document", async (ctx) => {
+    const { document } = ctx.message;
+    const replies = await core.handle(
+      {
+        kind: "document",
+        chat: { type: ctx.chat.type },
+        from: { id: ctx.from.id },
+        fileName: document.file_name ?? "",
+        ...(document.mime_type === undefined ? {} : { mimeType: document.mime_type }),
+        ...(document.file_size === undefined ? {} : { size: document.file_size }),
+        loadFile: () => downloadFile(ctx.api, token, document.file_id),
+      },
+      new Date(ctx.message.date * 1000),
+    );
+    for (const reply of replies) await send(ctx, reply);
+  });
+
   bot.catch((err) => {
     console.error("Error handling update", err.error);
     void err.ctx.reply("Sorry, something went wrong. Please try again.").catch(() => {});
@@ -126,6 +144,22 @@ async function downloadPhoto(api: Api, token: string, size: PhotoSize): Promise<
   }
   // Telegram re-encodes every photo (not a file sent as a document) as JPEG.
   return { data: new Uint8Array(await response.arrayBuffer()), mimeType: "image/jpeg" };
+}
+
+/** Downloads a file (document) through the Bot API file URL. */
+async function downloadFile(api: Api, token: string, fileId: string): Promise<Uint8Array> {
+  const getFileSignal = AbortSignal.timeout(30_000) as unknown as Parameters<Api["getFile"]>[1];
+  const file = await api.getFile(fileId, getFileSignal);
+  if (!file.file_path) throw new Error("Telegram gave no file path for the document");
+  // This URL embeds the bot token: never log it or put it in an error.
+  const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Downloading the document failed with HTTP ${response.status}`);
+  }
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 /** Anthropic rejects images over 5 MB once base64-encoded (4/3 larger), so stay under 3.5 MB of bytes. */

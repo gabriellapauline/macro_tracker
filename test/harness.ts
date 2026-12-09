@@ -206,3 +206,20 @@ export function privatePhoto(
     loads: () => loads,
   };
 }
+
+/** A document (file) in a private chat, with `content` as the file's text. */
+export function privateDocument(
+  userId: number,
+  content: string,
+  fileName = "export.csv",
+): Extract<Incoming, { kind: "document" }> {
+  const data = new TextEncoder().encode(content);
+  return {
+    kind: "document",
+    chat: { type: "private" },
+    from: { id: userId },
+    fileName,
+    size: data.length,
+    loadFile: async () => data,
+  };
+}

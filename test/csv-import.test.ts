@@ -1,0 +1,182 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { buttonTap, createTestBot, privateDocument, privateText } from "./harness.ts";
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/imports/${name}`, import.meta.url), "utf8");
+
+// Days are UTC+8 by default: 05:00Z is 13:00 the same Day. 9 Dec 2026 is a Wednesday.
+const wed = new Date("2026-12-09T05:00:00Z");
+
+const script = {
+  "chicken rice": [{ name: "Chicken rice", quantity: "1 plate", protein: 30, carbohydrate: 80, fat: 20, calories: 620 }],
+  "I had egg": [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],
+  egg: [{ name: "Egg", quantity: "1 large", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }],
+};
+
+const GENERIC = "date,food,quantity,protein,carbs,fat,calories\n2026-12-01,Chicken rice,1 plate,30,60,15,525\n2026-12-02,Toast,2 slices,8,30,2,170\n";
+
+describe("CSV import", () => {
+  it("imports a generic CSV when no Day overlaps, and the Days show the Imported entries", async () => {
+    const bot = await createTestBot(script);
+
+    const replies = await bot.handle(privateDocument(1, GENERIC), wed);
+
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.html).toBe(true);
+    expect(replies[0]!.text).toContain("📥");
+    expect(replies[0]!.text).toMatch(/Days\s+2/);
+    expect(replies[0]!.text).toMatch(/Food Entries\s+2/);
+    const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(day!.text).toContain("Chicken rice (1 plate)");
+    expect(day!.text).toMatch(/Total\s+30\s+60\s+15\s+525/);
+  });
+
+  it("explains /import, and rejects files it can't read", async () => {
+    const bot = await createTestBot(script);
+
+    const [how] = await bot.handle(privateText(1, "/import"), wed);
+    const [unknown] = await bot.handle(privateDocument(1, "a,b\n1,2\n"), wed);
+    const [sheet] = await bot.handle(privateDocument(1, "PK", "export.xlsx"), wed);
+    const [empty] = await bot.handle(privateDocument(1, "date,food,quantity,protein,carbs,fat,calories\n"), wed);
+
+    expect(how!.text).toMatch(/MyFitnessPal/);
+    expect(how!.text).toMatch(/Cronometer/);
+    expect(how!.text).toMatch(/MacroFactor/);
+    expect(unknown!.text).toMatch(/couldn't recognise/);
+    expect(sheet!.text).toMatch(/\.csv/);
+    expect(empty!.text).toMatch(/nothing to import/i);
+  });
+
+  it("lists overlapping Days and replaces them only after one confirmation", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z")); // 1 Dec
+
+    const [ask] = await bot.handle(privateDocument(1, GENERIC), wed);
+
+    expect(ask!.html).toBe(true);
+    expect(ask!.text).toContain("Tue 1 Dec");
+    expect(ask!.text).not.toContain("Wed 2 Dec");
+    expect(ask!.buttons).toEqual([
+      [
+        { text: "✅ Replace 1 Day", data: "imp:yes" },
+        { text: "❌ Cancel", data: "imp:no" },
+      ],
+    ]);
+    // Nothing changed yet.
+    const [before] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(before!.text).toContain("Egg (1 large)");
+    expect(before!.text).not.toContain("Chicken rice");
+
+    const [done] = await bot.handle(buttonTap(1, "imp:yes"), wed);
+
+    expect(done!.text).toContain("📥");
+    const [after] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(after!.text).toContain("Chicken rice (1 plate)");
+    expect(after!.text).not.toContain("Egg");
+    // A second tap does nothing twice.
+    const [again] = await bot.handle(buttonTap(1, "imp:yes"), wed);
+    expect(again!.text).toMatch(/no import waiting/);
+  });
+
+  it("cancelling leaves the Days as they were", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
+    await bot.handle(privateDocument(1, GENERIC), wed);
+
+    const [cancelled] = await bot.handle(buttonTap(1, "imp:no"), wed);
+
+    expect(cancelled!.text).toMatch(/cancel/i);
+    const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(day!.text).toContain("Egg (1 large)");
+    const [late] = await bot.handle(buttonTap(1, "imp:yes"), wed);
+    expect(late!.text).toMatch(/no import waiting/);
+    const [other] = await bot.handle(privateText(1, "/day 2026-12-02"), wed);
+    expect(other!.text).toContain("Nothing logged");
+  });
+
+  it("keeps Days outside the import, and other Users' Days", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "egg"), wed);
+    await bot.handle(privateText(2, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
+
+    await bot.handle(privateDocument(1, GENERIC), wed);
+
+    const [today] = await bot.handle(privateText(1, "/today"), wed);
+    expect(today!.text).toContain("Egg (1 large)");
+    const [other] = await bot.handle(privateText(2, "/day 2026-12-01"), wed);
+    expect(other!.text).toContain("Egg (1 large)");
+  });
+
+  it("imports MyFitnessPal's daily totals as one 'Imported daily total' Food Entry per Day", async () => {
+    const bot = await createTestBot(script);
+
+    await bot.handle(privateDocument(1, fixture("myfitnesspal.csv")), wed);
+
+    const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(day!.text).toContain("Imported daily total (1 day)");
+    expect(day!.text).toMatch(/Total\s+65\s+130\s+30\s+1100/);
+  });
+
+  it("applies imported Targets to their Days, and the latest becomes the 'imported' preset on every weekday", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "/target 100p 100c 50f"), new Date("2026-12-01T05:00:00Z"));
+
+    const [summary] = await bot.handle(privateDocument(1, fixture("macrofactor.csv")), wed);
+
+    expect(summary!.text).toMatch(/Targets\s+3/);
+    expect(summary!.text).toContain("imported");
+    const [first] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(first!.text).toMatch(/Target\s+170\s+240\s+65\s+2200/);
+    const [last] = await bot.handle(privateText(1, "/day 2026-12-03"), wed);
+    expect(last!.text).toMatch(/Target\s+160\s+200\s+60\s+2000/);
+    // Today and later Days, on any weekday, use the latest imported Target.
+    for (const now of [wed, new Date("2026-12-12T05:00:00Z"), new Date("2026-12-13T05:00:00Z")]) {
+      const [view] = await bot.handle(privateText(1, "/today"), now);
+      expect(view!.text).toMatch(/Target\s+160\s+200\s+60\s+2000/);
+    }
+    const [presets] = await bot.handle(privateText(1, "/presets"), wed);
+    expect(presets!.text).toContain("imported");
+  });
+
+  it("never lets Imported data into the knowledge store", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateDocument(1, GENERIC), wed);
+
+    const [logged] = await bot.handle(privateText(1, "chicken rice"), wed);
+
+    // Logging the same Food afterwards is still an Estimate from the model, not the imported numbers.
+    expect(logged!.text).toContain("Chicken rice (1 plate): 30p 80c 20f · 620 kcal (estimate)");
+  });
+
+  it("replacing a Day deletes nothing but its Meals: its Target stays", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "/target 100p 100c 50f"), new Date("2026-12-01T05:00:00Z"));
+    await bot.handle(privateText(1, "egg"), new Date("2026-12-01T05:00:00Z"));
+    await bot.handle(privateText(1, "/target 120p 120c 60f"), new Date("2026-12-02T05:00:00Z")); // freezes 1 Dec's Target
+
+    await bot.handle(privateDocument(1, GENERIC), wed);
+    await bot.handle(buttonTap(1, "imp:yes"), wed);
+
+    const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(day!.text).toContain("Chicken rice");
+    expect(day!.text).toMatch(/Target\s+100\s+100\s+50\s+1250/);
+  });
+
+  it("only reads files from private chats", async () => {
+    const bot = await createTestBot(script);
+    const document = { ...privateDocument(1, GENERIC), chat: { type: "group" as const } };
+
+    expect(await bot.handle(document, wed)).toEqual([]);
+  });
+
+  it("refuses files that are too big without reading them", async () => {
+    const bot = await createTestBot(script);
+    let loaded = false;
+    const huge = { ...privateDocument(1, GENERIC), size: 50_000_000, loadFile: async () => ((loaded = true), new Uint8Array()) };
+
+    const [reply] = await bot.handle(huge, wed);
+
+    expect(reply!.text).toMatch(/too big/i);
+    expect(loaded).toBe(false);
+  });
+});

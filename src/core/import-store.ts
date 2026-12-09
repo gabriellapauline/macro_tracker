@@ -1,0 +1,115 @@
+import type { Queryable } from "../db/db.ts";
+import type { ParsedImport } from "./import-parsers.ts";
+import { freezePastDays, saveDayTarget, savePreset, setSchedule, type Weekday } from "./preset-store.ts";
+
+/** The Target Preset the latest imported Target becomes. */
+export const IMPORTED_PRESET = "imported";
+
+const EVERY_WEEKDAY: Weekday[] = [1, 2, 3, 4, 5, 6, 7];
+
+/** Days of the import that already have Meals, with how many Food Entries each holds. */
+export async function overlappingDays(
+  db: Queryable,
+  userId: number,
+  days: string[],
+): Promise<{ day: string; foodEntries: number }[]> {
+  if (days.length === 0) return [];
+  const { rows } = await db.query<{ day: string; food_entries: string }>(
+    `SELECT m.day::text AS day, count(f.id)::text AS food_entries
+       FROM meals m LEFT JOIN food_entries f ON f.meal_id = m.id
+      WHERE m.user_id = $1 AND m.day = ANY($2::date[])
+      GROUP BY m.day ORDER BY m.day`,
+    [userId, days],
+  );
+  return rows.map((r) => ({ day: r.day, foodEntries: Number(r.food_entries) }));
+}
+
+/** Remembers an import awaiting confirmation, replacing any earlier one. */
+export async function savePendingImport(db: Queryable, userId: number, parsed: ParsedImport, now: Date): Promise<void> {
+  await db.query(
+    `INSERT INTO pending_imports (user_id, parsed, created_at) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id) DO UPDATE SET parsed = EXCLUDED.parsed, created_at = EXCLUDED.created_at`,
+    [userId, JSON.stringify(parsed), now.toISOString()],
+  );
+}
+
+/** Uses up the User's pending import; null if there is none, so each import is applied at most once. */
+export async function takePendingImport(db: Queryable, userId: number): Promise<ParsedImport | null> {
+  const { rows } = await db.query<{ parsed: ParsedImport }>(
+    `DELETE FROM pending_imports WHERE user_id = $1 RETURNING parsed`,
+    [userId],
+  );
+  return rows[0]?.parsed ?? null;
+}
+
+export async function clearPendingImport(db: Queryable, userId: number): Promise<void> {
+  await db.query(`DELETE FROM pending_imports WHERE user_id = $1`, [userId]);
+}
+
+/**
+ * Removes the Meals (and so the Food Entries) the User logged on `days`.
+ *
+ * Replacing Days must delete nothing but Meals and Food Entries: Nutrition Corrections, Official
+ * Sources, Targets and presets stay. Nutrition Corrections (ticket #14) belong to the Food, not to a
+ * Food Entry; if that table ever references a Food Entry, detach or keep it here before the DELETE.
+ */
+async function deleteMealsOn(db: Queryable, userId: number, days: string[]): Promise<void> {
+  await db.query(`DELETE FROM meals WHERE user_id = $1 AND day = ANY($2::date[])`, [userId, days]);
+}
+
+/**
+ * Saves the import in the caller's transaction: replaces the Meals on its Days with one Imported Meal per Day,
+ * freezes each imported Day's Target, and makes the latest one the "imported" preset on every weekday from `today`.
+ */
+export async function applyImport(
+  tx: Queryable,
+  userId: number,
+  parsed: ParsedImport,
+  today: string,
+): Promise<{ days: number; foodEntries: number; targets: number }> {
+  const days = [...new Set(parsed.foodEntries.map((e) => e.day))].sort();
+  if (days.length > 0) {
+    await deleteMealsOn(tx, userId, days);
+    // The Day was not eaten at a known time: noon UTC keeps `received_at` on the Day for nearly every time zone.
+    const { rows: meals } = await tx.query<{ id: string; day: string }>(
+      `INSERT INTO meals (user_id, day, received_at)
+       SELECT $1, d, (d::text || 'T12:00:00Z')::timestamptz FROM unnest($2::date[]) AS d
+       RETURNING id::text, day::text`,
+      [userId, days],
+    );
+    const mealOf = new Map(meals.map((m) => [m.day, m.id]));
+    const position = new Map<string, number>();
+    const rows = parsed.foodEntries.map((e) => {
+      const next = position.get(e.day) ?? 0;
+      position.set(e.day, next + 1);
+      return { ...e, mealId: mealOf.get(e.day)!, position: next };
+    });
+    // Imported rows are never stored as knowledge: they only ever live in food_entries.
+    await tx.query(
+      `INSERT INTO food_entries (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance)
+       SELECT meal_id, position, name, quantity, protein, carbohydrate, fat, calories, 'imported'
+         FROM unnest($1::bigint[], $2::int[], $3::text[], $4::text[], $5::numeric[], $6::numeric[], $7::numeric[], $8::numeric[])
+           AS t(meal_id, position, name, quantity, protein, carbohydrate, fat, calories)`,
+      [
+        rows.map((r) => r.mealId),
+        rows.map((r) => r.position),
+        rows.map((r) => r.name),
+        rows.map((r) => r.quantity),
+        rows.map((r) => r.protein),
+        rows.map((r) => r.carbohydrate),
+        rows.map((r) => r.fat),
+        rows.map((r) => r.calories),
+      ],
+    );
+  }
+
+  const latest = parsed.dayTargets.at(-1);
+  if (latest) {
+    // Past Days that take their Target from a preset keep it, before the preset and schedule change.
+    await freezePastDays(tx, userId, today);
+    for (const { day, target } of parsed.dayTargets) await saveDayTarget(tx, { userId, day, target });
+    await savePreset(tx, { userId, name: IMPORTED_PRESET, target: latest.target });
+    await setSchedule(tx, { userId, weekdays: EVERY_WEEKDAY, presetName: IMPORTED_PRESET, from: today });
+  }
+  return { days: days.length, foodEntries: parsed.foodEntries.length, targets: parsed.dayTargets.length };
+}

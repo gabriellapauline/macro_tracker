@@ -1,0 +1,113 @@
+import type { Reply } from "./bot.ts";
+import type { ImportFormat, ParsedImport } from "./import-parsers.ts";
+import { formatDay } from "./replies.ts";
+import { escapeHtml } from "./view-replies.ts";
+
+/** Wording of the import flow. Replies are HTML: tables sit in <pre>, and every User-sourced string is escaped. */
+
+/** Callback data of the confirmation buttons. */
+export const IMPORT_YES = "imp:yes";
+export const IMPORT_NO = "imp:no";
+export const isImportButton = (data: string) => data.startsWith("imp:");
+
+export const MAX_IMPORT_BYTES = 5_000_000;
+/** Telegram rejects messages over 4096 characters, so long Day lists are cut. */
+const MAX_LISTED_DAYS = 40;
+
+const FORMAT_NAMES: Record<ImportFormat, string> = {
+  generic: "generic CSV",
+  myfitnesspal: "MyFitnessPal",
+  cronometer: "Cronometer",
+  macrofactor: "MacroFactor",
+};
+
+const pre = (lines: string[]) => `<pre>${lines.map(escapeHtml).join("\n")}</pre>`;
+
+export const IMPORT_HOW_TO: Reply = {
+  html: true,
+  text: [
+    "📥 <b>Import your history</b>",
+    "• 📎 Send me a <b>.csv</b> file here",
+    "• 🥗 MyFitnessPal: Nutrition Summary",
+    "• 📊 Cronometer: servings or daily summary",
+    "• 🏋️ MacroFactor: data export, saved as CSV",
+    "• 🧾 Generic CSV, with this header:",
+    pre(["date,food,quantity,protein,carbs,fat,calories"]),
+    "• 🎯 Targets in the file become each Day's Target",
+    "• 🔁 Days I already have are replaced, after you confirm",
+  ].join("\n"),
+};
+
+export const IMPORT_NOT_CSV: Reply = {
+  text: [
+    "📎 I can only read .csv files.",
+    "• 📊 A spreadsheet (.xlsx)? Open it and save it as CSV",
+    "• ℹ️ Send /import to see the formats I know",
+  ].join("\n"),
+};
+
+export const IMPORT_TOO_BIG: Reply = { text: "📎 That file is too big to import (over 5 MB). Try a shorter date range." };
+
+export const IMPORT_UNRECOGNISED: Reply = {
+  text: [
+    "🤔 I couldn't recognise that CSV.",
+    "• ℹ️ Send /import to see the formats I know",
+  ].join("\n"),
+};
+
+export const IMPORT_EMPTY: Reply = {
+  text: ["🤷 There was nothing to import in that file.", "• ℹ️ I need rows with a date and nutrition figures"].join("\n"),
+};
+
+export const NOTHING_TO_CONFIRM: Reply = { text: "🤷 There is no import waiting. Send me a CSV file to start one." };
+
+export const IMPORT_CANCELLED: Reply = { text: "❌ Import cancelled. Nothing changed." };
+
+/** The list of Days the import would replace, with the Replace and Cancel buttons. */
+export function confirmReplace(overlap: { day: string; foodEntries: number }[], parsed: ParsedImport): Reply {
+  const listed = overlap.slice(0, MAX_LISTED_DAYS);
+  const rows = listed.map((o) => `${formatDay(o.day).padEnd(11)} ${String(o.foodEntries).padStart(3)} ${o.foodEntries === 1 ? "entry" : "entries"}`);
+  if (overlap.length > listed.length) rows.push(`…and ${overlap.length - listed.length} more Days`);
+  return {
+    html: true,
+    text: [
+      `⚠️ <b>${overlap.length} ${overlap.length === 1 ? "Day" : "Days"} already ${overlap.length === 1 ? "has" : "have"} food in the bot</b>`,
+      pre(["Day         Logged", ...rows]),
+      `• 📥 ${escapeHtml(FORMAT_NAMES[parsed.format])} file: ${parsed.foodEntries.length} Food Entries`,
+      "• 🔁 Replacing swaps those Days' Meals for the imported ones",
+      "• 🧠 Nutrition Corrections are kept",
+    ].join("\n"),
+    buttons: [
+      [
+        { text: `✅ Replace ${overlap.length} ${overlap.length === 1 ? "Day" : "Days"}`, data: IMPORT_YES },
+        { text: "❌ Cancel", data: IMPORT_NO },
+      ],
+    ],
+  };
+}
+
+/** What an import did. */
+export function importSummary(
+  parsed: ParsedImport,
+  done: { days: number; foodEntries: number; targets: number },
+  replacedDays: number,
+): string {
+  const firstLast = (days: string[]) => (days.length === 0 ? "-" : `${formatDay(days[0]!)} to ${formatDay(days.at(-1)!)}`);
+  const days = [...new Set(parsed.foodEntries.map((e) => e.day))].sort();
+  const dailyTotals = parsed.foodEntries.filter((e) => e.name === "Imported daily total").length;
+  const rows = [
+    `📅 Days          ${done.days}`,
+    `🍽 Food Entries  ${done.foodEntries}`,
+    ...(dailyTotals > 0 ? [`🧮 Daily totals  ${dailyTotals}`] : []),
+    `🎯 Targets       ${done.targets}`,
+    `🔁 Replaced      ${replacedDays}`,
+    ...(parsed.skippedRows > 0 ? [`⚠️ Skipped rows  ${parsed.skippedRows}`] : []),
+  ];
+  return [
+    `📥 <b>Imported from ${escapeHtml(FORMAT_NAMES[parsed.format])}</b>`,
+    pre(rows),
+    `• 🗓 ${escapeHtml(firstLast(days))}`,
+    "• 🏷 Marked Imported, never used as nutrition knowledge",
+    ...(done.targets > 0 ? ["• 🎯 Your latest imported Target is the \"imported\" preset, on every weekday"] : []),
+  ].join("\n");
+}
