@@ -48,20 +48,17 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
     return foods ?? [];
   }
 
-  /** The food's common portion; a failure only means no portion, since the facts are still good. */
-  async function portionOf(fdcId: number, signal?: AbortSignal): Promise<GovernmentFacts["portion"]> {
-    try {
-      const url = new URL(`${DETAILS_URL}/${fdcId}`);
-      url.searchParams.set("nutrients", ENERGY[0]!); // The nutrients are already known; this keeps the answer small.
-      const response = await fetchJson(url, { headers, signal });
-      if (!response.ok) return undefined;
-      const { foodPortions } = (await response.json()) as { foodPortions?: FoodPortion[] };
-      return commonPortion(foodPortions ?? []);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      console.error(`Reading the portions of USDA food ${fdcId} failed`, error);
-      return undefined;
-    }
+  /**
+   * The food's common portion. A failure fails the lookup rather than giving facts without a portion:
+   * the facts are stored for every User, so a Food stored without its portion would never get it.
+   */
+  async function portionOf(fdcId: number, signal?: AbortSignal): Promise<Portion | undefined> {
+    const url = new URL(`${DETAILS_URL}/${fdcId}`);
+    url.searchParams.set("nutrients", ENERGY[0]!); // The nutrients are already known; this keeps the answer small.
+    const response = await fetchJson(url, { headers, signal });
+    if (!response.ok) throw new Error(`USDA FoodData Central answered ${response.status} for food ${fdcId}`);
+    const { foodPortions } = (await response.json()) as { foodPortions?: FoodPortion[] };
+    return commonPortion(foodPortions ?? []);
   }
 
   return {
@@ -87,6 +84,7 @@ export function createUsdaDatabase(options: { apiKey: string; fetch?: typeof glo
   };
 }
 
+type Portion = NonNullable<GovernmentFacts["portion"]>;
 type FoodPortion = { gramWeight?: number; amount?: number; modifier?: string; sequenceNumber?: number };
 
 /** Portions in cups, spoons or by weight say nothing about how much one of the Food weighs. */
@@ -94,7 +92,7 @@ const NOT_A_COUNT = /\b(cup|cups|tbsp|tsp|tablespoon|teaspoon|oz|ounce|lb|pound|
 const SIZES = [/^medium\b/i, /^large\b/i, /^small\b/i];
 
 /** The portion that is one of the Food ("large" for an egg, "medium" for an apple), as the weight of one. */
-function commonPortion(portions: FoodPortion[]): GovernmentFacts["portion"] {
+function commonPortion(portions: FoodPortion[]): Portion | undefined {
   const usable = portions
     .filter(
       (p) =>

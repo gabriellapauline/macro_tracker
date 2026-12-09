@@ -301,13 +301,10 @@ describe("USDA FoodData Central adapter", () => {
       expect((await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "rice" }))!.portion).toBeUndefined();
     });
 
-    it("still gives the facts when reading the portions fails", async () => {
+    it("fails the lookup when reading the portions fails, so a Food isn't stored for everyone without its portion", async () => {
       const { fetch } = fakeFetch([food(1, "Apples, raw")], { portions: new Error("network") });
 
-      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "apple" });
-
-      expect(facts).toMatchObject({ description: "Apples, raw" });
-      expect(facts!.portion).toBeUndefined();
+      await expect(createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "apple" })).rejects.toThrow(/network/);
     });
 
     it("asks for the portions of the food it matched only, and of none when nothing matched", async () => {

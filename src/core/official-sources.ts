@@ -79,9 +79,9 @@ export async function resolveFoodEntries(
  */
 function canHaveGovernmentSource(estimate: FoodEntryEstimate): boolean {
   const { kind, grams } = estimate;
-  const known = typeof grams === "number" && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS;
-  const unknown = grams === undefined || grams === null;
-  return (kind === undefined || kind === "generic") && (known || (unknown && servingsOf(estimate) !== null));
+  const hasWeight = typeof grams === "number" && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS;
+  const noWeight = grams === undefined || grams === null;
+  return (kind === undefined || kind === "generic") && (hasWeight || (noWeight && servingsOf(estimate) !== null));
 }
 
 /** Looked up once per name as spelled for matching, so spellings of one Food share a lookup. */
@@ -276,21 +276,21 @@ function amountEaten(
   if (given !== null) return given <= MAX_GRAMS ? { grams: given, note: null } : null;
   const count = servingsOf(estimate);
   if (count === null) return null;
-  const times = count === 1 ? "" : `${shown(count)} × `;
+  const times = count === 1 ? "" : `${formatNumber(count)} × `;
   let amount: { grams: number; note: string } | null = null;
   if (portion) {
-    amount = { grams: portion.grams * count, note: `⚖️ ${times}1 ${portion.label} = ${shown(portion.grams)} g` };
+    amount = { grams: portion.grams * count, note: `⚖️ ${times}1 ${portion.label} = ${formatNumber(portion.grams)} g` };
   } else {
     const typical = estimate.typicalServingGrams;
     if (typeof typical === "number" && Number.isFinite(typical) && typical > 0) {
-      amount = { grams: typical * count, note: `⚖️ assumed 1 serving = ${shown(typical)} g${count === 1 ? "" : ` × ${shown(count)}`}` };
+      amount = { grams: typical * count, note: `⚖️ assumed 1 serving = ${formatNumber(typical)} g${count === 1 ? "" : ` × ${formatNumber(count)}`}` };
     }
   }
   return amount && amount.grams <= MAX_GRAMS ? amount : null;
 }
 
 /** A number for the User to read, without a long tail of decimals. */
-function shown(value: number): string {
+function formatNumber(value: number): string {
   return String(Number(value.toFixed(1)));
 }
 
