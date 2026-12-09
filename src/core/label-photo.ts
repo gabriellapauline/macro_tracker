@@ -12,7 +12,7 @@ import { foodNames } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import { editButton, withDayTotal } from "./edit-food-entry.ts";
 import { clearPendingEdit, findFoodEntry, replaceFoodEntry, type StoredFoodEntry } from "./edit-store.ts";
-import { referenceOf } from "./nutrition-corrections.ts";
+import { clearCorrectionChoice, referenceOf } from "./nutrition-corrections.ts";
 import { ensureUser } from "./users.ts";
 import {
   FOOD_ENTRY_NOT_FOUND,
@@ -71,6 +71,7 @@ export async function logLabelPhoto(
     return [{ text: IMPLAUSIBLE_NUTRITION }];
   }
   await clearPendingEdit(deps.db, photo.userId);
+  await clearCorrectionChoice(deps.db, photo.userId);
 
   const name = nameOf(reading);
   if (name) {

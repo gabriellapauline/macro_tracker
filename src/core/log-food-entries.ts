@@ -57,7 +57,12 @@ export async function logFoodEntries(
   const newMeal = { userId: user.id, day, receivedAt: meal.now, foodEntries };
   const ids = meal.claim ? await saveMealOnce(db, newMeal, meal.claim) : await saveMeal(db, newMeal);
   if (!ids) return null;
-  await tellOnce(db, user.id, foodEntries.flatMap((e) => (e.supersededCorrectionId ? [e.supersededCorrectionId] : [])));
+  try {
+    await tellOnce(db, user.id, foodEntries.flatMap((e) => (e.supersededCorrectionId ? [e.supersededCorrectionId] : [])));
+  } catch (error) {
+    // The Meal is saved and claimed; failing now would leave the User without a reply. The notice is just shown again.
+    console.error("Marking a Nutrition Correction as told failed", error);
+  }
   const total = await dayTotal(db, user.id, day);
   const budget = await budgetLines(db, user.id, day, total);
 

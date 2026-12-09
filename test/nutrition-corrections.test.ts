@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Reply } from "../src/core/bot.ts";
 import type { LabelReading, PortionReading } from "../src/core/model-port.ts";
+import { referenceOf } from "../src/core/nutrition-corrections.ts";
 import { buttonTap, createTestBot, privatePhoto, privateText, scriptedModel, type Script } from "./harness.ts";
 
 const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
@@ -24,6 +25,7 @@ const bar = (name: string, servings = 1) => ({
 const SCRIPT: Script = {
   "a quest bar": [bar("Quest bar")],
   "two quest bars": [bar("Quest bar", 2)],
+  portion: [],
 };
 
 const theLabel: LabelReading = {
@@ -477,5 +479,26 @@ describe("review fixes", () => {
     const logged = await b.handle(privateText(111, "a quest bar"), minutes(DAY7, 1));
 
     expect(logged[0]!.text).toContain("newer Official Source");
+  });
+});
+
+describe("round 4", () => {
+  it("reads a thousands separator, not a decimal comma", () => {
+    expect(referenceOf("1,000 g")).toEqual({ servings: 1, grams: 1000 });
+    expect(referenceOf("1,5 kg")).toEqual({ servings: 1, grams: 1500 });
+  });
+
+  it("drops a waiting 'portion or nutrition?' question when a label photo arrives", async () => {
+    const { bot } = await setup(
+      { "30g": { kind: "ambiguous", portion: { quantity: "30 g", scale: 0.5 }, facts: { protein: 30 } } },
+      { "": theLabel },
+    );
+    await startEditing(bot);
+    await bot.handle(privateText(111, "30g"), minutes(DAY4, 2));
+    await bot.handle(privatePhoto(111, photo), minutes(DAY4, 3));
+
+    const replies = await bot.handle(privateText(111, "portion"), minutes(DAY4, 4));
+
+    expect(replies[0]!.text).not.toContain("Updated the portion");
   });
 });

@@ -38,6 +38,7 @@ export function mergeFacts(entry: Nutrition, facts: NutritionFix): Nutrition | n
 function numberOf(text: string): number {
   const vulgar = new Map([["½", 0.5], ["¼", 0.25], ["¾", 0.75], ["⅓", 1 / 3], ["⅔", 2 / 3]]).get(text);
   if (vulgar !== undefined) return vulgar;
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)) return Number(text.replaceAll(",", ""));
   const fraction = /^(\d+)\s*\/\s*(\d+)$/.exec(text);
   return fraction ? Number(fraction[1]) / Number(fraction[2]) : Number(text.replace(",", "."));
 }
@@ -56,7 +57,7 @@ export type Reference = { servings: number; grams: number | null };
  * convert to grams ("1 kg" is 1000), and a volume counts as its weight in water ("330 ml" is 330).
  */
 export function referenceOf(quantity: string): Reference {
-  const match = /^(?:about |around |approx\.? |~\s*)?(\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?|[½¼¾⅓⅔])\s*([\p{L}]*)/u.exec(
+  const match = /^(?:about |around |approx\.? |~\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?|[½¼¾⅓⅔])\s*([\p{L}]*)/u.exec(
     quantity.trim().toLowerCase(),
   );
   if (!match) return { servings: 1, grams: null };
