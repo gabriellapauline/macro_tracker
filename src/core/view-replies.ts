@@ -1,7 +1,9 @@
 import { dayOf } from "./days.ts";
 import type { LoggedMeal } from "./meal-store.ts";
 import type { Nutrition } from "./nutrition.ts";
-import { formatDay, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
+import type { PresetTargetSource, Preset, PresetName, Weekday } from "./preset-store.ts";
+import { WEEKDAY_SHORT } from "./preset-replies.ts";
+import { formatDay, formatNutrition, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
 
 /**
  * Wording and layout of the Today, Day and Week views. They are HTML replies:
@@ -14,7 +16,7 @@ export const DAY_HOW_TO = 'To see a Day, send /day with a date that is not in th
 export const MENU_BUTTONS = [
   { label: "📅 Today", command: "/today" },
   { label: "📊 Week", command: "/week" },
-  { label: "🎯 Targets", command: "/target" },
+  { label: "🎯 Targets", command: "/targets" },
   { label: "⚙️ Settings", command: "/timezone" },
 ] as const;
 
@@ -139,4 +141,61 @@ export function weekView(days: { day: string; total: Nutrition; target: Nutritio
     pre([line(header), ...rows]),
     "✅ within Calories Target · ⚠️ over · no icon: nothing logged or no Target",
   ].join("\n");
+}
+
+const MAX_PRESETS_LISTED = 30;
+
+/** /targets with amounts after it: the User most likely meant /target. */
+export const TARGETS_TAKES_NO_AMOUNTS = ["🎯 /targets only shows your Targets", "• ➕ To set one, drop the s: /target 160p 250c 70f"].join("\n");
+
+/** The Targets view: today's Target and where it comes from, the Weekly Schedule, the presets and how to change them. */
+export function targetsView(view: {
+  today: { target: Nutrition; source: PresetTargetSource | { kind: "target" } } | null;
+  schedule: Map<Weekday, PresetName>;
+  presets: Preset[];
+}): string {
+  const { today, schedule, presets } = view;
+  const blocks: string[] = [];
+  if (!today) {
+    blocks.push(
+      [
+        "🎯 <b>No Target today</b>",
+        "• ➕ Set one: /target 160p 250c 70f",
+        "• 🏷️ Or make presets: /preset training 160p 250c 70f",
+      ].join("\n"),
+    );
+  } else {
+    const { source } = today;
+    const origin =
+      source.kind === "schedule"
+        ? `🗓️ Weekly Schedule: ${escapeHtml(source.presetName)}`
+        : source.kind === "override"
+          ? `🔁 Day Override: ${escapeHtml(source.presetName)}`
+          : source.kind === "day_target"
+            ? "🔒 Fixed for today"
+            : "✏️ Your /target";
+    blocks.push([`🎯 <b>Today's Target</b>`, `• ${formatNutrition(today.target)}`, `• ${origin}`].join("\n"));
+  }
+  blocks.push(
+    `🗓️ <b>Weekly Schedule</b>\n${pre(WEEKDAY_SHORT.map((short, i) => `${short}  ${schedule.get((i + 1) as Weekday) ?? "—"}`))}`,
+  );
+  // Names are ASCII (letters, digits, - and _), so padEnd aligns. Past 30 presets the rest is only counted, to fit one message.
+  const shown = presets.slice(0, MAX_PRESETS_LISTED);
+  const nameWidth = Math.max(0, ...shown.map((p) => p.name.length));
+  const more = presets.length - shown.length;
+  blocks.push(
+    presets.length === 0
+      ? "🏷️ <b>Target Presets</b>\n• None yet"
+      : `🏷️ <b>Target Presets</b>\n${pre(shown.map((p) => `${p.name.padEnd(nameWidth)}  ${formatNutrition(p.target)}`))}${more > 0 ? `\n• … and ${more} more` : ""}`,
+  );
+  blocks.push(
+    [
+      "✏️ <b>Change</b>",
+      "• 🎯 /target 160p 250c 70f (when no preset applies)",
+      "• 🏷️ /preset training 160p 250c 70f",
+      "• 🗓️ /schedule mon-fri training",
+      "• 🔁 /override rest",
+    ].join("\n"),
+  );
+  return blocks.join("\n\n");
 }

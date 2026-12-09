@@ -54,6 +54,9 @@ export async function governmentSource(
       calories: best.calories,
       url: best.url,
       retrievedAt,
+      entryName: best.description,
+      nearMatch: best.nearMatch ?? false,
+      portion: best.portion ?? null,
     });
   } catch (error) {
     console.error(`Looking up ${name} in the government databases failed`, error);

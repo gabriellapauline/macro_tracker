@@ -32,6 +32,12 @@ export type OfficialSource = Macros & {
   /** Null for a label photo, which has no link. */
   url: string | null;
   retrievedAt: Date;
+  /** A government database's own name for the entry, e.g. "Egg, whole, cooked, hard-boiled"; null for other sources. */
+  entryName: string | null;
+  /** The entry matched only once the name's descriptive words were dropped ("soft boiled egg" for the hard-boiled entry). */
+  nearMatch: boolean;
+  /** A government database's common portion of the Food, e.g. 1 large = 50 g (the weight of one); null when it has none. */
+  portion: { grams: number; label: string } | null;
 };
 
 export type StoredKind = Exclude<SourceKind, "correction">;
@@ -54,9 +60,13 @@ type Row = {
   calories: string | null;
   url: string | null;
   retrieved_at: Date | string;
+  entry_name: string | null;
+  near_match: boolean;
+  portion_grams: string | null;
+  portion_label: string | null;
 };
 
-const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at`;
+const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at, entry_name, near_match, portion_grams, portion_label`;
 
 /**
  * The stored Official Source for the Food called `name`,
@@ -124,16 +134,16 @@ export async function saveOfficialSource(
    * `kind` is "brand" unless given: a label photo is stored as "label_photo", a government database's
    * facts as "hpb" or "usda". `basis` is "serving" and `servingSize` null unless given.
    */
-  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize"> &
-    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize">>,
+  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion"> &
+    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion">>,
 ): Promise<OfficialSource | null> {
   const nameKey = nameWords(source.foodName).join(" ");
   if (nameKey === "") return null;
   const { rows } = await db.query<Row>(
     `INSERT INTO official_sources
        (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at,
-        basis, serving_size, serving_unit)
-     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15)
+        basis, serving_size, serving_unit, entry_name, near_match, portion_grams, portion_label)
+     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16, $17, $18, $19)
      RETURNING ${COLUMNS}`,
     [
       source.foodName,
@@ -151,6 +161,10 @@ export async function saveOfficialSource(
       source.basis ?? "serving",
       source.servingSize?.amount ?? null,
       source.servingSize?.unit ?? "g",
+      source.entryName ?? null,
+      source.nearMatch ?? false,
+      source.portion?.grams ?? null,
+      source.portion?.label ?? null,
     ],
   );
   return fromRow(rows[0]!);
@@ -171,5 +185,8 @@ function fromRow(row: Row): OfficialSource {
     calories: row.calories === null ? null : Number(row.calories),
     url: row.url,
     retrievedAt: new Date(row.retrieved_at),
+    entryName: row.entry_name,
+    nearMatch: row.near_match,
+    portion: row.portion_grams === null ? null : { grams: Number(row.portion_grams), label: row.portion_label ?? "" },
   };
 }

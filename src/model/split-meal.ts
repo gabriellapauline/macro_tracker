@@ -22,11 +22,15 @@ export const MealEstimate = z.object({
         .describe("branded: a packaged product of a named brand; restaurant: a named chain's menu item; generic: anything else"),
       servings: z
         .number()
-        .describe("How many items as sold were eaten (burgers, cans, bars, packs), e.g. 2 or 0.5; 1 for generic Foods"),
+        .describe("How many items as sold were eaten (burgers, cans, bars, packs), e.g. 2 or 0.5. For generic Foods, how many of the Food's usual unit (2 for two eggs, 1 for a bowl or when no number is given)"),
       grams: z
         .number()
         .nullable()
         .describe("For a generic single-ingredient Food: the total weight in grams of the quantity eaten (e.g. 182 for one medium apple, 100 for two eggs). Null for composite dishes, or if unsure. For a branded or packaged item, only when the message states its weight (e.g. 50 for '50 g of Brand granola'); null when it just counts items ('2 bars')."),
+      typicalServingGrams: z
+        .number()
+        .nullable()
+        .describe("For a generic single-ingredient Food: the weight in grams of ONE typical serving or item of it (e.g. 50 for one egg, 182 for one apple, 150 for one serving of cooked rice), whether or not the message states a weight. Null for composite dishes, branded or restaurant items."),
       assumption: z
         .string()
         .nullable()
@@ -40,6 +44,7 @@ Split the message into one entry per distinct food or drink. When no quantity is
 Give your best estimate of protein, carbohydrate and fat in grams, and calories in kcal, for the quantity eaten.
 For a branded product or a chain restaurant's menu item, name it in full with the brand first and the exact variant (e.g. "McDonald's Big Mac", "Coca-Cola Zero Sugar"), and count servings in items as sold.
 For a generic single-ingredient Food (an apple, two eggs, a chicken breast), also give the total weight in grams of the quantity eaten. Leave grams null for composite dishes (chicken rice, laksa). For a branded or restaurant item, give grams only when the message states its weight ("50 g of Brand granola"), not when it counts items ("2 bars") or names a size ("large"); servings is how many items.
+For a generic single-ingredient Food, also give typicalServingGrams, the weight of one typical item or serving (one egg, one apple), and set servings to how many of that item were eaten (2 for "2 eggs", 1 when no number is given).
 The message may be a photo of the food, with or without a caption. For a photo, use both the photo and the caption (where they disagree, trust the caption), and for each entry state in a few words the main assumption behind your estimate, starting with "assumed", e.g. "assumed 1 standard hawker plate". For text without a photo, set assumption to null.
 Set intent to "meal" when the message says or shows what the person ate or drank (including "I had ..." or a photo of food), "question" when it asks about the nutrition of a food (e.g. "how much protein is in tofu?", "calories in a Big Mac"), and "other" for anything else, such as a greeting or chat that is not about food nutrition. A photo captioned with a question about the food is a "question".
 For a "question", return one entry per food the question is about, estimated for the quantity asked about, or for 100 g when none is given (or one item as sold for a branded product or chain menu item). Nothing is eaten, so set assumption to null.
