@@ -143,7 +143,12 @@ export function weekView(days: { day: string; total: Nutrition; target: Nutritio
   ].join("\n");
 }
 
-/** The Targets view: today's Target and where it comes from, the Weekly Schedule, the presets and how to change them. */
+const MAX_PRESETS_LISTED = 30;
+
+/** /targets with amounts after it: the User most likely meant /target. */
+export const TARGETS_TAKES_NO_AMOUNTS = ["🎯 /targets only shows your Targets", "• ➕ To set one, drop the s: /target 160p 250c 70f"].join("\n");
+
+/** The Targets view:today's Target and where it comes from, the Weekly Schedule, the presets and how to change them. */
 export function targetsView(view: {
   today: { target: Nutrition; source: PresetTargetSource | { kind: "target" } } | null;
   schedule: Map<Weekday, PresetName>;
@@ -174,11 +179,14 @@ export function targetsView(view: {
   blocks.push(
     `🗓️ <b>Weekly Schedule</b>\n${pre(WEEKDAY_SHORT.map((short, i) => `${short}  ${schedule.get((i + 1) as Weekday) ?? "—"}`))}`,
   );
-  const nameWidth = Math.max(0, ...presets.map((p) => Array.from(clip(p.name, MAX_NAME_LENGTH)).length));
+  // Names are ASCII (letters, digits, - and _), so padEnd aligns. Past 30 presets the rest is only counted, to fit one message.
+  const shown = presets.slice(0, MAX_PRESETS_LISTED);
+  const nameWidth = Math.max(0, ...shown.map((p) => p.name.length));
+  const more = presets.length - shown.length;
   blocks.push(
     presets.length === 0
       ? "🏷️ <b>Target Presets</b>\n• None yet"
-      : `🏷️ <b>Target Presets</b>\n${pre(presets.map((p) => `${clip(p.name, MAX_NAME_LENGTH).padEnd(nameWidth)}  ${formatNutrition(p.target)}`))}`,
+      : `🏷️ <b>Target Presets</b>\n${pre(shown.map((p) => `${p.name.padEnd(nameWidth)}  ${formatNutrition(p.target)}`))}${more > 0 ? `\n• … and ${more} more` : ""}`,
   );
   blocks.push(
     [

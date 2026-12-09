@@ -78,3 +78,21 @@ describe("Targets view", () => {
     expect((await view(bot, "/targets@macro_bot")).text).toContain("160p 250c 70f");
   });
 });
+
+describe("Targets view limits", () => {
+  it("stays within Telegram's message limit with very many presets", async () => {
+    const bot = await createTestBot({});
+    for (let i = 0; i < 150; i++) await bot.handle(privateText(1, `/preset preset-number-${i} 160p 250c 70f`), mon);
+    const reply = await view(bot);
+    expect(reply.text.length).toBeLessThanOrEqual(4096);
+    expect(reply.text).toMatch(/and \d+ more/);
+    expect(reply.text).toContain("/override");
+  });
+
+  it("points /targets with amounts to /target instead of dropping them", async () => {
+    const bot = await createTestBot({});
+    const reply = await view(bot, "/targets 160p 250c 70f");
+    expect(reply.text).toContain("/target 160p 250c 70f");
+    expect(reply.text).not.toContain("Weekly Schedule");
+  });
+});

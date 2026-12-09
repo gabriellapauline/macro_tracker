@@ -6,7 +6,7 @@ import { formatDay } from "./replies.ts";
 import { getSchedule, listPresets } from "./preset-store.ts";
 import { targetOn, targetWithSourceOn } from "./target-store.ts";
 import { ensureUser } from "./users.ts";
-import { DAY_HOW_TO, dayView, MENU_BUTTONS, targetsView, weekView } from "./view-replies.ts";
+import { DAY_HOW_TO, dayView, MENU_BUTTONS, TARGETS_TAKES_NO_AMOUNTS, targetsView, weekView } from "./view-replies.ts";
 
 /**
  * Text that stands for a view: the slash command, or the label of the matching
@@ -35,6 +35,7 @@ export async function showView(
   const user = await ensureUser(deps.db, request.userId);
   const today = dayOf(request.now, user.timeZone);
   if (request.view === "today") return [await showDay(deps.db, user, today, today, false)];
+  if (request.view === "targets" && request.argument) return [{ text: TARGETS_TAKES_NO_AMOUNTS }];
   if (request.view === "targets") return [await showTargets(deps.db, user.id, today)];
   if (request.view === "week") return [await showWeek(deps.db, user.id, today)];
   const day = parseDay(request.argument, today);
