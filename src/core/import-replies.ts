@@ -10,6 +10,11 @@ export const IMPORT_YES = "imp:yes";
 export const IMPORT_NO = "imp:no";
 export const isImportButton = (data: string) => data.startsWith("imp:");
 
+/** Callback data of the schedule choice that follows an import with Targets (`isch:use:<token>`, `isch:keep:<token>`). */
+export const SCHEDULE_USE = "isch:use";
+export const SCHEDULE_KEEP = "isch:keep";
+export const isScheduleChoiceButton = (data: string) => data.startsWith("isch:");
+
 export const MAX_IMPORT_BYTES = 5_000_000;
 /** Telegram rejects messages over 4096 characters, so long Day lists are cut. */
 const MAX_LISTED_DAYS = 40;
@@ -70,6 +75,13 @@ export const IMPORT_UNREADABLE_ROWS: Reply = {
 
 export const NOTHING_TO_CONFIRM: Reply = { text: "🤷 There is no import waiting. Send me a CSV file to start one." };
 
+export const NO_SCHEDULE_CHOICE: Reply = { text: "🤷 There is no schedule choice waiting." };
+export const SCHEDULE_CHOICE_EXPIRED: Reply = {
+  text: "⏰ That choice timed out. Your schedule is unchanged. Use /schedule to change it.",
+};
+export const SCHEDULE_KEPT: Reply = { text: '✋ Schedule kept. Your "imported" preset is saved for later.' };
+export const SCHEDULE_USED: Reply = { text: '🗓️ Done. "imported" now applies on every weekday from today.' };
+
 export const IMPORT_CANCELLED: Reply = { text: "❌ Import cancelled. Nothing changed." };
 
 export const IMPORT_STALE: Reply = { text: "🤷 That button belongs to an older import. Use the latest prompt, or send the file again." };
@@ -107,7 +119,7 @@ export function confirmReplace(overlap: Overlap[], parsed: ParsedImport, token: 
 /** What an import did. */
 export function importSummary(
   parsed: ParsedImport,
-  done: { days: number; foodEntries: number; targets: number },
+  done: { days: number; foodEntries: number; targets: number; schedule: "applied" | "ask" | "none" },
   replacedDays: number,
 ): string {
   const firstLast = (days: string[]) => (days.length === 0 ? "-" : `${formatDay(days[0]!)} to ${formatDay(days.at(-1)!)}`);
@@ -126,6 +138,8 @@ export function importSummary(
     pre(rows),
     `• 🗓 ${escapeHtml(firstLast(days))}`,
     "• 🏷 Marked Imported, never used as nutrition knowledge",
-    ...(done.targets > 0 ? ["• 🎯 Your latest imported Target is the \"imported\" preset, on every weekday"] : []),
+    ...(done.targets > 0 ? ["• 🎯 Each imported Day keeps its own Target", '• 💾 Latest Target saved as the "imported" preset'] : []),
+    ...(done.schedule === "applied" ? ['• 🗓️ "imported" is on every weekday from today'] : []),
+    ...(done.schedule === "ask" ? ['• 🗓️ Your schedule is unchanged. Use "imported" for every day?'] : []),
   ].join("\n");
 }

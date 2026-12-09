@@ -2,8 +2,8 @@ import type { Db } from "../db/db.ts";
 import { continueEdit, startEdit } from "./edit-food-entry.ts";
 import { continueLabel, isLabelButton, skipLabelName } from "./label-photo.ts";
 import { clearPendingLabel } from "./label-store.ts";
-import { handleImportButton, importDocument, importHowTo, isImportCommand, type ImportDocument } from "./import-flow.ts";
-import { isImportButton } from "./import-replies.ts";
+import { handleImportButton, handleScheduleChoice, importDocument, importHowTo, isImportCommand, type ImportDocument } from "./import-flow.ts";
+import { isImportButton, isScheduleChoiceButton } from "./import-replies.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
@@ -115,6 +115,9 @@ async function route(
   }
   if (incoming.kind === "button" && isImportButton(incoming.data)) {
     return handleImportButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
+  if (incoming.kind === "button" && isScheduleChoiceButton(incoming.data)) {
+    return handleScheduleChoice(deps, { userId: incoming.from.id, data: incoming.data, now });
   }
   if (incoming.kind === "document") {
     const { fileName, mimeType, size, loadFile } = incoming;

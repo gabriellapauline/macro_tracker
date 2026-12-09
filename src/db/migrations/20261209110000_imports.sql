@@ -7,3 +7,11 @@ CREATE TABLE pending_imports (
   token      text NOT NULL,
   created_at timestamptz NOT NULL
 );
+
+-- After an import with Targets, a User who already has presets or a schedule chooses whether "imported"
+-- goes on every weekday. At most one per User; `token` is carried by the choice's buttons.
+CREATE TABLE pending_schedule_choices (
+  user_id    bigint PRIMARY KEY REFERENCES users (telegram_id) ON DELETE CASCADE,
+  token      text NOT NULL,
+  created_at timestamptz NOT NULL
+);

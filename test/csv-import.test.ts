@@ -150,6 +150,113 @@ describe("CSV import", () => {
     expect(presets!.text).toContain("imported");
   });
 
+  describe("what imported Targets do to presets and the Weekly Schedule", () => {
+    const mon = new Date("2026-12-07T05:00:00Z");
+    const TRAINING = /Target\s+160\s+250\s+70\s+2270/;
+    const IMPORTED = /Target\s+160\s+200\s+60\s+2000/;
+
+    async function botWithSchedule() {
+      const bot = await createTestBot(script);
+      await bot.handle(privateText(1, "/preset training 160p 250c 70f"), mon);
+      await bot.handle(privateText(1, "/schedule mon-fri training"), mon);
+      return bot;
+    }
+    const todayOn = async (bot: Awaited<ReturnType<typeof createTestBot>>, now: Date) =>
+      (await bot.handle(privateText(1, "/today"), now))[0]!.text;
+
+    it("with no presets and no schedule yet, applies 'imported' to every weekday without asking", async () => {
+      const bot = await createTestBot(script);
+
+      const [summary] = await upload(bot, fixture("macrofactor.csv"), wed);
+
+      expect(summary!.buttons).toBeUndefined();
+      expect(await todayOn(bot, new Date("2026-12-13T05:00:00Z"))).toMatch(IMPORTED); // a Sunday
+    });
+
+    it("with an existing schedule, saves the 'imported' preset, leaves the schedule alone and asks", async () => {
+      const bot = await botWithSchedule();
+
+      const [summary] = await upload(bot, fixture("macrofactor.csv"), wed);
+
+      expect(summary!.html).toBe(true);
+      expect(summary!.buttons).toEqual([
+        [
+          { text: "🗓️ Use for every day", data: expect.stringMatching(/^isch:use:\w{8}$/) },
+          { text: "✋ Keep my schedule", data: expect.stringMatching(/^isch:keep:\w{8}$/) },
+        ],
+      ]);
+      // Each imported Day has its own Target, the schedule still says training.
+      const [day] = await bot.handle(privateText(1, "/day 2026-12-03"), wed);
+      expect(day!.text).toMatch(IMPORTED);
+      expect(await todayOn(bot, wed)).toMatch(TRAINING);
+      const [presets] = await bot.handle(privateText(1, "/presets"), wed);
+      expect(presets!.text).toContain("imported");
+    });
+
+    it("'Use for every day' applies 'imported' to all 7 weekdays from today", async () => {
+      const bot = await botWithSchedule();
+      const [summary] = await upload(bot, fixture("macrofactor.csv"), wed);
+
+      const [done] = await bot.handle(buttonTap(1, summary!.buttons![0]![0]!.data), wed);
+
+      expect(done!.replace).toBe(true);
+      for (const now of [wed, new Date("2026-12-12T05:00:00Z"), new Date("2026-12-13T05:00:00Z")]) {
+        expect(await todayOn(bot, now)).toMatch(IMPORTED);
+      }
+      // Past Days keep what they had.
+      const [past] = await bot.handle(privateText(1, "/day 2026-12-08"), wed);
+      expect(past!.text).toMatch(TRAINING);
+    });
+
+    it("'Keep my schedule' changes nothing, and the buttons work once", async () => {
+      const bot = await botWithSchedule();
+      const [summary] = await upload(bot, fixture("macrofactor.csv"), wed);
+
+      const [kept] = await bot.handle(buttonTap(1, summary!.buttons![0]![1]!.data), wed);
+      const [again] = await bot.handle(buttonTap(1, summary!.buttons![0]![0]!.data), wed);
+
+      expect(kept!.text).toMatch(/kept/i);
+      expect(again!.text).toMatch(/no schedule choice waiting/);
+      expect(await todayOn(bot, wed)).toMatch(TRAINING);
+    });
+
+    it("a button from an older import cannot act on a newer one", async () => {
+      const bot = await botWithSchedule();
+      const [first] = await upload(bot, fixture("macrofactor.csv"), wed);
+      const earlier =
+        "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Protein (g),Target Fat (g),Target Carbs (g)\n2026-11-20,1,,,,,150,50,100\n";
+      const [second] = await upload(bot, earlier, wed);
+      expect(second!.buttons![0]![0]!.data).not.toBe(first!.buttons![0]![0]!.data);
+
+      const [stale] = await bot.handle(buttonTap(1, first!.buttons![0]![0]!.data), wed);
+
+      expect(stale!.text).toMatch(/older import/);
+      expect(await todayOn(bot, wed)).toMatch(TRAINING);
+      await bot.handle(buttonTap(1, second!.buttons![0]![0]!.data), wed);
+      expect(await todayOn(bot, wed)).toMatch(/Target\s+150\s+100\s+50\s+1450/);
+    });
+
+    it("a tap after the choice expired gets a short reply and changes nothing", async () => {
+      const bot = await botWithSchedule();
+      const [summary] = await upload(bot, fixture("macrofactor.csv"), wed);
+
+      const [late] = await bot.handle(buttonTap(1, summary!.buttons![0]![0]!.data), new Date(wed.getTime() + 11 * 60_000));
+
+      expect(late!.text).toMatch(/timed out/);
+      expect(await todayOn(bot, wed)).toMatch(TRAINING);
+    });
+
+    it("updates a preset the User already called 'imported'", async () => {
+      const bot = await createTestBot(script);
+      await bot.handle(privateText(1, "/preset imported 1p 1c 1f"), mon);
+
+      await upload(bot, fixture("macrofactor.csv"), wed);
+
+      const [presets] = await bot.handle(privateText(1, "/presets"), wed);
+      expect(presets!.text).toMatch(/imported.*160p 200c 60f/);
+    });
+  });
+
   it("never lets Imported data into the knowledge store", async () => {
     const bot = await createTestBot(script);
     await upload(bot, GENERIC, wed);

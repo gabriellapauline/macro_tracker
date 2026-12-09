@@ -124,7 +124,7 @@ export async function applyImport(
   userId: number,
   parsed: ParsedImport,
   today: string,
-): Promise<{ days: number; foodEntries: number; targets: number }> {
+): Promise<{ days: number; foodEntries: number; targets: number; schedule: "applied" | "ask" | "none" }> {
   const days = [...new Set(parsed.foodEntries.map((e) => e.day))].sort();
   if (days.length > 0) {
     await deleteMealsOn(tx, userId, days);
@@ -161,13 +161,64 @@ export async function applyImport(
     );
   }
 
+  let schedule: "applied" | "ask" | "none" = "none";
   const latest = parsed.dayTargets.at(-1);
   if (latest) {
+    // Asked before the "imported" preset exists, so a first import is told apart from a later one.
+    const established = await hasPresetsOrSchedule(tx, userId);
     // Past Days that take their Target from a preset keep it, before the preset and schedule change.
     await freezePastDays(tx, userId, today);
     for (const { day, target } of parsed.dayTargets) await saveDayTarget(tx, { userId, day, target });
     await savePreset(tx, { userId, name: IMPORTED_PRESET, target: latest.target });
-    await setSchedule(tx, { userId, weekdays: EVERY_WEEKDAY, presetName: IMPORTED_PRESET, from: today });
+    // A User who has no presets and no schedule yet gets "imported" on every weekday. Anyone else is asked.
+    if (established) schedule = "ask";
+    else {
+      await setSchedule(tx, { userId, weekdays: EVERY_WEEKDAY, presetName: IMPORTED_PRESET, from: today });
+      schedule = "applied";
+    }
   }
-  return { days: days.length, foodEntries: parsed.foodEntries.length, targets: parsed.dayTargets.length };
+  return { days: days.length, foodEntries: parsed.foodEntries.length, targets: parsed.dayTargets.length, schedule };
+}
+
+async function hasPresetsOrSchedule(db: Queryable, userId: number): Promise<boolean> {
+  const { rows } = await db.query(
+    `SELECT 1 FROM target_presets WHERE user_id = $1 UNION ALL SELECT 1 FROM weekly_schedule WHERE user_id = $1 LIMIT 1`,
+    [userId],
+  );
+  return rows.length > 0;
+}
+
+/** Remembers the schedule choice offered after an import, replacing any earlier one. Returns the token its buttons carry. */
+export async function savePendingScheduleChoice(db: Queryable, userId: number, now: Date): Promise<string> {
+  const token = randomUUID().slice(0, 8);
+  await db.query(
+    `INSERT INTO pending_schedule_choices (user_id, token, created_at) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id) DO UPDATE SET token = EXCLUDED.token, created_at = EXCLUDED.created_at`,
+    [userId, token, now.toISOString()],
+  );
+  return token;
+}
+
+/** Uses up the User's schedule choice. `"stale"` (nothing used up) for the buttons of an older import. */
+export async function takePendingScheduleChoice(
+  db: Queryable,
+  userId: number,
+  token: string,
+  now: Date,
+): Promise<{ expired: boolean } | "stale" | null> {
+  const { rows } = await db.query<{ token: string; created_at: string | Date }>(
+    `SELECT token, created_at FROM pending_schedule_choices WHERE user_id = $1 FOR UPDATE`,
+    [userId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  if (row.token !== token) return "stale";
+  await db.query(`DELETE FROM pending_schedule_choices WHERE user_id = $1`, [userId]);
+  return { expired: (now.getTime() - new Date(row.created_at).getTime()) / 60_000 > PENDING_IMPORT_MINUTES };
+}
+
+/** Puts the "imported" preset on every weekday from `today`; earlier Days keep their Target. */
+export async function useImportedForEveryDay(tx: Queryable, userId: number, today: string): Promise<void> {
+  await freezePastDays(tx, userId, today);
+  await setSchedule(tx, { userId, weekdays: EVERY_WEEKDAY, presetName: IMPORTED_PRESET, from: today });
 }

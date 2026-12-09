@@ -12,13 +12,19 @@ import {
   IMPORT_UNREADABLE_ROWS,
   IMPORT_UNRECOGNISED,
   IMPORT_YES,
+  NO_SCHEDULE_CHOICE,
+  SCHEDULE_CHOICE_EXPIRED,
+  SCHEDULE_KEEP,
+  SCHEDULE_KEPT,
+  SCHEDULE_USE,
+  SCHEDULE_USED,
   MAX_IMPORT_BYTES,
   NOTHING_TO_CONFIRM,
   confirmReplace,
   importSummary,
 } from "./import-replies.ts";
 import { parseImport, type ParsedImport } from "./import-parsers.ts";
-import { applyImport, clearPendingImport, findOverlap, savePendingImport, takePendingImport } from "./import-store.ts";
+import { applyImport, clearPendingImport, findOverlap, savePendingImport, savePendingScheduleChoice, takePendingImport, takePendingScheduleChoice, useImportedForEveryDay } from "./import-store.ts";
 import { clearPendingEdit } from "./edit-store.ts";
 import { clearPendingLabel } from "./label-store.ts";
 import { ensureUser } from "./users.ts";
@@ -123,5 +129,35 @@ async function summarise(
   replacedDays: number,
 ): Promise<Reply> {
   const done = await applyImport(tx, user.id, parsed, dayOf(now, user.timeZone));
-  return { html: true, text: importSummary(parsed, done, replacedDays) };
+  const reply: Reply = { html: true, text: importSummary(parsed, done, replacedDays) };
+  if (done.schedule !== "ask") return reply;
+  const token = await savePendingScheduleChoice(tx, user.id, now);
+  return {
+    ...reply,
+    buttons: [
+      [
+        { text: "🗓️ Use for every day", data: `${SCHEDULE_USE}:${token}` },
+        { text: "✋ Keep my schedule", data: `${SCHEDULE_KEEP}:${token}` },
+      ],
+    ],
+  };
+}
+
+/** A tap on "Use for every day" or "Keep my schedule". */
+export async function handleScheduleChoice(
+  deps: { db: Db },
+  tap: { userId: number; data: string; now: Date },
+): Promise<Reply[]> {
+  const user = await ensureUser(deps.db, tap.userId);
+  const [prefix, action, token = ""] = tap.data.split(":");
+  const reply = await deps.db.transaction(async (tx): Promise<Reply> => {
+    const pending = await takePendingScheduleChoice(tx, user.id, token, tap.now);
+    if (!pending) return NO_SCHEDULE_CHOICE;
+    if (pending === "stale") return IMPORT_STALE;
+    if (pending.expired) return SCHEDULE_CHOICE_EXPIRED;
+    if (`${prefix}:${action}` !== SCHEDULE_USE) return SCHEDULE_KEPT;
+    await useImportedForEveryDay(tx, user.id, dayOf(tap.now, user.timeZone));
+    return SCHEDULE_USED;
+  });
+  return [{ ...reply, replace: true }];
 }
