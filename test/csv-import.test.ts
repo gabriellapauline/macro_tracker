@@ -391,6 +391,28 @@ describe("CSV import", () => {
     expect(reply!.text).toContain("📥");
   });
 
+  it("asks again when a listed Day gained a Meal after the prompt", async () => {
+    const bot = await createTestBot(script);
+    await upload(bot, fixture("macrofactor.csv"), wed); // gives 1 to 3 Dec a Day Target
+    const next = new Date(wed.getTime() + 60_000);
+    // Food for 3 Dec, which has a Target but no Meal yet: listed with 0 entries.
+    const withFood = "date,food,quantity,protein,carbs,fat,calories\n2026-12-02,Toast,1,8,30,2,170\n";
+    const [ask] = await upload(bot, withFood, next);
+    expect(ask!.buttons).toBeUndefined(); // no Meal and no Target in this file: nothing to confirm
+    const mf =
+      "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Protein (g),Target Fat (g),Target Carbs (g)\n2026-12-02,1,300,10,5,30,150,50,100\n";
+    const [prompt] = await upload(bot, mf, next);
+    expect(prompt!.text).toContain("Wed 2 Dec"); // listed for its Target (and the Toast just imported)
+
+    await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-03T05:00:00Z")); // a new Egg on 2 Dec
+    const [again] = await bot.handle(buttonTap(1, yes()), next);
+
+    expect(again!.buttons).toBeDefined();
+    expect(again!.text).toContain("Wed 2 Dec");
+    const [day] = await bot.handle(privateText(1, "/day 2026-12-02"), next);
+    expect(day!.text).toContain("Egg (1 large)");
+  });
+
   it("only reads files from private chats", async () => {
     const bot = await createTestBot(script);
     const document = { ...privateDocument(1, GENERIC), chat: { type: "group" as const } };

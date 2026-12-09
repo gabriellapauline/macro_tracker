@@ -4,6 +4,9 @@ import type { Nutrition } from "./nutrition.ts";
 import type { ParsedImport } from "./import-parsers.ts";
 import { freezePastDays, saveDayTarget, savePreset, setSchedule, type Weekday } from "./preset-store.ts";
 
+/** A Day an import would overwrite: how many Food Entries it holds, and whether its Day Target would change. */
+export type Overlap = { day: string; foodEntries: number; target: boolean };
+
 /** The Target Preset the latest imported Target becomes. */
 export const IMPORTED_PRESET = "imported";
 
@@ -53,14 +56,14 @@ export async function findOverlap(
 }
 
 /**
- * Remembers an import awaiting confirmation, replacing any earlier one. `confirmedDays` are the Days the
+ * Remembers an import awaiting confirmation, replacing any earlier one. `confirmed` are the Days (with what they held)
  * User was shown; the confirming tap may only replace those. Returns the token that its buttons carry.
  */
 export async function savePendingImport(
   db: Queryable,
   userId: number,
   parsed: ParsedImport,
-  confirmedDays: string[],
+  confirmed: { day: string; foodEntries: number; target: boolean }[],
   now: Date,
 ): Promise<string> {
   const token = randomUUID().slice(0, 8);
@@ -69,12 +72,12 @@ export async function savePendingImport(
   await db.query(
     `INSERT INTO pending_imports (user_id, parsed, token, created_at) VALUES ($1, $2, $3, $4)
      ON CONFLICT (user_id) DO UPDATE SET parsed = EXCLUDED.parsed, token = EXCLUDED.token, created_at = EXCLUDED.created_at`,
-    [userId, JSON.stringify({ ...parsed, confirmedDays }), token, now.toISOString()],
+    [userId, JSON.stringify({ ...parsed, confirmed }), token, now.toISOString()],
   );
   return token;
 }
 
-export type PendingImport = { parsed: ParsedImport; confirmedDays: string[]; expired: boolean };
+export type PendingImport = { parsed: ParsedImport; confirmed: Overlap[]; expired: boolean };
 
 /**
  * Uses up the User's pending import, so each import is applied at most once. Null if there is none.
@@ -88,7 +91,7 @@ export async function takePendingImport(
   now: Date,
 ): Promise<PendingImport | "stale" | null> {
   // FOR UPDATE: two taps at once queue up, and only the first finds the import.
-  const { rows } = await db.query<{ parsed: ParsedImport & { confirmedDays: string[] }; token: string; created_at: string | Date }>(
+  const { rows } = await db.query<{ parsed: ParsedImport & { confirmed: Overlap[] }; token: string; created_at: string | Date }>(
     `SELECT parsed, token, created_at FROM pending_imports WHERE user_id = $1 FOR UPDATE`,
     [userId],
   );
@@ -97,8 +100,8 @@ export async function takePendingImport(
   const createdAt = new Date(row.created_at).getTime();
   if (row.token !== token) return "stale";
   await db.query(`DELETE FROM pending_imports WHERE user_id = $1`, [userId]);
-  const { confirmedDays, ...parsed } = row.parsed;
-  return { parsed, confirmedDays, expired: (now.getTime() - createdAt) / 60_000 > PENDING_IMPORT_MINUTES };
+  const { confirmed, ...parsed } = row.parsed;
+  return { parsed, confirmed, expired: (now.getTime() - createdAt) / 60_000 > PENDING_IMPORT_MINUTES };
 }
 
 export async function clearPendingImport(db: Queryable, userId: number): Promise<void> {

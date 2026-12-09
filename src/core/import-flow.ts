@@ -27,6 +27,7 @@ import {
 import { parseImport, type ParsedImport } from "./import-parsers.ts";
 import { applyImport, clearPendingImport, findOverlap, savePendingImport, savePendingScheduleChoice, clearPendingScheduleChoice, takePendingImport, takePendingScheduleChoice, useImportedForEveryDay } from "./import-store.ts";
 import { clearPendingEdit } from "./edit-store.ts";
+import { clearCorrectionChoice } from "./nutrition-corrections.ts";
 import { clearPendingLabel } from "./label-store.ts";
 import { ensureUser } from "./users.ts";
 
@@ -87,7 +88,7 @@ export async function importDocument(
   return deps.db.transaction(async (tx): Promise<Reply[]> => {
     const overlap = await findOverlap(tx, user.id, parsed);
     if (overlap.length > 0) {
-      const token = await savePendingImport(tx, user.id, parsed, overlap.map((o) => o.day), message.now);
+      const token = await savePendingImport(tx, user.id, parsed, overlap, message.now);
       return [confirmReplace(overlap, parsed, token)];
     }
     await clearPendingImport(tx, user.id);
@@ -112,8 +113,12 @@ export async function handleImportButton(
     if (`imp:${action}` !== IMPORT_YES) return IMPORT_CANCELLED;
     const overlap = await findOverlap(tx, user.id, pending.parsed);
     // Days logged since the prompt were never shown: ask again rather than replace them unasked.
-    if (overlap.some((o) => !pending.confirmedDays.includes(o.day))) {
-      const fresh = await savePendingImport(tx, user.id, pending.parsed, overlap.map((o) => o.day), tap.now);
+    const grew = (o: (typeof overlap)[number]) => {
+      const seen = pending.confirmed.find((c) => c.day === o.day);
+      return !seen || o.foodEntries > seen.foodEntries || (o.target && !seen.target);
+    };
+    if (overlap.some(grew)) {
+      const fresh = await savePendingImport(tx, user.id, pending.parsed, overlap, tap.now);
       return confirmReplace(overlap, pending.parsed, fresh);
     }
     return summarise(tx, user, pending.parsed, tap.now, overlap.filter((o) => o.foodEntries > 0).length);
@@ -131,6 +136,7 @@ async function summarise(
   // An applied import leaves a label waiting for a name, or an Edit waiting for a reply, behind: the next text is not theirs.
   await clearPendingLabel(tx, user.id);
   await clearPendingEdit(tx, user.id);
+  await clearCorrectionChoice(tx, user.id);
   const done = await applyImport(tx, user.id, parsed, dayOf(now, user.timeZone));
   const reply: Reply = { html: true, text: importSummary(parsed, done, replacedDays) };
   if (done.schedule !== "ask") {
