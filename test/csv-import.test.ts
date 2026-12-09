@@ -162,6 +162,40 @@ describe("CSV import", () => {
     expect(day!.text).toMatch(/Target\s+100\s+100\s+50\s+1250/);
   });
 
+  it("asks before overwriting a Day's frozen Target, even when no Meal overlaps", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateDocument(1, fixture("macrofactor.csv")), wed);
+    const targetsOnly =
+      "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Calories (kcal),Target Protein (g),Target Fat (g),Target Carbs (g)\n2026-12-02,2500,,,,,1800,150,50,180\n";
+
+    const [ask] = await bot.handle(privateDocument(1, targetsOnly), wed);
+
+    expect(ask!.buttons).toBeDefined();
+    expect(ask!.text).toContain("Wed 2 Dec");
+    expect(ask!.text).toContain("Targets");
+  });
+
+  it("drops a pending import that waited more than 10 minutes", async () => {
+    const bot = await createTestBot(script);
+    await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
+    await bot.handle(privateDocument(1, GENERIC), wed);
+
+    const [late] = await bot.handle(buttonTap(1, "imp:yes"), new Date(wed.getTime() + 11 * 60_000));
+
+    expect(late!.text).toMatch(/waiting too long/);
+    const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
+    expect(day!.text).toContain("Egg (1 large)");
+  });
+
+  it("tells the User when every row was unreadable", async () => {
+    const bot = await createTestBot(script);
+    const [reply] = await bot.handle(
+      privateDocument(1, "date,food,quantity,protein,carbs,fat,calories\n12/03/2026,Egg,1,6,1,5,73\n"),
+      wed,
+    );
+    expect(reply!.text).toMatch(/couldn't read its rows/);
+  });
+
   it("only reads files from private chats", async () => {
     const bot = await createTestBot(script);
     const document = { ...privateDocument(1, GENERIC), chat: { type: "group" as const } };

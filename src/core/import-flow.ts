@@ -1,12 +1,14 @@
-import type { Db } from "../db/db.ts";
+import type { Db, Queryable } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import {
   IMPORT_CANCELLED,
   IMPORT_EMPTY,
+  IMPORT_EXPIRED,
   IMPORT_HOW_TO,
   IMPORT_NOT_CSV,
   IMPORT_TOO_BIG,
+  IMPORT_UNREADABLE_ROWS,
   IMPORT_UNRECOGNISED,
   IMPORT_YES,
   MAX_IMPORT_BYTES,
@@ -15,7 +17,7 @@ import {
   importSummary,
 } from "./import-replies.ts";
 import { parseImport, type ParsedImport } from "./import-parsers.ts";
-import { applyImport, clearPendingImport, overlappingDays, savePendingImport, takePendingImport } from "./import-store.ts";
+import { applyImport, clearPendingImport, findOverlap, savePendingImport, takePendingImport } from "./import-store.ts";
 import { ensureUser } from "./users.ts";
 
 export type ImportDocument = {
@@ -50,10 +52,12 @@ export async function importDocument(
   if (bytes.length > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
   const parsed = parseImport(new TextDecoder("utf-8").decode(bytes));
   if (!parsed) return [IMPORT_UNRECOGNISED];
-  if (parsed.foodEntries.length === 0 && parsed.dayTargets.length === 0) return [IMPORT_EMPTY];
+  if (parsed.foodEntries.length === 0 && parsed.dayTargets.length === 0) {
+    return [parsed.skippedRows > 0 ? IMPORT_UNREADABLE_ROWS : IMPORT_EMPTY];
+  }
 
   const user = await ensureUser(deps.db, message.userId);
-  const overlap = await overlappingDays(deps.db, user.id, [...new Set(parsed.foodEntries.map((e) => e.day))]);
+  const overlap = await findOverlap(deps.db, user.id, parsed);
   if (overlap.length > 0) {
     await savePendingImport(deps.db, user.id, parsed, message.now);
     return [confirmReplace(overlap, parsed)];
@@ -67,14 +71,19 @@ export async function handleImportButton(
   deps: { db: Db },
   tap: { userId: number; data: string; now: Date },
 ): Promise<Reply[]> {
-  // Cancel and Replace both use up the pending import, so a repeated tap finds nothing.
-  const parsed = await takePendingImport(deps.db, tap.userId);
-  if (!parsed) return [{ ...NOTHING_TO_CONFIRM, replace: true }];
-  if (tap.data !== IMPORT_YES) return [{ ...IMPORT_CANCELLED, replace: true }];
   const user = await ensureUser(deps.db, tap.userId);
-  // Days may have been logged since the file was sent; the replaced count is what is replaced now.
-  const overlap = await overlappingDays(deps.db, user.id, [...new Set(parsed.foodEntries.map((e) => e.day))]);
-  return [{ ...(await runImport(deps.db, user.id, user.timeZone, parsed, tap.now, overlap.length)), replace: true }];
+  // The pending import is used up in the same transaction that applies it: a failure puts it back for another tap,
+  // and a repeated tap finds nothing.
+  const reply = await deps.db.transaction(async (tx): Promise<Reply> => {
+    const pending = await takePendingImport(tx, tap.userId, tap.now);
+    if (!pending) return NOTHING_TO_CONFIRM;
+    if (pending.expired) return IMPORT_EXPIRED;
+    if (tap.data !== IMPORT_YES) return IMPORT_CANCELLED;
+    // Days may have been logged since the file was sent; the replaced count is what is replaced now.
+    const overlap = await findOverlap(tx, user.id, pending.parsed);
+    return summarise(tx, user, pending.parsed, tap.now, overlap.length);
+  });
+  return [{ ...reply, replace: true }];
 }
 
 async function runImport(
@@ -85,6 +94,16 @@ async function runImport(
   now: Date,
   replacedDays: number,
 ): Promise<Reply> {
-  const done = await db.transaction((tx) => applyImport(tx, userId, parsed, dayOf(now, timeZone)));
+  return db.transaction((tx) => summarise(tx, { id: userId, timeZone }, parsed, now, replacedDays));
+}
+
+async function summarise(
+  tx: Queryable,
+  user: { id: number; timeZone: string },
+  parsed: ParsedImport,
+  now: Date,
+  replacedDays: number,
+): Promise<Reply> {
+  const done = await applyImport(tx, user.id, parsed, dayOf(now, user.timeZone));
   return { html: true, text: importSummary(parsed, done, replacedDays) };
 }

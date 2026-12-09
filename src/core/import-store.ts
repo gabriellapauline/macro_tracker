@@ -24,6 +24,32 @@ export async function overlappingDays(
   return rows.map((r) => ({ day: r.day, foodEntries: Number(r.food_entries) }));
 }
 
+/** How long a pending import can be confirmed: the Days it lists are out of date after that. */
+export const PENDING_IMPORT_MINUTES = 10;
+
+/** Days of the import whose frozen Day Target an imported Target would overwrite. */
+export async function overlappingTargetDays(db: Queryable, userId: number, days: string[]): Promise<string[]> {
+  if (days.length === 0) return [];
+  const { rows } = await db.query<{ day: string }>(
+    `SELECT day::text AS day FROM day_targets WHERE user_id = $1 AND day = ANY($2::date[]) ORDER BY day`,
+    [userId, days],
+  );
+  return rows.map((r) => r.day);
+}
+
+/** The Days the import would overwrite: those with Meals, and those whose Day Target it replaces. */
+export async function findOverlap(
+  db: Queryable,
+  userId: number,
+  parsed: ParsedImport,
+): Promise<{ day: string; foodEntries: number; target: boolean }[]> {
+  const meals = await overlappingDays(db, userId, [...new Set(parsed.foodEntries.map((e) => e.day))]);
+  const targets = new Set(await overlappingTargetDays(db, userId, parsed.dayTargets.map((t) => t.day)));
+  const byDay = new Map(meals.map((m) => [m.day, { ...m, target: targets.has(m.day) }]));
+  for (const day of targets) if (!byDay.has(day)) byDay.set(day, { day, foodEntries: 0, target: true });
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
 /** Remembers an import awaiting confirmation, replacing any earlier one. */
 export async function savePendingImport(db: Queryable, userId: number, parsed: ParsedImport, now: Date): Promise<void> {
   await db.query(
@@ -34,12 +60,19 @@ export async function savePendingImport(db: Queryable, userId: number, parsed: P
 }
 
 /** Uses up the User's pending import; null if there is none, so each import is applied at most once. */
-export async function takePendingImport(db: Queryable, userId: number): Promise<ParsedImport | null> {
-  const { rows } = await db.query<{ parsed: ParsedImport }>(
-    `DELETE FROM pending_imports WHERE user_id = $1 RETURNING parsed`,
+export async function takePendingImport(
+  db: Queryable,
+  userId: number,
+  now: Date,
+): Promise<{ parsed: ParsedImport; expired: boolean } | null> {
+  const { rows } = await db.query<{ parsed: ParsedImport; created_at: string | Date }>(
+    `DELETE FROM pending_imports WHERE user_id = $1 RETURNING parsed, created_at`,
     [userId],
   );
-  return rows[0]?.parsed ?? null;
+  const row = rows[0];
+  if (!row) return null;
+  const ageMinutes = (now.getTime() - new Date(row.created_at).getTime()) / 60_000;
+  return { parsed: row.parsed, expired: ageMinutes > PENDING_IMPORT_MINUTES };
 }
 
 export async function clearPendingImport(db: Queryable, userId: number): Promise<void> {

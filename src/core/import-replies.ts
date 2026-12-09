@@ -59,22 +59,37 @@ export const IMPORT_EMPTY: Reply = {
   text: ["🤷 There was nothing to import in that file.", "• ℹ️ I need rows with a date and nutrition figures"].join("\n"),
 };
 
+export const IMPORT_UNREADABLE_ROWS: Reply = {
+  text: [
+    "🤔 I recognised the file but couldn't read its rows.",
+    "• 📅 Dates need to look like 2026-12-03",
+    "• 🔢 Numbers need a dot for decimals, e.g. 12.5",
+  ].join("\n"),
+};
+
 export const NOTHING_TO_CONFIRM: Reply = { text: "🤷 There is no import waiting. Send me a CSV file to start one." };
 
 export const IMPORT_CANCELLED: Reply = { text: "❌ Import cancelled. Nothing changed." };
 
 /** The list of Days the import would replace, with the Replace and Cancel buttons. */
-export function confirmReplace(overlap: { day: string; foodEntries: number }[], parsed: ParsedImport): Reply {
+export const IMPORT_EXPIRED: Reply = { text: "⏰ That import was waiting too long, so I dropped it. Send the file again." };
+
+export type Overlap = { day: string; foodEntries: number; target: boolean };
+
+export function confirmReplace(overlap: Overlap[], parsed: ParsedImport): Reply {
   const listed = overlap.slice(0, MAX_LISTED_DAYS);
-  const rows = listed.map((o) => `${formatDay(o.day).padEnd(11)} ${String(o.foodEntries).padStart(3)} ${o.foodEntries === 1 ? "entry" : "entries"}`);
+  const rows = listed.map(
+    (o) => `${formatDay(o.day).padEnd(11)} ${String(o.foodEntries).padStart(3)} ${o.foodEntries === 1 ? "entry " : "entries"}  ${o.target ? "🎯" : ""}`,
+  );
   if (overlap.length > listed.length) rows.push(`…and ${overlap.length - listed.length} more Days`);
   return {
     html: true,
     text: [
-      `⚠️ <b>${overlap.length} ${overlap.length === 1 ? "Day" : "Days"} already ${overlap.length === 1 ? "has" : "have"} food in the bot</b>`,
-      pre(["Day         Logged", ...rows]),
+      `⚠️ <b>${overlap.length} ${overlap.length === 1 ? "Day" : "Days"} already ${overlap.length === 1 ? "has" : "have"} data in the bot</b>`,
+      pre(["Day         Logged      Target", ...rows]),
       `• 📥 ${escapeHtml(FORMAT_NAMES[parsed.format])} file: ${parsed.foodEntries.length} Food Entries`,
       "• 🔁 Replacing swaps those Days' Meals for the imported ones",
+      ...(overlap.some((o) => o.target) ? ["• 🎯 Imported Targets replace those Days' Targets (🎯)"] : []),
       "• 🧠 Nutrition Corrections are kept",
     ].join("\n"),
     buttons: [

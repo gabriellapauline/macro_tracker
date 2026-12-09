@@ -66,6 +66,8 @@ function readDay(text: string | undefined): string | null {
 function readNumber(text: string | undefined): number | undefined {
   const t = (text ?? "").trim();
   if (t === "") return undefined;
+  // A comma is a thousands separator only in "1,234"; "12,5" is a decimal comma we don't read.
+  if (t.includes(",") && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number.NaN;
   const value = Number(t.replace(/,/g, ""));
   return Number.isFinite(value) && value >= 0 ? value : Number.NaN;
 }
@@ -119,7 +121,7 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
     const nutrition = { ...macros, calories: kcal ?? caloriesFromMacros(macros) };
     const name = (cell(row, layout.name) ?? "").trim();
 
-    if (layout.name < 0 || name === "" || name.toLowerCase() === DAILY_TOTAL_NAME.toLowerCase()) {
+    if (layout.name < 0 || name.toLowerCase() === DAILY_TOTAL_NAME.toLowerCase()) {
       const sum = totals.get(day) ?? { protein: 0, carbohydrate: 0, fat: 0, calories: 0 };
       totals.set(day, {
         protein: sum.protein + nutrition.protein,
@@ -132,7 +134,7 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
     const amount = (cell(row, layout.quantity) ?? "").trim();
     const unit = (cell(row, layout.unit) ?? "").trim();
     const quantity = amount === "" ? "1 serving" : unit && /^[\d.,]+$/.test(amount) ? `${amount} ${unit}` : amount;
-    foodEntries.push({ day, name, quantity, ...nutrition });
+    foodEntries.push({ day, name: name || "Unnamed food", quantity, ...nutrition });
   }
   for (const [day, total] of totals) {
     // A Day with every cell zero logged nothing: it is not an "imported daily total".
