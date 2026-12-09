@@ -72,7 +72,7 @@ function readNumber(text: string | undefined): number | undefined {
   // A comma is a thousands separator only in "1,234"; "12,5" is a decimal comma we don't read.
   if (t.includes(",") && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number.NaN;
   const plain = t.replace(/,/g, "");
-  if (!/^\d+(\.\d+)?$/.test(plain)) return Number.NaN;
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(plain)) return Number.NaN;
   const value = Number(plain);
   return value <= MAX_VALUE ? value : Number.NaN;
 }
@@ -99,6 +99,7 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
   const cell = (row: string[], index: number) => (index < 0 ? undefined : row[index]);
 
   for (const row of rows) {
+    let rowSkipped = false;
     const day = readDay(cell(row, layout.day));
     if (day === null) {
       if (row.some((x) => x.trim() !== "")) skippedRows++;
@@ -113,7 +114,7 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
       const bad = [tp, tc, tf, tk].some((v) => v !== undefined && Number.isNaN(v));
       const partial = [tp, tc, tf].some((v) => v !== undefined) && [tp, tc, tf].some((v) => v === undefined);
       if (bad || partial) {
-        skippedRows++;
+        rowSkipped = true;
       } else if (tp !== undefined && tc !== undefined && tf !== undefined) {
         const macros = { protein: tp, carbohydrate: tc, fat: tf };
         const target = { ...macros, calories: tk ?? caloriesFromMacros(macros) };
@@ -121,11 +122,15 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
       }
     }
     // A Day without food logged (MacroFactor lists every Day) still carries its Target, handled above.
-    if (![p, c, f, kcal].some((v) => v !== undefined)) continue;
-    if ([p, c, f, kcal].some((v) => v !== undefined && Number.isNaN(v))) {
-      skippedRows++;
+    if (![p, c, f, kcal].some((v) => v !== undefined)) {
+      if (rowSkipped) skippedRows++;
       continue;
     }
+    if ([p, c, f, kcal].some((v) => v !== undefined && Number.isNaN(v))) {
+      skippedRows++; // once per row, whether or not its Target was unreadable too
+      continue;
+    }
+    if (rowSkipped) skippedRows++;
     const macros = { protein: p ?? 0, carbohydrate: c ?? 0, fat: f ?? 0 };
     const nutrition = { ...macros, calories: kcal ?? caloriesFromMacros(macros) };
     const name = (cell(row, layout.name) ?? "").trim();

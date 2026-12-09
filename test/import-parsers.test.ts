@@ -109,6 +109,15 @@ describe("import parsers", () => {
     expect(parsed.skippedRows).toBe(2);
   });
 
+  it("counts a row once even when its Target and food are both unreadable, and reads '.5' and '5.'", () => {
+    const header = "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Protein (g),Target Fat (g),Target Carbs (g)\n";
+    const parsed = parseImport(`${header}2026-12-01,1,abc,1,1,1,abc,50,100\n2026-12-02,1,100,.5,5.,1,150,50,100\n`)!;
+    expect(parsed.skippedRows).toBe(1);
+    expect(parsed.foodEntries).toEqual([
+      { day: "2026-12-02", name: "Imported daily total", quantity: "1 day", protein: 0.5, carbohydrate: 1, fat: 5, calories: 100 },
+    ]);
+  });
+
   it("recognises nothing else", () => {
     expect(parseImport("a,b,c\n1,2,3\n")).toBeNull();
     expect(parseImport("")).toBeNull();
