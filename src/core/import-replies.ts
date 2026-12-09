@@ -51,6 +51,7 @@ export const IMPORT_TOO_BIG: Reply = { text: "📎 That file is too big to impor
 export const IMPORT_UNRECOGNISED: Reply = {
   text: [
     "🤔 I couldn't recognise that CSV.",
+    "• 🔤 Columns must be separated by commas, in a UTF-8 or UTF-16 file",
     "• ℹ️ Send /import to see the formats I know",
   ].join("\n"),
 };

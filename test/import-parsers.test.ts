@@ -102,6 +102,13 @@ describe("import parsers", () => {
     expect(parsed.skippedRows).toBe(3);
   });
 
+  it("counts a Target it cannot read as a skipped row", () => {
+    const header = "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Protein (g),Target Fat (g),Target Carbs (g)\n";
+    const parsed = parseImport(`${header}2026-12-01,1,100,1,1,1,"1,5",50,100\n2026-12-02,1,100,1,1,1,150,,100\n`)!;
+    expect(parsed.dayTargets).toEqual([]);
+    expect(parsed.skippedRows).toBe(2);
+  });
+
   it("recognises nothing else", () => {
     expect(parseImport("a,b,c\n1,2,3\n")).toBeNull();
     expect(parseImport("")).toBeNull();

@@ -19,6 +19,8 @@ import {
 } from "./import-replies.ts";
 import { parseImport, type ParsedImport } from "./import-parsers.ts";
 import { applyImport, clearPendingImport, findOverlap, savePendingImport, takePendingImport } from "./import-store.ts";
+import { clearPendingEdit } from "./edit-store.ts";
+import { clearPendingLabel } from "./label-store.ts";
 import { ensureUser } from "./users.ts";
 
 export type ImportDocument = {
@@ -38,6 +40,13 @@ export function importHowTo(): Reply[] {
   return [IMPORT_HOW_TO];
 }
 
+/** UTF-8, or UTF-16 when the file starts with its byte-order mark (Excel's "Unicode Text"). */
+function decodeText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
 const looksLikeCsv = (d: ImportDocument) =>
   /\.(csv|txt)$/i.test(d.fileName) || /^text\/(csv|plain)$/i.test(d.mimeType ?? "");
 
@@ -51,13 +60,16 @@ export async function importDocument(
   if (document.size !== undefined && document.size > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
   const bytes = await document.loadFile();
   if (bytes.length > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
-  const parsed = parseImport(new TextDecoder("utf-8").decode(bytes));
+  const parsed = parseImport(decodeText(bytes));
   if (!parsed) return [IMPORT_UNRECOGNISED];
   if (parsed.foodEntries.length === 0 && parsed.dayTargets.length === 0) {
     return [parsed.skippedRows > 0 ? IMPORT_UNREADABLE_ROWS : IMPORT_EMPTY];
   }
 
   const user = await ensureUser(deps.db, message.userId);
+  // Sending a file leaves a label waiting for a name, or an Edit waiting for a reply, behind: the next text is not theirs.
+  await clearPendingLabel(deps.db, user.id);
+  await clearPendingEdit(deps.db, user.id);
   // Checking and importing share one transaction, so a Meal logged meanwhile is never replaced unasked.
   return deps.db.transaction(async (tx): Promise<Reply[]> => {
     const overlap = await findOverlap(tx, user.id, parsed);

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Queryable } from "../db/db.ts";
 import type { ParsedImport } from "./import-parsers.ts";
 import { freezePastDays, saveDayTarget, savePreset, setSchedule, type Weekday } from "./preset-store.ts";
@@ -61,12 +62,13 @@ export async function savePendingImport(
   confirmedDays: string[],
   now: Date,
 ): Promise<string> {
+  const token = randomUUID().slice(0, 8);
   await db.query(
-    `INSERT INTO pending_imports (user_id, parsed, created_at) VALUES ($1, $2, $3)
-     ON CONFLICT (user_id) DO UPDATE SET parsed = EXCLUDED.parsed, created_at = EXCLUDED.created_at`,
-    [userId, JSON.stringify({ ...parsed, confirmedDays }), now.toISOString()],
+    `INSERT INTO pending_imports (user_id, parsed, token, created_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id) DO UPDATE SET parsed = EXCLUDED.parsed, token = EXCLUDED.token, created_at = EXCLUDED.created_at`,
+    [userId, JSON.stringify({ ...parsed, confirmedDays }), token, now.toISOString()],
   );
-  return String(now.getTime());
+  return token;
 }
 
 export type PendingImport = { parsed: ParsedImport; confirmedDays: string[]; expired: boolean };
@@ -82,14 +84,15 @@ export async function takePendingImport(
   token: string,
   now: Date,
 ): Promise<PendingImport | "stale" | null> {
-  const { rows } = await db.query<{ parsed: ParsedImport & { confirmedDays: string[] }; created_at: string | Date }>(
-    `SELECT parsed, created_at FROM pending_imports WHERE user_id = $1`,
+  // FOR UPDATE: two taps at once queue up, and only the first finds the import.
+  const { rows } = await db.query<{ parsed: ParsedImport & { confirmedDays: string[] }; token: string; created_at: string | Date }>(
+    `SELECT parsed, token, created_at FROM pending_imports WHERE user_id = $1 FOR UPDATE`,
     [userId],
   );
   const row = rows[0];
   if (!row) return null;
   const createdAt = new Date(row.created_at).getTime();
-  if (String(createdAt) !== token) return "stale";
+  if (row.token !== token) return "stale";
   await db.query(`DELETE FROM pending_imports WHERE user_id = $1`, [userId]);
   const { confirmedDays, ...parsed } = row.parsed;
   return { parsed, confirmedDays, expired: (now.getTime() - createdAt) / 60_000 > PENDING_IMPORT_MINUTES };

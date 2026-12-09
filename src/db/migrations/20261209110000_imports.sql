@@ -3,5 +3,7 @@
 CREATE TABLE pending_imports (
   user_id    bigint PRIMARY KEY REFERENCES users (telegram_id) ON DELETE CASCADE,
   parsed     jsonb NOT NULL,
+  -- Carried by the prompt's buttons, so a tap on an older prompt is recognised.
+  token      text NOT NULL,
   created_at timestamptz NOT NULL
 );

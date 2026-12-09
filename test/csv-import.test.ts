@@ -6,8 +6,18 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/imports/${nam
 
 // Days are UTC+8 by default: 05:00Z is 13:00 the same Day. 9 Dec 2026 is a Wednesday.
 const wed = new Date("2026-12-09T05:00:00Z");
-// A prompt's buttons carry the time its file was sent.
-const YES = `imp:yes:${wed.getTime()}`;
+// The Replace and Cancel buttons of the latest prompt a test saw; their data carries the import's token.
+let prompt: { yes: string; no: string } = { yes: "", no: "" };
+const yes = () => prompt.yes;
+const no = () => prompt.no;
+
+/** Sends a CSV file, remembering the buttons of the prompt it gets back. */
+async function upload(bot: Awaited<ReturnType<typeof createTestBot>>, content: string, now: Date, fileName?: string) {
+  const replies = await bot.handle(privateDocument(1, content, fileName), now);
+  const row = replies[0]?.buttons?.[0];
+  if (row) prompt = { yes: row[0]!.data, no: row[1]!.data };
+  return replies;
+}
 
 const script = {
   "chicken rice": [{ name: "Chicken rice", quantity: "1 plate", protein: 30, carbohydrate: 80, fat: 20, calories: 620 }],
@@ -21,7 +31,7 @@ describe("CSV import", () => {
   it("imports a generic CSV when no Day overlaps, and the Days show the Imported entries", async () => {
     const bot = await createTestBot(script);
 
-    const replies = await bot.handle(privateDocument(1, GENERIC), wed);
+    const replies = await upload(bot, GENERIC, wed);
 
     expect(replies).toHaveLength(1);
     expect(replies[0]!.html).toBe(true);
@@ -37,9 +47,9 @@ describe("CSV import", () => {
     const bot = await createTestBot(script);
 
     const [how] = await bot.handle(privateText(1, "/import"), wed);
-    const [unknown] = await bot.handle(privateDocument(1, "a,b\n1,2\n"), wed);
-    const [sheet] = await bot.handle(privateDocument(1, "PK", "export.xlsx"), wed);
-    const [empty] = await bot.handle(privateDocument(1, "date,food,quantity,protein,carbs,fat,calories\n"), wed);
+    const [unknown] = await upload(bot, "a,b\n1,2\n", wed);
+    const [sheet] = await upload(bot, "PK", wed, "export.xlsx");
+    const [empty] = await upload(bot, "date,food,quantity,protein,carbs,fat,calories\n", wed);
 
     expect(how!.text).toMatch(/MyFitnessPal/);
     expect(how!.text).toMatch(/Cronometer/);
@@ -53,15 +63,15 @@ describe("CSV import", () => {
     const bot = await createTestBot(script);
     await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z")); // 1 Dec
 
-    const [ask] = await bot.handle(privateDocument(1, GENERIC), wed);
+    const [ask] = await upload(bot, GENERIC, wed);
 
     expect(ask!.html).toBe(true);
     expect(ask!.text).toContain("Tue 1 Dec");
     expect(ask!.text).not.toContain("Wed 2 Dec");
     expect(ask!.buttons).toEqual([
       [
-        { text: "✅ Replace 1 Day", data: YES },
-        { text: "❌ Cancel", data: `imp:no:${wed.getTime()}` },
+        { text: "✅ Replace 1 Day", data: expect.stringMatching(/^imp:yes:\w{8}$/) },
+        { text: "❌ Cancel", data: expect.stringMatching(/^imp:no:\w{8}$/) },
       ],
     ]);
     // Nothing changed yet.
@@ -69,28 +79,28 @@ describe("CSV import", () => {
     expect(before!.text).toContain("Egg (1 large)");
     expect(before!.text).not.toContain("Chicken rice");
 
-    const [done] = await bot.handle(buttonTap(1, YES), wed);
+    const [done] = await bot.handle(buttonTap(1, yes()), wed);
 
     expect(done!.text).toContain("📥");
     const [after] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
     expect(after!.text).toContain("Chicken rice (1 plate)");
     expect(after!.text).not.toContain("Egg");
     // A second tap does nothing twice.
-    const [again] = await bot.handle(buttonTap(1, YES), wed);
+    const [again] = await bot.handle(buttonTap(1, yes()), wed);
     expect(again!.text).toMatch(/no import waiting/);
   });
 
   it("cancelling leaves the Days as they were", async () => {
     const bot = await createTestBot(script);
     await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
-    await bot.handle(privateDocument(1, GENERIC), wed);
+    await upload(bot, GENERIC, wed);
 
-    const [cancelled] = await bot.handle(buttonTap(1, `imp:no:${wed.getTime()}`), wed);
+    const [cancelled] = await bot.handle(buttonTap(1, no()), wed);
 
     expect(cancelled!.text).toMatch(/cancel/i);
     const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
     expect(day!.text).toContain("Egg (1 large)");
-    const [late] = await bot.handle(buttonTap(1, YES), wed);
+    const [late] = await bot.handle(buttonTap(1, yes()), wed);
     expect(late!.text).toMatch(/no import waiting/);
     const [other] = await bot.handle(privateText(1, "/day 2026-12-02"), wed);
     expect(other!.text).toContain("Nothing logged");
@@ -101,7 +111,7 @@ describe("CSV import", () => {
     await bot.handle(privateText(1, "egg"), wed);
     await bot.handle(privateText(2, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
 
-    await bot.handle(privateDocument(1, GENERIC), wed);
+    await upload(bot, GENERIC, wed);
 
     const [today] = await bot.handle(privateText(1, "/today"), wed);
     expect(today!.text).toContain("Egg (1 large)");
@@ -112,7 +122,7 @@ describe("CSV import", () => {
   it("imports MyFitnessPal's daily totals as one 'Imported daily total' Food Entry per Day", async () => {
     const bot = await createTestBot(script);
 
-    await bot.handle(privateDocument(1, fixture("myfitnesspal.csv")), wed);
+    await upload(bot, fixture("myfitnesspal.csv"), wed);
 
     const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
     expect(day!.text).toContain("Imported daily total (1 day)");
@@ -123,7 +133,7 @@ describe("CSV import", () => {
     const bot = await createTestBot(script);
     await bot.handle(privateText(1, "/target 100p 100c 50f"), new Date("2026-12-01T05:00:00Z"));
 
-    const [summary] = await bot.handle(privateDocument(1, fixture("macrofactor.csv")), wed);
+    const [summary] = await upload(bot, fixture("macrofactor.csv"), wed);
 
     expect(summary!.text).toMatch(/Targets\s+3/);
     expect(summary!.text).toContain("imported");
@@ -142,7 +152,7 @@ describe("CSV import", () => {
 
   it("never lets Imported data into the knowledge store", async () => {
     const bot = await createTestBot(script);
-    await bot.handle(privateDocument(1, GENERIC), wed);
+    await upload(bot, GENERIC, wed);
 
     const [logged] = await bot.handle(privateText(1, "chicken rice"), wed);
 
@@ -156,8 +166,8 @@ describe("CSV import", () => {
     await bot.handle(privateText(1, "egg"), new Date("2026-12-01T05:00:00Z"));
     await bot.handle(privateText(1, "/target 120p 120c 60f"), new Date("2026-12-02T05:00:00Z")); // freezes 1 Dec's Target
 
-    await bot.handle(privateDocument(1, GENERIC), wed);
-    await bot.handle(buttonTap(1, YES), wed);
+    await upload(bot, GENERIC, wed);
+    await bot.handle(buttonTap(1, yes()), wed);
 
     const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
     expect(day!.text).toContain("Chicken rice");
@@ -166,11 +176,11 @@ describe("CSV import", () => {
 
   it("asks before overwriting a Day's frozen Target, even when no Meal overlaps", async () => {
     const bot = await createTestBot(script);
-    await bot.handle(privateDocument(1, fixture("macrofactor.csv")), wed);
+    await upload(bot, fixture("macrofactor.csv"), wed);
     const targetsOnly =
       "Date,Expenditure,Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Calories (kcal),Target Protein (g),Target Fat (g),Target Carbs (g)\n2026-12-02,2500,,,,,1800,150,50,180\n";
 
-    const [ask] = await bot.handle(privateDocument(1, targetsOnly), wed);
+    const [ask] = await upload(bot, targetsOnly, wed);
 
     expect(ask!.buttons).toBeDefined();
     expect(ask!.text).toContain("Wed 2 Dec");
@@ -180,9 +190,9 @@ describe("CSV import", () => {
   it("drops a pending import that waited more than 10 minutes", async () => {
     const bot = await createTestBot(script);
     await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z"));
-    await bot.handle(privateDocument(1, GENERIC), wed);
+    await upload(bot, GENERIC, wed);
 
-    const [late] = await bot.handle(buttonTap(1, YES), new Date(wed.getTime() + 11 * 60_000));
+    const [late] = await bot.handle(buttonTap(1, yes()), new Date(wed.getTime() + 11 * 60_000));
 
     expect(late!.text).toMatch(/waiting too long/);
     const [day] = await bot.handle(privateText(1, "/day 2026-12-01"), wed);
@@ -191,32 +201,41 @@ describe("CSV import", () => {
 
   it("tells the User when every row was unreadable", async () => {
     const bot = await createTestBot(script);
-    const [reply] = await bot.handle(
-      privateDocument(1, "date,food,quantity,protein,carbs,fat,calories\n12/03/2026,Egg,1,6,1,5,73\n"),
-      wed,
-    );
+    const [reply] = await upload(bot, "date,food,quantity,protein,carbs,fat,calories\n12/03/2026,Egg,1,6,1,5,73\n", wed);
     expect(reply!.text).toMatch(/couldn't read its rows/);
   });
 
   it("asks again when a Day was logged after the prompt, instead of replacing it unasked", async () => {
     const bot = await createTestBot(script);
     await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-02T05:00:00Z")); // 1 Dec
-    await bot.handle(privateDocument(1, GENERIC), wed);
+    await upload(bot, GENERIC, wed);
     await bot.handle(privateText(1, "yesterday I had egg"), new Date("2026-12-03T05:00:00Z")); // 2 Dec, also in the file
     const later = new Date(wed.getTime() + 60_000);
 
-    const [again] = await bot.handle(buttonTap(1, YES), later);
+    const [again] = await bot.handle(buttonTap(1, yes()), later);
 
     expect(again!.text).toContain("Wed 2 Dec");
-    expect(again!.buttons![0]![0]!.data).toBe(`imp:yes:${later.getTime()}`);
+    const oldYes = yes();
+    prompt = { yes: again!.buttons![0]![0]!.data, no: again!.buttons![0]![1]!.data };
+    expect(yes()).not.toBe(oldYes);
     const [day] = await bot.handle(privateText(1, "/day 2026-12-02"), later);
     expect(day!.text).toContain("Egg (1 large)");
     // The stale prompt's button no longer works.
-    const [stale] = await bot.handle(buttonTap(1, YES), later);
+    const [stale] = await bot.handle(buttonTap(1, oldYes), later);
     expect(stale!.text).toMatch(/older import/);
-    await bot.handle(buttonTap(1, again!.buttons![0]![0]!.data), later);
+    await bot.handle(buttonTap(1, yes()), later);
     const [replaced] = await bot.handle(privateText(1, "/day 2026-12-02"), later);
     expect(replaced!.text).toContain("Toast");
+  });
+
+  it("reads a UTF-16 file", async () => {
+    const bot = await createTestBot(script);
+    const utf16 = new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(GENERIC, "utf16le")]));
+    const document = { ...privateDocument(1, ""), loadFile: async () => utf16, size: utf16.length };
+
+    const [reply] = await bot.handle(document, wed);
+
+    expect(reply!.text).toContain("📥");
   });
 
   it("only reads files from private chats", async () => {

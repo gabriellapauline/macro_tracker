@@ -110,7 +110,11 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
     if (layout.target) {
       const t = layout.target;
       const [tp, tc, tf, tk] = [t.protein, t.carbohydrate, t.fat, t.calories].map((i) => readNumber(cell(row, i)));
-      if (tp !== undefined && tc !== undefined && tf !== undefined && ![tp, tc, tf, tk].some(Number.isNaN)) {
+      const bad = [tp, tc, tf, tk].some((v) => v !== undefined && Number.isNaN(v));
+      const partial = [tp, tc, tf].some((v) => v !== undefined) && [tp, tc, tf].some((v) => v === undefined);
+      if (bad || partial) {
+        skippedRows++;
+      } else if (tp !== undefined && tc !== undefined && tf !== undefined) {
         const macros = { protein: tp, carbohydrate: tc, fat: tf };
         const target = { ...macros, calories: tk ?? caloriesFromMacros(macros) };
         if (tp + tc + tf > 0) targets.set(day, target);
