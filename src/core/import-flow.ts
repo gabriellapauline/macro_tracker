@@ -44,7 +44,8 @@ export function importHowTo(): Reply[] {
 function decodeText(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
-  return new TextDecoder("utf-8").decode(bytes);
+  // Strict, so a Windows-1252 file is refused rather than imported with corrupted names.
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
 const looksLikeCsv = (d: ImportDocument) =>
@@ -60,7 +61,13 @@ export async function importDocument(
   if (document.size !== undefined && document.size > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
   const bytes = await document.loadFile();
   if (bytes.length > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
-  const parsed = parseImport(decodeText(bytes));
+  let text: string;
+  try {
+    text = decodeText(bytes);
+  } catch {
+    return [IMPORT_UNRECOGNISED];
+  }
+  const parsed = parseImport(text);
   if (!parsed) return [IMPORT_UNRECOGNISED];
   if (parsed.foodEntries.length === 0 && parsed.dayTargets.length === 0) {
     return [parsed.skippedRows > 0 ? IMPORT_UNREADABLE_ROWS : IMPORT_EMPTY];

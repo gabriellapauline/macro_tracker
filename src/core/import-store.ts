@@ -63,6 +63,8 @@ export async function savePendingImport(
   now: Date,
 ): Promise<string> {
   const token = randomUUID().slice(0, 8);
+  // Other Users' unconfirmed imports past their window are dead weight: clear them as we go.
+  await db.query(`DELETE FROM pending_imports WHERE created_at < $1::timestamptz - interval '1 day'`, [now.toISOString()]);
   await db.query(
     `INSERT INTO pending_imports (user_id, parsed, token, created_at) VALUES ($1, $2, $3, $4)
      ON CONFLICT (user_id) DO UPDATE SET parsed = EXCLUDED.parsed, token = EXCLUDED.token, created_at = EXCLUDED.created_at`,

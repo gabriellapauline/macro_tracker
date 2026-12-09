@@ -228,6 +228,16 @@ describe("CSV import", () => {
     expect(replaced!.text).toContain("Toast");
   });
 
+  it("refuses a file that is not valid UTF-8 instead of corrupting names", async () => {
+    const bot = await createTestBot(script);
+    const bytes = new Uint8Array([0x64, 0x61, 0x74, 0x65, 0x2c, 0x63, 0x72, 0xe8, 0x6d, 0x65]); // "date,cr\xE8me" in Windows-1252
+    const document = { ...privateDocument(1, ""), loadFile: async () => bytes, size: bytes.length };
+
+    const [reply] = await bot.handle(document, wed);
+
+    expect(reply!.text).toMatch(/couldn't recognise/);
+  });
+
   it("reads a UTF-16 file", async () => {
     const bot = await createTestBot(script);
     const utf16 = new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(GENERIC, "utf16le")]));
