@@ -73,11 +73,15 @@ export async function resolveFoodEntries(
   });
 }
 
-/** Generic Foods with a known weight, since the databases give facts per 100 g. */
+/**
+ * Generic Foods, since the databases give facts per 100 g: with a known weight, or without one when
+ * a weight can be worked out from the entry's common portion or the model's typical serving (see amountEaten).
+ */
 function canHaveGovernmentSource(estimate: FoodEntryEstimate): boolean {
   const { kind, grams } = estimate;
   const known = typeof grams === "number" && Number.isFinite(grams) && grams > 0 && grams <= MAX_GRAMS;
-  return (kind === undefined || kind === "generic") && known;
+  const unknown = grams === undefined || grams === null;
+  return (kind === undefined || kind === "generic") && (known || (unknown && servingsOf(estimate) !== null));
 }
 
 /** Looked up once per name as spelled for matching, so spellings of one Food share a lookup. */
@@ -94,7 +98,10 @@ async function lookUpGenericFoods(
   const liveLookups = { left: MAX_LOOKUPS_PER_MEAL };
   await Promise.all(
     [...names].map(async ([key, estimate]) => {
-      const accept = (facts: GovernmentFacts) => isCredible(scaledCalories(facts, estimate), estimateCalories(estimate));
+      const accept = (facts: GovernmentFacts) => {
+        const amount = amountEaten(estimate, facts.portion ?? null);
+        return amount !== null && isCredible(scaledCalories(facts, amount.grams), estimateCalories(estimate));
+      };
       const source = await governmentSource(deps, estimate.name, { accept, liveLookups });
       if (source) sources.set(key, source);
     }),
@@ -256,12 +263,48 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
   };
 }
 
+/**
+ * How much was eaten, in grams: the weight the model gave, else the database entry's common portion times
+ * the number eaten, else one typical serving's weight (as the model gave it) times the number. Null when
+ * none is known. `note` says where a worked-out weight came from, for the User to see.
+ */
+function amountEaten(
+  estimate: FoodEntryEstimate,
+  portion: { grams: number; label: string } | null,
+): { grams: number; note: string | null } | null {
+  const given = gramsOf(estimate);
+  if (given !== null) return given <= MAX_GRAMS ? { grams: given, note: null } : null;
+  const count = servingsOf(estimate);
+  if (count === null) return null;
+  const times = count === 1 ? "" : `${shown(count)} × `;
+  let amount: { grams: number; note: string } | null = null;
+  if (portion) {
+    amount = { grams: portion.grams * count, note: `⚖️ ${times}1 ${portion.label} = ${shown(portion.grams)} g` };
+  } else {
+    const typical = estimate.typicalServingGrams;
+    if (typeof typical === "number" && Number.isFinite(typical) && typical > 0) {
+      amount = { grams: typical * count, note: `⚖️ assumed 1 serving = ${shown(typical)} g${count === 1 ? "" : ` × ${shown(count)}`}` };
+    }
+  }
+  return amount && amount.grams <= MAX_GRAMS ? amount : null;
+}
+
+/** A number for the User to read, without a long tail of decimals. */
+function shown(value: number): string {
+  return String(Number(value.toFixed(1)));
+}
+
 /** A government database's facts per 100 g, scaled to the weight eaten. Named as the User said it. */
 function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimate): FoodEntry | null {
-  const per100g = estimate.grams! / 100;
-  const calories = scaledCalories(source, estimate);
+  const amount = amountEaten(estimate, source.portion);
+  if (!amount) return null;
+  const per100g = amount.grams / 100;
+  const calories = scaledCalories(source, amount.grams);
   // A wrong weight or a loosely matching entry would pass as source-backed; the Estimate is the better answer.
   if (!isCredible(calories, estimateCalories(estimate))) return null;
+  // What the User should see to judge the match: the entry a near match used, and how the weight was worked out.
+  const flag = source.kind === "usda" ? "🇺🇸 USDA" : "🇸🇬 HPB";
+  const notes = [estimate.assumption, source.nearMatch && source.entryName ? `${flag}: ${source.entryName}` : null, amount.note];
   return {
     name: estimate.name,
     quantity: estimate.quantity,
@@ -269,14 +312,14 @@ function fromGovernmentSource(source: OfficialSource, estimate: FoodEntryEstimat
     carbohydrate: source.carbohydrate * per100g,
     fat: source.fat * per100g,
     calories,
-    assumption: estimate.assumption ?? null,
+    assumption: notes.filter(Boolean).join("; ") || null,
     officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt },
   };
 }
 
 /** The Calories of the weight eaten, from a source's facts per 100 g. */
-function scaledCalories(source: { calories: number | null } & Macros, estimate: FoodEntryEstimate): number {
-  return (source.calories ?? caloriesFromMacros(source)) * (estimate.grams! / 100);
+function scaledCalories(source: { calories: number | null } & Macros, grams: number): number {
+  return (source.calories ?? caloriesFromMacros(source)) * (grams / 100);
 }
 
 function estimateCalories(estimate: FoodEntryEstimate): number {

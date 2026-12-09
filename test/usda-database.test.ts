@@ -17,11 +17,19 @@ function food(fdcId: number, description: string, nutrients: Record<string, numb
 }
 
 /** A fake fetch answering with `foods`, recording the requests made. */
-function fakeFetch(foods: unknown[], init: { status?: number } = {}) {
+function fakeFetch(foods: unknown[], init: { status?: number; portions?: unknown[] | Error; later?: unknown[] } = {}) {
   const requests: { url: URL; headers: Headers }[] = [];
+  let searches = 0;
   const fetch = async (input: URL | string, options?: RequestInit) => {
-    requests.push({ url: new URL(String(input)), headers: new Headers(options?.headers) });
-    return new Response(JSON.stringify({ foods }), { status: init.status ?? 200 });
+    const url = new URL(String(input));
+    requests.push({ url, headers: new Headers(options?.headers) });
+    if (url.pathname.startsWith("/fdc/v1/food/")) {
+      if (init.portions instanceof Error) throw init.portions;
+      return new Response(JSON.stringify({ foodPortions: init.portions ?? [] }));
+    }
+    // A later search (the retry) can answer differently.
+    const answer = searches++ > 0 && init.later ? init.later : foods;
+    return new Response(JSON.stringify({ foods: answer }), { status: init.status ?? 200 });
   };
   return { fetch: fetch as typeof globalThis.fetch, requests };
 }
@@ -186,5 +194,130 @@ describe("USDA FoodData Central adapter", () => {
     const { fetch } = fakeFetch([lacking, food(2, "Egg, whole, cooked, fried, with extra things")]);
 
     expect(await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "egg" })).toBeNull();
+  });
+
+  describe("near matches", () => {
+    it("matches a name with descriptive words USDA's entry lacks, and says it is a near match", async () => {
+      const { fetch } = fakeFetch([food(1, "Chicken, feet, boiled"), food(173424, "Egg, whole, cooked, hard-boiled")]);
+
+      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "soft boiled egg" });
+
+      expect(facts).toMatchObject({ description: "Egg, whole, cooked, hard-boiled", nearMatch: true });
+    });
+
+    it.each(["half-boiled egg", "kampung egg", "sunny side up egg"])("matches %s", async (name) => {
+      const { fetch } = fakeFetch([food(1, "Egg, whole, cooked, hard-boiled")]);
+
+      expect(await createUsdaDatabase({ apiKey: "k", fetch }).find({ name })).toMatchObject({ nearMatch: true });
+    });
+
+    it("prefers the entry with the words the name had: boiled over fried", async () => {
+      const { fetch } = fakeFetch([food(1, "Egg, whole, cooked, fried"), food(2, "Egg, whole, cooked, hard-boiled"), food(3, "Egg, whole, raw, fresh")]);
+
+      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "soft boiled egg" });
+
+      expect(facts!.description).toBe("Egg, whole, cooked, hard-boiled");
+    });
+
+    it("keeps the other preferences: not processed, cooked for Foods eaten cooked", async () => {
+      const { fetch } = fakeFetch([food(1, "Egg, whole, dried"), food(2, "Egg, yolk, raw, fresh"), food(3, "Egg, whole, raw, fresh"), food(4, "Egg, whole, cooked, poached")]);
+
+      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "kampung egg" });
+
+      expect(facts!.description).toBe("Egg, whole, cooked, poached");
+    });
+
+    it("is not a near match when the whole name matched", async () => {
+      const { fetch } = fakeFetch([food(1, "Egg, whole, cooked, hard-boiled")]);
+
+      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "hard boiled egg" });
+
+      expect(facts!.nearMatch).toBeUndefined();
+    });
+
+    it("searches again for the name without its descriptive words when the first search lacked it", async () => {
+      const { fetch, requests } = fakeFetch([food(1, "Croissants, apple")], { later: [food(2, "Egg, whole, cooked, hard-boiled")] });
+
+      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "kampung egg" });
+
+      expect(facts!.description).toBe("Egg, whole, cooked, hard-boiled");
+      const searches = requests.filter((r) => r.url.pathname.endsWith("/search"));
+      expect(searches.map((r) => r.url.searchParams.get("query"))).toEqual(["kampung egg", "egg"]);
+    });
+
+    it("makes no second search for a name with nothing to drop", async () => {
+      const { fetch, requests } = fakeFetch([food(1, "Croissants, apple")]);
+
+      expect(await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "apple" })).toBeNull();
+      expect(requests).toHaveLength(1);
+    });
+
+    it("has nothing when even the plain name matches no entry", async () => {
+      const { fetch } = fakeFetch([food(1, "Croissants, apple")]);
+
+      expect(await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "soft boiled egg" })).toBeNull();
+    });
+  });
+
+  describe("common portions", () => {
+    const large = { gramWeight: 50, amount: 1, modifier: "large", sequenceNumber: 3 };
+
+    it("reads the matched food's portion from its details, not from the search", async () => {
+      const { fetch, requests } = fakeFetch([food(173424, "Egg, whole, cooked, hard-boiled")], {
+        portions: [{ gramWeight: 8.5, amount: 1, modifier: "tbsp" }, { gramWeight: 136, amount: 1, modifier: "cup, chopped" }, large],
+      });
+
+      const facts = await createUsdaDatabase({ apiKey: "secret", fetch }).find({ name: "egg" });
+
+      expect(facts!.portion).toEqual({ grams: 50, label: "large" });
+      const details = requests.find((r) => r.url.pathname === "/fdc/v1/food/173424")!;
+      expect(details.headers.get("X-Api-Key")).toBe("secret");
+      expect(details.url.toString()).not.toContain("secret");
+    });
+
+    it("gives the weight of one when the portion is of several", async () => {
+      const { fetch } = fakeFetch([food(1, "Bread, white")], { portions: [{ gramWeight: 60, amount: 2, modifier: "slices" }] });
+
+      expect((await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "bread" }))!.portion).toEqual({ grams: 30, label: "slices" });
+    });
+
+    it("prefers a medium one, then a large, over the other portions", async () => {
+      const { fetch } = fakeFetch([food(1, "Apples, raw, with skin")], {
+        portions: [
+          { gramWeight: 109, amount: 1, modifier: "cup slices", sequenceNumber: 1 },
+          { gramWeight: 223, amount: 1, modifier: "large (3-1/4\" dia)", sequenceNumber: 3 },
+          { gramWeight: 182, amount: 1, modifier: "medium (3\" dia)", sequenceNumber: 4 },
+        ],
+      });
+
+      expect((await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "apple" }))!.portion).toEqual({ grams: 182, label: 'medium (3" dia)' });
+    });
+
+    it("has no portion when the food lists only cups, spoons or weights", async () => {
+      const { fetch } = fakeFetch([food(1, "Rice, white")], {
+        portions: [{ gramWeight: 158, amount: 1, modifier: "cup" }, { gramWeight: 28, amount: 1, modifier: "oz" }, { gramWeight: 0, amount: 1, modifier: "large" }],
+      });
+
+      expect((await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "rice" }))!.portion).toBeUndefined();
+    });
+
+    it("still gives the facts when reading the portions fails", async () => {
+      const { fetch } = fakeFetch([food(1, "Apples, raw")], { portions: new Error("network") });
+
+      const facts = await createUsdaDatabase({ apiKey: "k", fetch }).find({ name: "apple" });
+
+      expect(facts).toMatchObject({ description: "Apples, raw" });
+      expect(facts!.portion).toBeUndefined();
+    });
+
+    it("asks for the portions of the food it matched only, and of none when nothing matched", async () => {
+      const matched = fakeFetch([food(1, "Croissants, apple"), food(2, "Apples, raw")]);
+      await createUsdaDatabase({ apiKey: "k", fetch: matched.fetch }).find({ name: "apple" });
+      expect(matched.requests.map((r) => r.url.pathname)).toEqual(["/fdc/v1/foods/search", "/fdc/v1/food/2"]);
+
+      const none = fakeFetch([food(1, "Croissants, apple")]);
+      await createUsdaDatabase({ apiKey: "k", fetch: none.fetch }).find({ name: "apple" });
+      expect(none.requests).toHaveLength(1);
+    });
   });
 });
