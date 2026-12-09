@@ -263,7 +263,19 @@ describe("CSV import", () => {
       expect(await todayOn(bot, wed)).toMatch(NEW);
     });
 
-    it("ignores an image sent as a file", async () => {
+    it("a later import without a schedule question disarms the earlier import's buttons", async () => {
+      const bot = await botWithSchedule();
+      const [first] = await upload(bot, fixture("macrofactor.csv"), wed);
+      const noTargets = "date,food,quantity,protein,carbs,fat,calories\n2026-11-01,Toast,1,8,30,2,170\n";
+      await upload(bot, noTargets, wed);
+
+      const [late] = await bot.handle(buttonTap(1, first!.buttons![0]![0]!.data), wed);
+
+      expect(late!.text).toMatch(/no schedule choice waiting/);
+      expect(await todayOn(bot, wed)).toMatch(TRAINING);
+    });
+
+    it("ignores an image or GIF sent as a file", async () => {
       const bot = await createTestBot(script);
       const document = { ...privateDocument(1, "x", "label.png"), mimeType: "image/png" };
 

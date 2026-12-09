@@ -25,7 +25,7 @@ import {
   importSummary,
 } from "./import-replies.ts";
 import { parseImport, type ParsedImport } from "./import-parsers.ts";
-import { applyImport, clearPendingImport, findOverlap, savePendingImport, savePendingScheduleChoice, takePendingImport, takePendingScheduleChoice, useImportedForEveryDay } from "./import-store.ts";
+import { applyImport, clearPendingImport, findOverlap, savePendingImport, savePendingScheduleChoice, clearPendingScheduleChoice, takePendingImport, takePendingScheduleChoice, useImportedForEveryDay } from "./import-store.ts";
 import { clearPendingEdit } from "./edit-store.ts";
 import { clearPendingLabel } from "./label-store.ts";
 import { ensureUser } from "./users.ts";
@@ -64,8 +64,8 @@ export async function importDocument(
   message: { userId: number; document: ImportDocument; now: Date },
 ): Promise<Reply[]> {
   const { document } = message;
-  // An image sent as a file is not ours to answer.
-  if (/^image\//i.test(document.mimeType ?? "")) return [];
+  // Images, GIFs, videos and audio sent as files are not ours to answer.
+  if (/^(image|video|audio)\//i.test(document.mimeType ?? "")) return [];
   if (!looksLikeCsv(document)) return [IMPORT_NOT_CSV];
   if (document.size !== undefined && document.size > MAX_IMPORT_BYTES) return [IMPORT_TOO_BIG];
   const bytes = await document.loadFile();
@@ -133,7 +133,11 @@ async function summarise(
   await clearPendingEdit(tx, user.id);
   const done = await applyImport(tx, user.id, parsed, dayOf(now, user.timeZone));
   const reply: Reply = { html: true, text: importSummary(parsed, done, replacedDays) };
-  if (done.schedule !== "ask") return reply;
+  if (done.schedule !== "ask") {
+    // Buttons of an earlier import's choice must not act on this import.
+    await clearPendingScheduleChoice(tx, user.id);
+    return reply;
+  }
   const token = await savePendingScheduleChoice(tx, user.id, now, done.deferredPreset);
   return {
     ...reply,

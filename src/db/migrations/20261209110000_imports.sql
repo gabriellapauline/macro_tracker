@@ -5,8 +5,6 @@ CREATE TABLE pending_imports (
   parsed     jsonb NOT NULL,
   -- Carried by the prompt's buttons, so a tap on an older prompt is recognised.
   token      text NOT NULL,
-  -- A new "imported" Target held back because the schedule already uses that preset: saved only on "Use for every day".
-  deferred_preset jsonb,
   created_at timestamptz NOT NULL
 );
 

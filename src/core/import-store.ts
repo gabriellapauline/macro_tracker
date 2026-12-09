@@ -223,6 +223,10 @@ export async function savePendingScheduleChoice(
   return token;
 }
 
+export async function clearPendingScheduleChoice(db: Queryable, userId: number): Promise<void> {
+  await db.query(`DELETE FROM pending_schedule_choices WHERE user_id = $1`, [userId]);
+}
+
 /** Uses up the User's schedule choice. `"stale"` (nothing used up) for the buttons of an older import. */
 export async function takePendingScheduleChoice(
   db: Queryable,
