@@ -104,16 +104,6 @@ describe("Official Sources from government databases", () => {
     expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (estimate)");
   });
 
-  it("is an Estimate when the Food's weight is unknown, since the database's facts are per 100 g", async () => {
-    const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
-    const bot = await createTestBot({ "an apple": [generic("Apple", null)] }, { governmentDatabase: database });
-
-    const replies = await bot.handle(privateText(111, "an apple"), now);
-
-    expect(database.lookups).toEqual([]);
-    expect(replies[0]!.text).toContain("(estimate)");
-  });
-
   it("looks up only generic Foods, not branded or restaurant ones", async () => {
     const database = fakeGovernmentDatabase({ "McDonald's Big Mac": [usdaApple] });
     const search = fakeOfficialFacts({ "McDonald's Big Mac": null });
@@ -236,5 +226,161 @@ describe("Official Sources from government databases", () => {
 
     expect(database.lookups).toEqual(["Roast", "Toast"]);
     expect(replies[0]!.text).toContain("(estimate)");
+  });
+});
+
+/** USDA's only boiled egg, per 100 g. */
+const usdaHardBoiledEgg: GovernmentFacts = {
+  database: "usda",
+  description: "Egg, whole, cooked, hard-boiled",
+  protein: 12.6,
+  carbohydrate: 1.1,
+  fat: 10.6,
+  calories: 155,
+  url: "https://fdc.nal.usda.gov/food-details/173424/nutrients",
+  nearMatch: true,
+};
+const EGG_URL = usdaHardBoiledEgg.url;
+
+/** Two eggs as the model estimates them. */
+function eggs(name: string, extra: Partial<FoodEntryEstimate> = {}): FoodEntryEstimate {
+  return {
+    name,
+    quantity: "2 large",
+    protein: 12,
+    carbohydrate: 1,
+    fat: 10,
+    calories: 156,
+    kind: "generic",
+    servings: 2,
+    grams: 100,
+    ...extra,
+  };
+}
+
+describe("near matches and Foods without a weight", () => {
+  it.each(["Soft Boiled Egg", "Half-Boiled Egg", "Kampung Egg"])(
+    "backs %s with the near USDA entry and names that entry in the reply",
+    async (name) => {
+      const database = fakeGovernmentDatabase({ [name]: [usdaHardBoiledEgg] });
+      const bot = await createTestBot({ "2 eggs": [eggs(name)] }, { governmentDatabase: database });
+
+      const replies = await bot.handle(privateText(111, "2 eggs"), now);
+
+      expect(replies[0]!.text).toContain(`(source: ${EGG_URL}, 🇺🇸 USDA: Egg, whole, cooked, hard-boiled)`);
+      expect(replies[0]!.text).not.toContain("(estimate)");
+    },
+  );
+
+  it("names the entry again when a stored near match backs another User's Food", async () => {
+    const database = fakeGovernmentDatabase({ "Soft Boiled Egg": [usdaHardBoiledEgg] });
+    const bot = await createTestBot({ one: [eggs("Soft Boiled Egg")], two: [eggs("soft boiled eggs")] }, { governmentDatabase: database });
+
+    await bot.handle(privateText(111, "one"), now);
+    const replies = await bot.handle(privateText(222, "two"), now);
+
+    expect(database.lookups).toEqual(["Soft Boiled Egg"]);
+    expect(replies[0]!.text).toContain("🇺🇸 USDA: Egg, whole, cooked, hard-boiled");
+  });
+
+  it("does not name the entry of an exact match", async () => {
+    const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
+    const bot = await createTestBot({ "an apple": [generic("Apple")] }, { governmentDatabase: database });
+
+    const replies = await bot.handle(privateText(111, "an apple"), now);
+
+    expect(replies[0]!.text).not.toContain("USDA:");
+  });
+
+  it("rejects a near match whose Calories aren't credible against the Estimate", async () => {
+    const database = fakeGovernmentDatabase({ "Soft Boiled Egg": [usdaHardBoiledEgg] });
+    const bot = await createTestBot({ "2 eggs": [eggs("Soft Boiled Egg", { calories: 20, protein: 1, fat: 1 })] }, { governmentDatabase: database });
+
+    const replies = await bot.handle(privateText(111, "2 eggs"), now);
+
+    expect(replies[0]!.text).toContain("(estimate)");
+  });
+
+  it("scales a Food with no grams by the entry's common portion times the quantity", async () => {
+    const withPortion = { ...usdaHardBoiledEgg, nearMatch: undefined, portion: { grams: 50, label: "large" } };
+    const database = fakeGovernmentDatabase({ Eggs: [withPortion] });
+    const bot = await createTestBot({ "2 eggs": [eggs("Eggs", { grams: null })] }, { governmentDatabase: database });
+
+    const replies = await bot.handle(privateText(111, "2 eggs"), now);
+
+    // 2 x 50 g at 155 kcal per 100 g.
+    expect(replies[0]!.text).toContain("• Eggs (2 large): 13p 1c 11f · 155 kcal");
+    expect(replies[0]!.text).toContain("⚖️ 2 × 1 large = 50 g");
+    expect(replies[0]!.text).toContain(`source: ${EGG_URL}`);
+  });
+
+  it("keeps the portion with the stored Official Source, so another User's lookup needs no call", async () => {
+    const withPortion = { ...usdaHardBoiledEgg, nearMatch: undefined, portion: { grams: 50, label: "large" } };
+    const database = fakeGovernmentDatabase({ Egg: [withPortion] });
+    const bot = await createTestBot(
+      { one: [eggs("Egg", { grams: null, servings: 1, quantity: "1 large" })], two: [eggs("Eggs", { grams: null, servings: 3, quantity: "3" })] },
+      { governmentDatabase: database },
+    );
+
+    await bot.handle(privateText(111, "one"), now);
+    const replies = await bot.handle(privateText(222, "two"), now);
+
+    expect(database.lookups).toEqual(["Egg"]);
+    expect(replies[0]!.text).toContain("⚖️ 3 × 1 large = 50 g");
+    expect(replies[0]!.text).toMatch(/23[23] kcal/); // 150 g
+  });
+
+  it("falls back to 1 serving at the model's typical weight, and shows it as the assumption", async () => {
+    const database = fakeGovernmentDatabase({ Egg: [{ ...usdaHardBoiledEgg, nearMatch: undefined }] });
+    const bot = await createTestBot(
+      { egg: [eggs("Egg", { grams: null, servings: 1, quantity: "1", typicalServingGrams: 60, calories: 90 })] },
+      { governmentDatabase: database },
+    );
+
+    const replies = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies[0]!.text).toContain("• Egg (1): 8p 1c 6f · 93 kcal");
+    expect(replies[0]!.text).toContain("⚖️ assumed 1 serving = 60 g");
+  });
+
+  it("multiplies a typical serving by the number of servings", async () => {
+    const database = fakeGovernmentDatabase({ Egg: [{ ...usdaHardBoiledEgg, nearMatch: undefined }] });
+    const bot = await createTestBot(
+      { egg: [eggs("Egg", { grams: null, typicalServingGrams: 50 })] },
+      { governmentDatabase: database },
+    );
+
+    const replies = await bot.handle(privateText(111, "egg"), now);
+
+    expect(replies[0]!.text).toContain("⚖️ assumed 1 serving = 50 g × 2");
+    expect(replies[0]!.text).toContain("155 kcal");
+  });
+
+  it("leaves an Estimate when there is neither a grams weight, a portion nor a typical weight", async () => {
+    const database = fakeGovernmentDatabase({ Apple: [usdaApple] });
+    const bot = await createTestBot({ "an apple": [generic("Apple", null)] }, { governmentDatabase: database });
+
+    const replies = await bot.handle(privateText(111, "an apple"), now);
+
+    expect(replies[0]!.text).toContain("(estimate)");
+  });
+
+  it("checks the Calories of a weight worked out from a portion too", async () => {
+    const withPortion = { ...usdaHardBoiledEgg, nearMatch: undefined, portion: { grams: 500, label: "large" } };
+    const database = fakeGovernmentDatabase({ Eggs: [withPortion] });
+    const bot = await createTestBot({ "2 eggs": [eggs("Eggs", { grams: null })] }, { governmentDatabase: database });
+
+    const replies = await bot.handle(privateText(111, "2 eggs"), now);
+
+    expect(replies[0]!.text).toContain("(estimate)");
+  });
+
+  it("still makes no model call beyond splitting the Meal", async () => {
+    const database = fakeGovernmentDatabase({ Egg: [usdaHardBoiledEgg] });
+    const { bot, modelCalls } = await createRecordingTestBot({ egg: [eggs("Egg", { grams: null, typicalServingGrams: 50 })] }, { governmentDatabase: database });
+
+    await bot.handle(privateText(111, "egg"), now);
+
+    expect(modelCalls.map((call) => call.method)).toEqual(["splitMeal"]);
   });
 });
