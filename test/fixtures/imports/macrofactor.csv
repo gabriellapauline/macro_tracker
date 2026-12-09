@@ -1,0 +1,4 @@
+Date,Expenditure,Trend Weight (kg),Weight (kg),Calories (kcal),Protein (g),Fat (g),Carbs (g),Target Calories (kcal),Target Protein (g),Target Fat (g),Target Carbs (g)
+2026-12-01,2500,70.1,70.2,2100,160,60,230,2200,170,65,240
+2026-12-02,2500,70.0,,,,,,2000,160,60,200
+2026-12-03,2500,70.0,70.0,1900,150,55,200,2000,160,60,200

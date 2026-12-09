@@ -2,6 +2,8 @@ import type { Db } from "../db/db.ts";
 import { chooseCorrection, continueCorrectionChoice, continueEdit, isCorrectionButton, startEdit } from "./edit-food-entry.ts";
 import { continueLabel, isLabelButton, skipLabelName } from "./label-photo.ts";
 import { clearPendingLabel } from "./label-store.ts";
+import { handleImportButton, handleScheduleChoice, importDocument, importHowTo, isImportCommand, type ImportDocument } from "./import-flow.ts";
+import { isImportButton, isScheduleChoiceButton } from "./import-replies.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
@@ -40,6 +42,12 @@ export type Incoming =
       albumId?: string;
     }
   | LocationShare
+  | ({
+      /** A file sent to the bot, e.g. a CSV export to import. */
+      kind: "document";
+      chat: Chat;
+      from: { id: number };
+    } & ImportDocument)
   /** A tap on an inline button; `data` is the button's callback data. */
   | { kind: "button"; chat: Chat; from: { id: number }; data: string };
 
@@ -105,6 +113,16 @@ async function route(
   if (incoming.kind === "button" && isLabelButton(incoming.data)) {
     return skipLabelName(deps, { userId: incoming.from.id, now });
   }
+  if (incoming.kind === "button" && isImportButton(incoming.data)) {
+    return handleImportButton(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
+  if (incoming.kind === "button" && isScheduleChoiceButton(incoming.data)) {
+    return handleScheduleChoice(deps, { userId: incoming.from.id, data: incoming.data, now });
+  }
+  if (incoming.kind === "document") {
+    const { fileName, mimeType, size, loadFile } = incoming;
+    return importDocument(deps, { userId: incoming.from.id, document: { fileName, mimeType, size, loadFile }, now });
+  }
   if (incoming.kind === "button" && incoming.data.startsWith("tp:")) {
     return handlePresetButton(deps, { userId: incoming.from.id, data: incoming.data, now });
   }
@@ -144,6 +162,7 @@ async function route(
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });
   }
+  if (isImportCommand(text)) return importHowTo();
   const view = viewRequest(text);
   if (view) return showView(deps, { userId: incoming.from.id, ...view, now });
   const message = { userId: incoming.from.id, text, now };
