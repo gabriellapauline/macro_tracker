@@ -51,14 +51,9 @@ async function insertMeal(tx: Queryable, meal: NewMeal): Promise<string[]> {
     `INSERT INTO meals (user_id, day, received_at) VALUES ($1, $2, $3) RETURNING id`,
     [meal.userId, meal.day, meal.receivedAt.toISOString()],
   );
-  return insertFoodEntries(tx, rows[0]!.id, 0, meal.foodEntries);
-}
-
-/** Inserts Food Entries into a Meal from `firstPosition` on, and returns their ids in order. */
-export async function insertFoodEntries(tx: Queryable, mealId: string, firstPosition: number, foodEntries: FoodEntry[]): Promise<string[]> {
+  const mealId = rows[0]!.id;
   const ids: string[] = [];
-  for (const [i, entry] of foodEntries.entries()) {
-    const position = firstPosition + i;
+  for (const [position, entry] of meal.foodEntries.entries()) {
     const inserted = await tx.query<{ id: string }>(
       `INSERT INTO food_entries
          (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id, label_photo_at)

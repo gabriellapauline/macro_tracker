@@ -4,9 +4,10 @@ import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
 import { entriesNamed, plain } from "./edit-replies.ts";
 import type { StoredFoodEntry } from "./edit-store.ts";
-import { dayTotal, type FoodEntry } from "./meal-store.ts";
-import type { EditChange, FoodEntryEstimate } from "./model-port.ts";
 import { DAY_TOTAL_RESERVE } from "./log-food-entries.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
+import { dayTotal } from "./meal-store.ts";
+import type { EditChange, ModelPort } from "./model-port.ts";
 import { dayTotalLine, editButtonLabel, editFailed, formatDay, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
@@ -69,6 +70,9 @@ export type Planned = Part | { refused: string };
 /** Everything a handler may need. Single-use: handlers change it as they plan, so make a new one to plan again. */
 export type EditContext = {
   db: Db;
+  /** For looking new Foods up as a new Meal's are. */
+  model: ModelPort;
+  governmentDatabase?: GovernmentDatabasePort;
   userId: number;
   now: Date;
   /** The Food Entry whose Edit button was tapped. */
@@ -83,35 +87,25 @@ export type EditContext = {
   meal: StoredFoodEntry[];
   /** Food Entries this Edit makes a Nutrition Correction for. */
   corrected: Set<string>;
+  /**
+   * Food Entries this Edit adds are in `meal` under a provisional id until they are written;
+   * their writes record the saved id here, so a later write can find them.
+   */
+  created: Map<string, string>;
   /** Whether this Edit deletes the whole Meal. */
   mealDeleted: boolean;
-  /**
-   * Looks Foods up as a new Meal's are: the User's Nutrition Corrections, label
-   * photos, brand searches (capped per call) and the government databases.
-   * Writes nothing to the User's log, so a handler may call it while planning;
-   * it only stores the Official Sources it finds, a cache shared by every User.
-   */
-  resolveFoods(estimates: FoodEntryEstimate[]): Promise<FoodEntry[]>;
-  /**
-   * Ids of the Food Entries in `meal` that this Edit adds. They sit in `meal` under
-   * placeholder ids until the add is written, which then gives the very same
-   * entry objects their real ids; so a later change that keeps the entry it planned
-   * with (a move, a delete) reads the real id when it writes. Never read an id at plan time to write with.
-   */
+  /** Ids of the Food Entries in `meal` that this Edit adds. A named move prefers them to same-named entries already logged. */
   added: Set<string>;
 };
 
 /**
  * The Food Entries of the Meal that a name in the Edit means. When a Food this
  * same Edit adds has the same name as one already logged ("also had a coke zero"
- * in a Meal with a Coke Zero), the added one is meant: it is what the User has
- * just been talking about. Only for the same name: a partial match ("rice" for
- * "Chicken rice" and an added "Fried rice") stays ambiguous, so a swap never
- * removes the Food it just added. Ties between several added ones stay ambiguous.
- *
- * `prefer` is the side the User means: a move means what was just added ("also
- * had a coke yesterday"), a delete means what was already logged ("replace the
- * coke with a bigger coke" must not remove the new one).
+ * in a Meal with a Coke Zero), `prefer` says which is meant: a move means what was
+ * just added ("also had a coke yesterday"), a delete means what was already logged
+ * ("replace the coke with a bigger coke" must not remove the new one). Only for the
+ * same name: a partial match ("rice" for "Chicken rice" and an added "Fried rice")
+ * stays ambiguous, as do ties between several entries on the preferred side.
  */
 export function entriesNamedInEdit(ctx: EditContext, name: string, prefer: "added" | "logged" = "added"): StoredFoodEntry[] {
   const matches = entriesNamed(ctx.meal, name);
@@ -161,16 +155,14 @@ export async function planChanges(handlers: Handlers, ctx: EditContext, changes:
     if ("refused" in planned) return { failure: editFailed(label, planned.refused) };
     parts.push({ ...planned, label });
   }
-  // The one reply must fit Telegram's limit with the Day totals after it; found out now, as a reply refused after writing leaves the User unconfirmed.
-  // Each Day touched gets a total and Budget lines, longer when the Day is named.
+  // The one reply must fit Telegram's limit with each Day's total and Budget lines after it (longer when Days are named);
+  // found out now, as a reply refused after writing leaves the User unconfirmed.
   const days = new Set(parts.flatMap((p) => p.days)).size;
   if (parts.map((p) => p.bullet).join("\n").length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE * Math.max(days, 1) * (days > 1 ? 2 : 1)) {
-    return { failure: editFailed("the reply", TOO_MANY_FOODS_REASON) };
+    return { failure: editFailed("the reply", "it would be too long to send, so send fewer changes at once") };
   }
   return { parts };
 }
-
-export const TOO_MANY_FOODS_REASON = "it would be too long to send, so send fewer changes at once";
 
 /** One add change for all the Foods the changes add, so they share a lookup (and its search cap). */
 export function mergeAdds<C extends EditChange>(changes: C[]): C[] {

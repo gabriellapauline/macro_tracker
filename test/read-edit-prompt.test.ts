@@ -20,6 +20,8 @@ const none: Omit<z.infer<typeof EditChangeOutput>, "kind"> = {
 const change = (fields: Partial<typeof none> & { kind: string }) => ({ ...none, ...fields }) as z.infer<typeof EditChangeOutput>;
 const reading = (...changes: ReturnType<typeof change>[]) => ({ kind: "changes" as const, changes });
 
+const TOFU = { name: "Tofu", quantity: "1 plate", protein: 12, carbohydrate: 3, fat: 7, calories: 120, kind: "generic" as const, servings: 1, grams: null, typicalServingGrams: null, assumption: null };
+
 const COKE = {
   name: "Coke Zero",
   quantity: "330 ml",
@@ -41,6 +43,8 @@ describe("the Edit prompt", () => {
     expect(READ_EDIT_SYSTEM).toContain("starting from the Food Entry's current numbers");
     expect(READ_EDIT_SYSTEM).toContain("never a future Day");
     expect(READ_EDIT_SYSTEM).toContain("YYYY-MM-DD");
+    expect(READ_EDIT_SYSTEM).toContain("keeps the quantity of the tapped Food Entry");
+    expect(READ_EDIT_SYSTEM).toContain("its servings and grams are for that quantity too");
   });
 
   it("names every kind of change", () => {
@@ -92,7 +96,7 @@ describe("the Edit schema", () => {
       changes: [
         change({ kind: "portion", quantity: "300 g", scale: 1.5 }),
         change({ kind: "nutrition", protein: 30 }),
-        change({ kind: "food", foods: [{ name: "Tofu", quantity: "2 pieces" }, { name: "Egg", quantity: null }] }),
+        change({ kind: "food", foods: [TOFU, { ...TOFU, name: "Egg" }] }),
         change({ kind: "preparation", protein: 20, carbohydrate: 10, fat: 45, calories: 520, wording: "fried in a lot of oil" }),
         change({ kind: "note", wording: "it was for lunch" }),
         change({ kind: "delete", target: "named", name: "coke" }),
@@ -152,7 +156,7 @@ describe("reading the model's answer to a reply to Edit", () => {
   it("reads every kind of change, in the order given", () => {
     expect(
       read(
-        change({ kind: "food", foods: [{ name: "Tofu", quantity: null }] }),
+        change({ kind: "food", foods: [TOFU] }),
         change({ kind: "preparation", protein: 1, carbohydrate: 2, fat: 3, calories: 4, wording: "no rice" }),
         change({ kind: "note", wording: "for lunch" }),
         change({ kind: "delete", target: "meal" }),
@@ -162,7 +166,7 @@ describe("reading the model's answer to a reply to Edit", () => {
     ).toEqual({
       kind: "changes",
       changes: [
-        { kind: "food", foods: [{ name: "Tofu", quantity: null }] },
+        { kind: "food", foods: [TOFU] },
         { kind: "preparation", protein: 1, carbohydrate: 2, fat: 3, calories: 4, wording: "no rice" },
         { kind: "note", text: "for lunch" },
         { kind: "delete", target: "meal" },

@@ -1,6 +1,6 @@
 import type { Db, Queryable } from "../db/db.ts";
 import type { StoredKind } from "./knowledge-store.ts";
-import { type FoodEntry, insertFoodEntries, provenanceOf } from "./meal-store.ts";
+import { type FoodEntry, provenanceOf } from "./meal-store.ts";
 import type { EditRequest } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
 
@@ -248,6 +248,60 @@ export async function replaceFoodEntry(db: Queryable, userId: number, id: string
   return rows.length > 0;
 }
 
+/**
+ * Adds Food Entries to one of the User's Meals, right after the Food Entry `after`
+ * (or at the end), and returns their ids, in order. Null if the Meal isn't the User's.
+ * Run it in the transaction that applies the Edit: it locks the Meal.
+ */
+export async function addFoodEntries(
+  tx: Queryable,
+  userId: number,
+  mealId: string,
+  entries: FoodEntry[],
+  after?: string,
+): Promise<string[] | null> {
+  if (entries.length === 0) return [];
+  const { rows } = await tx.query<{ next: string }>(
+    `SELECT coalesce(
+              (SELECT f.position + 1 FROM food_entries f WHERE f.id = $3 AND f.meal_id = m.id),
+              (SELECT coalesce(max(f.position), -1) + 1 FROM food_entries f WHERE f.meal_id = m.id)
+            ) AS next
+       FROM meals m WHERE m.id = $1 AND m.user_id = $2 FOR UPDATE`,
+    [mealId, userId, after ?? null],
+  );
+  if (!rows[0]) return null;
+  const start = Number(rows[0].next);
+  await tx.query(`UPDATE food_entries SET position = position + $3 WHERE meal_id = $1 AND position >= $2`, [
+    mealId,
+    start,
+    entries.length,
+  ]);
+  const ids: string[] = [];
+  for (const [i, entry] of entries.entries()) {
+    const inserted = await tx.query<{ id: string }>(
+      `INSERT INTO food_entries
+         (meal_id, position, name, quantity, protein, carbohydrate, fat, calories, provenance, official_source_id, label_photo_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       RETURNING id::text`,
+      [
+        mealId,
+        start + i,
+        entry.name,
+        entry.quantity,
+        entry.protein,
+        entry.carbohydrate,
+        entry.fat,
+        entry.calories,
+        provenanceOf(entry),
+        entry.officialSource?.id ?? null,
+        entry.labelPhotoAt?.toISOString() ?? null,
+      ],
+    );
+    ids.push(inserted.rows[0]!.id);
+  }
+  return ids;
+}
+
 /** Moves one of the User's Meals, with all its Food Entries, to another Day. False if it isn't the User's. */
 export async function moveMeal(tx: Queryable, userId: number, mealId: string, day: string): Promise<boolean> {
   const { rows } = await tx.query(`UPDATE meals SET day = $3 WHERE id = $1 AND user_id = $2 RETURNING id`, [mealId, userId, day]);
@@ -274,22 +328,6 @@ export async function moveFoodEntry(tx: Queryable, userId: number, id: string, d
     rows[0].old_meal_id,
   ]);
   return true;
-}
-
-/**
- * Appends Food Entries to the end of one of the User's Meals and returns their ids in order.
- * Null if the Meal isn't the User's. Run it in a transaction.
- */
-export async function addFoodEntries(tx: Queryable, userId: number, mealId: string, entries: FoodEntry[]): Promise<string[] | null> {
-  const { rows } = await tx.query<{ next: string }>(
-    `SELECT coalesce(max(f.position), -1) + 1 AS next
-       FROM meals m LEFT JOIN food_entries f ON f.meal_id = m.id
-      WHERE m.id = $1 AND m.user_id = $2
-      GROUP BY m.id`,
-    [mealId, userId],
-  );
-  if (!rows[0]) return null;
-  return insertFoodEntries(tx, mealId, Number(rows[0].next), entries);
 }
 
 /**

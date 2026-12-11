@@ -1,4 +1,4 @@
-import { entriesNamedInEdit, type EditContext, type Handler } from "../edit-changes.ts";
+import { type EditContext, entriesNamedInEdit, type Handler } from "../edit-changes.ts";
 import { deleteFoodEntry, deleteMeal } from "../edit-store.ts";
 import type { EditTarget } from "../model-port.ts";
 import { foodEntryDeleted, mealDeleted, shorten } from "../replies.ts";
@@ -29,14 +29,14 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
     if (change.target === "meal") {
       const conflict = conflictingCorrection(ctx, ctx.meal);
       if (conflict) return { refused: conflict };
-      const entries = ctx.meal; // ids are read when written: an added entry only has its real id then
+      const ids = ctx.meal.map((e) => e.id);
       const names = ctx.meal.map((e) => e.name);
       ctx.meal = [];
       ctx.mealDeleted = true;
       return {
         bullet: mealDeleted(names),
         days: [ctx.day],
-        write: async (tx) => (await deleteMeal(tx, ctx.userId, ctx.mealId)) && { gone: entries.map((e) => e.id) },
+        write: async (tx) => (await deleteMeal(tx, ctx.userId, ctx.mealId)) && { gone: ids.map((id) => ctx.created.get(id) ?? id) },
       };
     }
     let target = entry!;
@@ -52,7 +52,10 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
     return {
       bullet: foodEntryDeleted(target),
       days: [ctx.day],
-      write: async (tx) => (await deleteFoodEntry(tx, ctx.userId, target.id)) && { gone: [target.id] },
+      write: async (tx) => {
+        const id = ctx.created.get(target.id) ?? target.id;
+        return (await deleteFoodEntry(tx, ctx.userId, id)) && { gone: [id] };
+      },
     };
   },
 };

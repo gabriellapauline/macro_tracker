@@ -106,8 +106,11 @@ export type EditChange =
   | { kind: "nutrition"; facts: NutritionFix }
   /** Either of the two being possible (e.g. "30g" for a bar), so the User must say which. */
   | { kind: "ambiguous"; portion: { quantity: string; scale: number }; facts: NutritionFix }
-  /** The Food Entry is other Foods; a quantity only when the reply gives one. */
-  | { kind: "food"; foods: { name: string; quantity: string | null }[] }
+  /**
+   * The Food Entry is other Foods, each estimated as for a new Meal. A single Food is
+   * estimated for the tapped Food Entry's quantity; a new quantity is a portion change.
+   */
+  | { kind: "food"; foods: FoodEntryEstimate[] }
   /** The Macros and Calories after a change to how the Food was made, with the correction's wording. */
   | ({ kind: "preparation"; wording: string } & Nutrition)
   | { kind: "note"; text: string }

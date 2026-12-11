@@ -97,24 +97,6 @@ describe("every Edit is read by the model first", () => {
   });
 });
 
-describe("kinds of change that aren't built yet", () => {
-  const food = { name: "Tofu", quantity: null };
-  const kinds: [string, ScriptedEdit, string][] = [
-    ["Food Correction", { kind: "food", foods: [food] }, "🔄 Food Correction"],
-  ];
-
-  it.each(kinds)("replies coming soon to a %s, and changes nothing", async (_, change, label) => {
-    const { reply, bot } = await editing({ "do it": change });
-
-    const replies = await reply("do it");
-
-    expect(replies).toHaveLength(1);
-    expect(replies[0]!.text).toContain("Coming soon");
-    expect(replies[0]!.text).toContain(label);
-    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
-  });
-});
-
 const HALF = { kind: "portion", quantity: "0.5 plate", scale: 0.5 } as const;
 const NO_COKE = { kind: "delete", target: "named", name: "coke" } as const;
 
@@ -266,13 +248,6 @@ describe("several changes in one Edit", () => {
 
     expect([first![0]!.text, second![0]?.text ?? ""].filter((t) => t.includes("Updated the portion"))).toHaveLength(1);
     expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain("Total    15   40   10    300");
-  });
-
-  it("says coming soon when one of them isn't built yet, and applies none", async () => {
-    const { reply, bot } = await editing({ both: [HALF, { kind: "food", foods: [{ name: "Tofu", quantity: null }] }] });
-
-    expect((await reply("both"))[0]!.text).toContain("Coming soon");
-    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
   });
 
   it("asks the question for an ambiguous part, applies nothing until it's answered, then applies all", async () => {

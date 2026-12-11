@@ -4,36 +4,40 @@ import { isPlausible } from "../log-food-entries.ts";
 import { MAX_FOOD_ENTRIES } from "../log-meal.ts";
 import { provenanceOf } from "../meal-store.ts";
 import type { FoodEntryEstimate } from "../model-port.ts";
-import { foodEntryAdded, shorten } from "../replies.ts";
 import { tellOnce } from "../nutrition-corrections.ts";
+import { resolveFoodEntries } from "../official-sources.ts";
+import { foodEntryAdded, shorten } from "../replies.ts";
 import { ensureUser } from "../users.ts";
 
 /**
  * ➕ Adds the Foods the User forgot to the tapped Meal, on its Day. They are
- * looked up exactly as a new Meal's Foods are (ctx.resolveFoods), so they cite an
- * Official Source when there is one and share the per-Meal search cap.
+ * looked up exactly as a new Meal's Foods are (resolveFoodEntries), so they cite an
+ * Official Source when there is one and share the per-Meal search cap (several adds
+ * in one Edit are merged into one first, see mergeAdds).
  *
- * Until written, an added Food Entry sits in the working Meal under a placeholder
- * id and is listed in `ctx.added`, so a later change of the same Edit can name it
- * (see entriesNamedInEdit: an added Food wins over a logged one of the same name).
+ * Until written, an added Food Entry sits at the end of the working Meal under a
+ * provisional id, listed in `ctx.added` (a named move prefers it to a same-named logged
+ * one) and mapped to its saved id in `ctx.created` when written.
  */
 export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[] }> = {
   label: (change) => `➕ add ${shorten(change.foodEntries.map((e) => e.name).join(", "), 30)}`,
   async plan(change, ctx) {
     const { foodEntries: estimates } = change;
-    // Each lookup has its own search cap, so a second add would double it: every Food belongs in one add.
+    // Each lookup has its own search cap, so a second add would double it: mergeAdds makes one.
     if (ctx.added.size > 0) return { refused: "list every food to add together, in one go" };
     if (estimates.length === 0) return { refused: "I couldn't tell which food to add" };
     if (ctx.meal.length + estimates.length > MAX_FOOD_ENTRIES) return { refused: "that would make the meal too big" };
     // Like a text Meal, whose assumptions are not asked for.
-    const foodEntries = await ctx.resolveFoods(estimates.map((e) => ({ ...e, assumption: null })));
+    const foodEntries = await resolveFoodEntries(
+      { db: ctx.db, model: ctx.model, governmentDatabase: ctx.governmentDatabase, userId: ctx.userId },
+      estimates.map((e) => ({ ...e, assumption: null })),
+    );
     if (!foodEntries.every(isPlausible)) return { refused: "I couldn't work out the nutrition for that" };
 
     const { timeZone } = await ensureUser(ctx.db, ctx.userId);
-    const placeholders = foodEntries.map((_, i) => `added:${ctx.added.size + i}`);
     const stored: StoredFoodEntry[] = foodEntries.map((entry, i) => ({
       ...entry,
-      id: placeholders[i]!,
+      id: `new:add:${i}:${entry.name}`,
       mealId: ctx.mealId,
       day: ctx.day,
       provenance: provenanceOf(entry),
@@ -41,7 +45,7 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
       preparation: null,
       note: null,
     }));
-    for (const id of placeholders) ctx.added.add(id);
+    for (const entry of stored) ctx.added.add(entry.id);
     ctx.meal = [...ctx.meal, ...stored];
     return {
       bullet: foodEntries.map((entry) => foodEntryAdded(entry, timeZone)).join("\n"),
@@ -49,8 +53,7 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
       write: async (tx) => {
         const ids = await addFoodEntries(tx, ctx.userId, ctx.mealId, foodEntries);
         if (!ids) return false;
-        // The working Meal's entries take their real ids, so later parts' writes use them.
-        stored.forEach((entry, i) => (entry.id = ids[i]!));
+        stored.forEach((entry, i) => ctx.created.set(entry.id, ids[i]!));
         await tellOnce(tx, ctx.userId, foodEntries.flatMap((e) => (e.supersededCorrectionId ? [e.supersededCorrectionId] : [])));
         return { edit: foodEntries.map((entry, i) => ({ id: ids[i]!, name: entry.name })) };
       },
