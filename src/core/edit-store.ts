@@ -260,6 +260,7 @@ export async function addFoodEntries(
   entries: FoodEntry[],
   after?: string,
 ): Promise<string[] | null> {
+  if (entries.length === 0) return [];
   const { rows } = await tx.query<{ next: string }>(
     `SELECT coalesce(
               (SELECT f.position + 1 FROM food_entries f WHERE f.id = $3 AND f.meal_id = m.id),
