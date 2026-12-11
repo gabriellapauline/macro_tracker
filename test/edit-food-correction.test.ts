@@ -207,6 +207,28 @@ describe("a Food Correction", () => {
 
     const replies = await reply("both");
 
+    expect(replies[0]!.text).toContain("couldn't work out which food");
+    expect(await today()).toContain("Paneer curry");
+  });
+
+  it("is not understood when several Foods come with a portion, which would resize only one, and changes nothing", async () => {
+    const { reply, today } = await editing({
+      "rice and egg, half": [{ kind: "food", foods: [RICE, EGG] }, { kind: "portion", quantity: "0.5 plate", scale: 0.5 }],
+    });
+
+    const replies = await reply("rice and egg, half");
+
+    expect(replies[0]!.text).toContain("couldn't work out which food");
+    expect(await today()).toContain("Paneer curry");
+  });
+
+  it("doesn't ask 'portion or nutrition?' about a Food Entry the same Edit renames, and changes nothing", async () => {
+    const ambiguous = { kind: "ambiguous", portion: { quantity: "30 g", scale: 0.5 }, facts: { protein: 30 } } as const;
+    const { reply, today } = await editing({ "tofu, 30g": [{ kind: "food", foods: [TOFU] }, ambiguous] });
+
+    const replies = await reply("tofu, 30g");
+
+    expect(replies[0]!.buttons).toBeUndefined();
     expect(replies[0]!.text).toContain("left Paneer curry as it was");
     expect(await today()).toContain("Paneer curry");
   });

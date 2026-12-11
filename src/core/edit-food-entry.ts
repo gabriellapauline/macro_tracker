@@ -55,6 +55,7 @@ import {
   EDIT_EXPIRED,
   editPrompt,
   FOOD_ENTRY_NOT_FOUND,
+  foodNotUnderstood,
   nutritionNotUnderstood,
   portionNotUnderstood,
   TAP_EDIT_FIRST,
@@ -201,11 +202,16 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   if (ambiguous.length > 1) return [{ text: portionNotUnderstood(entry.name) }];
   // Two portions (or two nutrition fixes) would be applied one on top of the other: more likely misread than meant.
   const count = (kind: EditChange["kind"]) => changes.filter((c) => c.kind === kind).length;
-  if (count("portion") > 1 || count("nutrition") > 1 || count("food") > 1) return [{ text: portionNotUnderstood(entry.name) }];
+  if (count("portion") > 1 || count("nutrition") > 1) return [{ text: portionNotUnderstood(entry.name) }];
+  // Likewise two Food Corrections, and a portion for several new Foods, which would resize only the first.
+  const foods = changes.filter((c): c is Extract<EditChange, { kind: "food" }> => c.kind === "food");
+  if (foods.length > 1 || (foods[0] && foods[0].foods.length > 1 && count("portion") > 0)) {
+    return [{ text: foodNotUnderstood(entry.name) }];
+  }
   // The question previews the answer on the Food Entry as logged, which another portion or nutrition change would make untrue.
   // Nor does it make sense to ask about a Food Entry the same reply deletes.
   const deletesTapped = (c: PartChange) => c.kind === "delete" && c.target !== "named";
-  if (ambiguous.length === 1 && others.some((c) => c.kind === "portion" || c.kind === "nutrition" || deletesTapped(c))) {
+  if (ambiguous.length === 1 && others.some((c) => c.kind === "portion" || c.kind === "nutrition" || c.kind === "food" || deletesTapped(c))) {
     return [{ text: portionNotUnderstood(entry.name) }];
   }
 

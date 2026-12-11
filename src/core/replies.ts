@@ -221,6 +221,10 @@ export function portionNotUnderstood(foodEntryName: string): string {
   return `I couldn't work out a new portion from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "300g" or "half". If you meant to log a new meal, send it again.`;
 }
 
+export function foodNotUnderstood(foodEntryName: string): string {
+  return `I couldn't work out which food that was, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "it was tofu, not paneer", or one amount at a time.`;
+}
+
 export function nutritionNotUnderstood(foodEntryName: string): string {
   return `I couldn't work out the nutrition from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "30g protein" or "250 kcal".`;
 }

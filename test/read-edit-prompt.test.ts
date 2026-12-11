@@ -44,6 +44,7 @@ describe("the Edit prompt", () => {
     expect(READ_EDIT_SYSTEM).toContain("never a future Day");
     expect(READ_EDIT_SYSTEM).toContain("YYYY-MM-DD");
     expect(READ_EDIT_SYSTEM).toContain("keeps the quantity of the tapped Food Entry");
+    expect(READ_EDIT_SYSTEM).toContain("its servings and grams are for that quantity too");
   });
 
   it("names every kind of change", () => {
