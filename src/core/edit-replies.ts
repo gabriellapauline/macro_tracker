@@ -1,3 +1,5 @@
+import type { EditTarget } from "./model-port.ts";
+
 /**
  * Reads a User's reply to an Edit without the model, where that is cheap and
  * certain: deletions, simple ratios ("half", "2x"), and a new amount in the
@@ -5,11 +7,7 @@
  */
 
 /** What a reply to an Edit asks to delete. */
-export type DeleteRequest =
-  | { target: "foodEntry" }
-  | { target: "meal" }
-  /** Another Food Entry of the same Meal, named in the reply, e.g. "remove the coke". */
-  | { target: "named"; name: string };
+export type DeleteRequest = EditTarget;
 
 /** A new portion: the new quantity, and the factor the Macros and Calories scale by. */
 export type Portion = { quantity: string; scale: number };

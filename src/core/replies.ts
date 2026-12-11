@@ -184,6 +184,30 @@ export const EDIT_ALREADY_MADE = "I already made that change, so nothing changed
 export const EDIT_EXPIRED = "That edit has expired, so nothing changed. Tap Edit again to change the food.";
 export const TAP_EDIT_FIRST = "To change or delete a logged food, tap Edit under it first.";
 
+/** The kinds of change an Edit can ask for that the bot recognises but doesn't apply yet, with the label each is named by. */
+export const COMING_SOON_KINDS = {
+  food: "🔄 Food Correction",
+  preparation: "🍳 Preparation Correction",
+  note: "📝 Note",
+  add: "➕ Adding a food",
+  move: "📅 Moving to another day",
+} as const;
+
+/** An Edit asked for a kind of change that isn't built yet: nothing was changed. */
+export function editComingSoon(kinds: (keyof typeof COMING_SOON_KINDS)[]): string {
+  return [
+    "🚧 Coming soon, so I changed nothing:",
+    ...[...new Set(kinds)].map((kind) => `• ${COMING_SOON_KINDS[kind]}`),
+  ].join("\n");
+}
+
+/** An Edit asked for several changes at once, which isn't built yet: nothing was changed. */
+export const EDIT_ONE_CHANGE_AT_A_TIME = [
+  "☝️ One change at a time for now, so I changed nothing.",
+  "• Tap Edit and send the first change",
+  "• Then tap Edit again for the next",
+].join("\n");
+
 export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {
   return `Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;
 }

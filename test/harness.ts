@@ -4,13 +4,14 @@ import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
 import type { GovernmentDatabasePort, GovernmentFacts } from "../src/core/government-database-port.ts";
 import type {
+  EditChange,
+  EditReading,
   FoodEntryEstimate,
   LabelReading,
   MealImage,
   MealReading,
   ModelPort,
   OfficialFacts,
-  PortionReading,
 } from "../src/core/model-port.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
@@ -26,25 +27,31 @@ function reading(scripted: Script[string]): MealReading {
   return scripted.length === 0 ? { kind: "other" } : { kind: "meal", foodEntries: scripted };
 }
 
+/** What the fake model reads a reply to an Edit as: one change, several, or nothing usable. */
+export type ScriptedEdit = EditChange | EditChange[] | Extract<EditReading, { kind: "unclear" }>;
+
 /**
  * A fake model port that answers from a script keyed by the message text (a
  * photo's caption, or "" for a photo without one). It records every Meal it
- * is asked to split in `calls`. `portions` scripts readings of replies to an
- * Edit, keyed by the reply, `officialFacts` the web searches for Official Sources,
+ * is asked to split in `calls`. `edits` scripts how replies to an Edit are
+ * read (one change, several, or `{ kind: "unclear" }`), keyed by the reply,
+ * `officialFacts` the web searches for Official Sources,
  * and `labels` the readings of label photos, keyed by caption (a photo with no
- * scripted label is a photo of food). Every label read is recorded in `labelReads`.
+ * scripted label is a photo of food). Every label read is recorded in `labelReads`, every Edit read in `editReads`.
  */
 export function scriptedModel(
   script: Script,
-  portions: Record<string, PortionReading> = {},
+  edits: Record<string, ScriptedEdit> = {},
   officialFacts: FakeOfficialFacts = fakeOfficialFacts({}),
   labels: Record<string, LabelReading> = {},
 ) {
   const calls: Parameters<ModelPort["splitMeal"]>[0][] = [];
   const labelReads: Parameters<ModelPort["readLabel"]>[0][] = [];
-  const model: ModelPort & { calls: typeof calls; labelReads: typeof labelReads } = {
+  const editReads: Parameters<ModelPort["readEdit"]>[0][] = [];
+  const model: ModelPort & { calls: typeof calls; labelReads: typeof labelReads; editReads: typeof editReads } = {
     calls,
     labelReads,
+    editReads,
     async readLabel(input) {
       labelReads.push(input);
       return labels[input.text] ?? null;
@@ -55,10 +62,12 @@ export function scriptedModel(
       if (!scripted) throw new Error(`No scripted answer for: ${input.text}`);
       return reading(scripted);
     },
-    async readPortion({ reply }) {
-      const reading = portions[reply];
-      if (!reading) throw new Error(`No scripted portion reading for: ${reply}`);
-      return reading;
+    async readEdit(input) {
+      editReads.push(input);
+      const scripted = edits[input.text];
+      if (!scripted) throw new Error(`No scripted Edit reading for: ${input.text}`);
+      if (Array.isArray(scripted)) return { kind: "changes", changes: scripted };
+      return scripted.kind === "unclear" ? scripted : { kind: "changes", changes: [scripted] };
     },
     findOfficialFacts: officialFacts.find,
   };

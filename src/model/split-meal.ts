@@ -3,40 +3,41 @@ import type { MealReading } from "../core/model-port.ts";
 
 /** Prompt and output shape for splitting a Meal, shared by every model provider. */
 
+/** One Food Entry as the model estimates it. An Edit that adds Foods reads them the same way. */
+export const FoodEntryOutput = z.object({
+  name: z.string().describe("Food name, title case, e.g. 'Chicken rice'"),
+  quantity: z.string().describe("Quantity as eaten, e.g. '1 plate', '330 ml', '2 large'"),
+  protein: z.number().describe("Grams of protein"),
+  carbohydrate: z.number().describe("Grams of carbohydrate"),
+  fat: z.number().describe("Grams of fat"),
+  calories: z.number().nullable().describe("Calories in kcal, or null if unsure"),
+  kind: z
+    .enum(["generic", "branded", "restaurant"])
+    .describe("branded: a packaged product of a named brand; restaurant: a named chain's menu item; generic: anything else"),
+  servings: z
+    .number()
+    .describe("How many items as sold were eaten (burgers, cans, bars, packs), e.g. 2 or 0.5. For generic Foods, how many of the Food's usual unit (2 for two eggs, 1 for a bowl or when no number is given)"),
+  grams: z
+    .number()
+    .nullable()
+    .describe("For a generic single-ingredient Food: the total weight in grams of the quantity eaten (e.g. 182 for one medium apple, 100 for two eggs). Null for composite dishes, or if unsure. For a branded or packaged item, only when the message states its weight (e.g. 50 for '50 g of Brand granola'); null when it just counts items ('2 bars')."),
+  typicalServingGrams: z
+    .number()
+    .nullable()
+    .describe("For a generic single-ingredient Food: the weight in grams of ONE typical serving or item of it (e.g. 50 for one egg, 182 for one apple, 150 for one serving of cooked rice), whether or not the message states a weight. Null for composite dishes, branded or restaurant items."),
+  assumption: z
+    .string()
+    .nullable()
+    .describe("For a photo: the main assumption behind this estimate, e.g. 'assumed 1 standard hawker plate'. Null for text."),
+});
+
 export const MealEstimate = z.object({
   intent: z
     .enum(["meal", "question", "other"])
     .describe(
       "meal: the person says or shows what they ate; question: they ask about the nutrition of a food; other: anything else (greetings, chat, requests unrelated to food nutrition)",
     ),
-  foodEntries: z.array(
-    z.object({
-      name: z.string().describe("Food name, title case, e.g. 'Chicken rice'"),
-      quantity: z.string().describe("Quantity as eaten, e.g. '1 plate', '330 ml', '2 large'"),
-      protein: z.number().describe("Grams of protein"),
-      carbohydrate: z.number().describe("Grams of carbohydrate"),
-      fat: z.number().describe("Grams of fat"),
-      calories: z.number().nullable().describe("Calories in kcal, or null if unsure"),
-      kind: z
-        .enum(["generic", "branded", "restaurant"])
-        .describe("branded: a packaged product of a named brand; restaurant: a named chain's menu item; generic: anything else"),
-      servings: z
-        .number()
-        .describe("How many items as sold were eaten (burgers, cans, bars, packs), e.g. 2 or 0.5. For generic Foods, how many of the Food's usual unit (2 for two eggs, 1 for a bowl or when no number is given)"),
-      grams: z
-        .number()
-        .nullable()
-        .describe("For a generic single-ingredient Food: the total weight in grams of the quantity eaten (e.g. 182 for one medium apple, 100 for two eggs). Null for composite dishes, or if unsure. For a branded or packaged item, only when the message states its weight (e.g. 50 for '50 g of Brand granola'); null when it just counts items ('2 bars')."),
-      typicalServingGrams: z
-        .number()
-        .nullable()
-        .describe("For a generic single-ingredient Food: the weight in grams of ONE typical serving or item of it (e.g. 50 for one egg, 182 for one apple, 150 for one serving of cooked rice), whether or not the message states a weight. Null for composite dishes, branded or restaurant items."),
-      assumption: z
-        .string()
-        .nullable()
-        .describe("For a photo: the main assumption behind this estimate, e.g. 'assumed 1 standard hawker plate'. Null for text."),
-    }),
-  ),
+  foodEntries: z.array(FoodEntryOutput),
 });
 
 export const SPLIT_MEAL_SYSTEM = `You estimate the nutrition of food a person in Singapore says they ate.

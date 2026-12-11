@@ -1,6 +1,6 @@
 import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import type { LabelReading, MealReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
+import type { LabelReading, MealReading, EditReading, ModelPort, OfficialFacts } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
   OfficialFactsAnswer,
@@ -10,7 +10,7 @@ import {
   withCitations,
 } from "./official-facts.ts";
 import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
-import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
+import { EditOutput, editPrompt, READ_EDIT_SYSTEM, toEditReading } from "./read-edit.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
 /** Stable and free on the Gemini API free tier, where Google may use inputs to improve its products. */
@@ -28,7 +28,7 @@ export const DEFAULT_SEARCH_MODEL = MODEL;
 const mealEstimateJsonSchema = z.toJSONSchema(MealEstimate);
 const officialFactsJsonSchema = z.toJSONSchema(OfficialFactsAnswer);
 const labelAnswerJsonSchema = z.toJSONSchema(LabelAnswer);
-const portionOutputJsonSchema = z.toJSONSchema(PortionOutput);
+const editOutputJsonSchema = z.toJSONSchema(EditOutput);
 
 export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
   const ai = new GoogleGenAI({ apiKey });
@@ -142,24 +142,24 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       return parsed.success ? toLabelReading(parsed.data) : null;
     },
 
-    async readPortion(input): Promise<PortionReading> {
+    async readEdit(input): Promise<EditReading> {
       const response = await ai.models.generateContent({
         model: MODEL,
-        contents: portionPrompt(input),
+        contents: editPrompt(input),
         config: {
-          systemInstruction: READ_PORTION_SYSTEM,
+          systemInstruction: READ_EDIT_SYSTEM,
           responseMimeType: "application/json",
-          responseJsonSchema: portionOutputJsonSchema,
+          responseJsonSchema: editOutputJsonSchema,
         },
       });
       // Changing nothing is the safe answer when the model won't say, or says something malformed.
       let parsed;
       try {
-        parsed = PortionOutput.safeParse(JSON.parse(response.text ?? ""));
+        parsed = EditOutput.safeParse(JSON.parse(response.text ?? ""));
       } catch {
         return { kind: "unclear" };
       }
-      return parsed.success ? toPortionReading(parsed.data) : { kind: "unclear" };
+      return parsed.success ? toEditReading(parsed.data) : { kind: "unclear" };
     },
   };
 }

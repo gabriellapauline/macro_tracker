@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Reply } from "../src/core/bot.ts";
-import type { LabelReading, PortionReading } from "../src/core/model-port.ts";
+import type { LabelReading } from "../src/core/model-port.ts";
 import { referenceOf } from "../src/core/nutrition-corrections.ts";
-import { buttonTap, createTestBot, privatePhoto, privateText, scriptedModel, type Script } from "./harness.ts";
+import { buttonTap, createTestBot, privatePhoto, privateText, scriptedModel, type Script, type ScriptedEdit } from "./harness.ts";
 
 const photo = { data: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: "image/jpeg" } as const;
 const DAY4 = new Date("2026-12-04T04:00:00Z");
@@ -41,9 +41,9 @@ const theLabel: LabelReading = {
   calories: 200,
 };
 
-const FIX_PROTEIN: PortionReading = { kind: "nutrition", facts: { protein: 30 } };
+const FIX_PROTEIN: ScriptedEdit = { kind: "nutrition", facts: { protein: 30 } };
 
-async function setup(portions: Record<string, PortionReading> = {}, labels: Record<string, LabelReading> = {}) {
+async function setup(portions: Record<string, ScriptedEdit> = {}, labels: Record<string, LabelReading> = {}) {
   const model = scriptedModel(SCRIPT, portions, undefined, labels);
   const bot = await createTestBot(SCRIPT, model);
   return { bot, model };
@@ -129,7 +129,7 @@ describe("a typed Nutrition Correction", () => {
 });
 
 describe("a reply that could be either kind of correction", () => {
-  const ambiguous: PortionReading = {
+  const ambiguous: ScriptedEdit = {
     kind: "ambiguous",
     portion: { quantity: "30 g", scale: 0.5 },
     facts: { protein: 30 },
@@ -373,7 +373,7 @@ describe("review fixes", () => {
   };
   const granolaLabel: LabelReading = { ...theLabel, product: "Granola", serving: "40 g", servingSize: 40, protein: 4, carbohydrate: 28, fat: 8, calories: 200 };
 
-  async function bot(portions: Record<string, PortionReading> = {}, labels: Record<string, LabelReading> = {}) {
+  async function bot(portions: Record<string, ScriptedEdit> = {}, labels: Record<string, LabelReading> = {}) {
     return createTestBot(script, scriptedModel(script, portions, undefined, labels));
   }
   async function editFirst(b: Awaited<ReturnType<typeof bot>>, text: string, at = DAY4) {
