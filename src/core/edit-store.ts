@@ -245,14 +245,19 @@ export async function moveMeal(tx: Queryable, userId: number, mealId: string, da
  * the time the old one was received. False if the Food Entry isn't the User's.
  */
 export async function moveFoodEntry(tx: Queryable, userId: number, id: string, day: string): Promise<boolean> {
-  const { rows } = await tx.query<{ id: string }>(
+  const { rows } = await tx.query<{ id: string; old_meal_id: string }>(
     `INSERT INTO meals (user_id, day, received_at)
      SELECT m.user_id, $3, m.received_at FROM meals m JOIN food_entries f ON f.meal_id = m.id
       WHERE f.id = $1 AND m.user_id = $2
-     RETURNING id::text`,
+     RETURNING id::text, (SELECT meal_id::text FROM food_entries WHERE id = $1) AS old_meal_id`,
     [id, userId, day],
   );
   if (!rows[0]) return false;
   const moved = await tx.query(`UPDATE food_entries SET meal_id = $2, position = 0 WHERE id = $1 RETURNING id`, [id, rows[0].id]);
-  return moved.rows.length > 0;
+  if (moved.rows.length === 0) return false;
+  // Never leave an empty Meal behind, even if its other Food Entries went meanwhile.
+  await tx.query(`DELETE FROM meals m WHERE m.id = $1 AND NOT EXISTS (SELECT 1 FROM food_entries f WHERE f.meal_id = m.id)`, [
+    rows[0].old_meal_id,
+  ]);
+  return true;
 }
