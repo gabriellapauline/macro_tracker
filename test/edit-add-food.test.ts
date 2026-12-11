@@ -180,17 +180,28 @@ describe("adding a forgotten Food in an Edit", () => {
     expect(reply!.buttons!.map((row) => row[0]!.text)).toContain("Edit Coke Zero");
   });
 
-  it("is the Food a later named change means when it has the same name as an existing Food Entry", async () => {
-    const zero = { ...coke, name: "Coke Zero", calories: 2, carbohydrate: 0 };
+  it("deletes the logged Food, not the one it just added, in \"replace the coke zero with a bigger coke zero\"", async () => {
+    const bigger = { ...coke, name: "Coke Zero", quantity: "500 ml", calories: 3, carbohydrate: 0 };
     const s = await setup({
-      "another coke zero, then remove the coke zero": [{ kind: "delete", target: "named", name: "coke zero" }, add(zero)],
+      "replace the coke zero with a bigger one": [add(bigger), { kind: "delete", target: "named", name: "coke zero" }],
     });
 
-    const [reply] = await edit(s, 0, "another coke zero, then remove the coke zero");
+    const [reply] = await edit(s, 0, "replace the coke zero with a bigger one");
 
-    // The just-added one is removed; the logged one stays.
-    expect(reply!.text).toContain("Day total: 30p 80c 20f · 602 kcal");
+    expect(reply!.text).toContain("Day total: 30p 80c 20f · 603 kcal");
     const [today] = await s.bot.handle(privateText(111, "/today"), later(3));
-    expect(today!.text).toContain("330 ml");
+    expect(today!.text).toContain("Coke Zero (500 ml)");
+    expect(today!.text).not.toContain("330 ml");
+  });
+
+  it("reserves room for the totals of every Day the Edit touches", async () => {
+    const foods = Array.from({ length: 27 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(10)}${i}` }));
+    const s = await setup({
+      "lots yesterday": [add(...foods), { kind: "move", target: "meal", day: "2026-12-03" }],
+    });
+
+    const [reply] = await edit(s, 0, "lots yesterday");
+
+    expect(reply!.text.length).toBeLessThanOrEqual(4096);
   });
 });

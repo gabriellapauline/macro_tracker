@@ -41,7 +41,7 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
     }
     let target = entry!;
     if (change.target === "named") {
-      const matches = entriesNamedInEdit(ctx, change.name);
+      const matches = entriesNamedInEdit(ctx, change.name, "logged");
       if (matches.length === 0) return { refused: `I couldn't find "${shorten(change.name, 30)}" in that meal` };
       if (matches.length > 1) return { refused: `More than one food in that meal matches "${shorten(change.name, 30)}"` };
       target = matches[0]!;

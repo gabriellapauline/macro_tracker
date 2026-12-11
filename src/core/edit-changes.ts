@@ -108,12 +108,16 @@ export type EditContext = {
  * just been talking about. Only for the same name: a partial match ("rice" for
  * "Chicken rice" and an added "Fried rice") stays ambiguous, so a swap never
  * removes the Food it just added. Ties between several added ones stay ambiguous.
+ *
+ * `prefer` is the side the User means: a move means what was just added ("also
+ * had a coke yesterday"), a delete means what was already logged ("replace the
+ * coke with a bigger coke" must not remove the new one).
  */
-export function entriesNamedInEdit(ctx: EditContext, name: string): StoredFoodEntry[] {
+export function entriesNamedInEdit(ctx: EditContext, name: string, prefer: "added" | "logged" = "added"): StoredFoodEntry[] {
   const matches = entriesNamed(ctx.meal, name);
   const sameName = matches.every((e) => plain(e.name) === plain(name));
-  const fresh = matches.filter((e) => ctx.added.has(e.id));
-  return sameName && fresh.length > 0 ? fresh : matches;
+  const preferred = matches.filter((e) => ctx.added.has(e.id) === (prefer === "added"));
+  return sameName && preferred.length > 0 ? preferred : matches;
 }
 
 /** The tapped Food Entry as the Edit leaves it so far. */
@@ -158,7 +162,9 @@ export async function planChanges(handlers: Handlers, ctx: EditContext, changes:
     parts.push({ ...planned, label });
   }
   // The one reply must fit Telegram's limit with the Day totals after it; found out now, as a reply refused after writing leaves the User unconfirmed.
-  if (parts.map((p) => p.bullet).join("\n").length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) {
+  // Each Day touched gets a total and Budget lines, longer when the Day is named.
+  const days = new Set(parts.flatMap((p) => p.days)).size;
+  if (parts.map((p) => p.bullet).join("\n").length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE * Math.max(days, 1) * (days > 1 ? 2 : 1)) {
     return { failure: editFailed("the reply", TOO_MANY_FOODS_REASON) };
   }
   return { parts };
