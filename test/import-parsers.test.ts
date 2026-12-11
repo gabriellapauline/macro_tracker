@@ -87,10 +87,10 @@ describe("import parsers", () => {
 
   it("keeps unnamed rows as separate foods, and refuses decimal commas rather than misreading them", () => {
     const parsed = parseImport(
-      'date,food,quantity,protein,carbs,fat,calories\n2026-12-01,,1,6,1,5,73\n2026-12-01,,1,2,1,1,25\n2026-12-01,Egg,1,"12,5",1,5,73\n2026-12-01,Oil,1,0,0,"1,234",50\n',
+      'date,food,quantity,protein,carbs,fat,calories\n2026-12-01,,1,6,1,5,73\n2026-12-01,,1,2,1,1,25\n2026-12-01,Egg,1,"12,5",1,5,73\n2026-12-01,Oil,1,0,0,1,"1,234"\n',
     )!;
     expect(parsed.foodEntries.map((e) => e.name)).toEqual(["Unnamed food", "Unnamed food", "Oil"]);
-    expect(parsed.foodEntries[2]!.fat).toBe(1234);
+    expect(parsed.foodEntries[2]!.calories).toBe(1234);
     expect(parsed.skippedRows).toBe(1);
   });
 

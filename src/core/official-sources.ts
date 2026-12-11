@@ -5,7 +5,8 @@ import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts"
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
-import { caloriesFromMacros, type Macros } from "./nutrition.ts";
+import { safeUrl } from "./sanitize.ts";
+import { caloriesFromMacros, type Macros, withinCaps } from "./nutrition.ts";
 import { applyNutritionCorrections } from "./nutrition-corrections.ts";
 
 /** No single Food Entry weighs more than this; a model saying otherwise has misread the quantity (e.g. kg as g). */
@@ -35,9 +36,13 @@ export async function resolveFoodEntries(
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
   const names = new Map<string, string>();
+  const searchable = new Map<string, FoodEntryEstimate>();
   for (const estimate of estimates) {
     const key = keyOf(estimate.name);
-    if (canHaveOfficialSource(estimate) && key !== "" && !names.has(key)) names.set(key, estimate.name);
+    if (canHaveOfficialSource(estimate) && key !== "" && !names.has(key)) {
+      names.set(key, estimate.name);
+      searchable.set(key, estimate);
+    }
   }
   await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name))));
   // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
@@ -50,7 +55,8 @@ export async function resolveFoodEntries(
   await Promise.all(
     toSearch.slice(0, MAX_SEARCHES_PER_MEAL).map(async ([key, name]) => {
       const facts = await search(model, name);
-      if (!facts) return;
+      // A search result is untrusted: facts far from the model's own Estimate are refused, and never stored for every User.
+      if (!facts || !isCredibleSearch(facts, searchable.get(key)!)) return;
       // Stored either way, since they are a brand's own facts; but a search can
       // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
       // stand in for the one eaten.
@@ -221,9 +227,15 @@ function isSameFacts(source: OfficialSource, facts: OfficialFacts): boolean {
   );
 }
 
+/** Real numbers within the plausibility caps, and a plain https link. */
 function isPlausible(facts: OfficialFacts): boolean {
-  const values = [facts.protein, facts.carbohydrate, facts.fat, facts.calories ?? 0];
-  return values.every((v) => Number.isFinite(v) && v >= 0) && /^https?:\/\//i.test(facts.url);
+  return withinCaps(facts) && safeUrl(facts.url) !== null;
+}
+
+/** A brand's per serving Calories must be credible against the model's Estimate for one serving. */
+function isCredibleSearch(facts: OfficialFacts, estimate: FoodEntryEstimate): boolean {
+  const servings = servingsOf(estimate) ?? 1;
+  return isCredible(facts.calories ?? caloriesFromMacros(facts), estimateCalories(estimate) / servings);
 }
 
 /** The weight the User stated, when there is a usable one. */

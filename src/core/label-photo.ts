@@ -13,6 +13,7 @@ import { readPastDay } from "./past-days.ts";
 import { editButton, withDayTotal } from "./edit-food-entry.ts";
 import { clearPendingEdit, findFoodEntry, replaceFoodEntry, type StoredFoodEntry } from "./edit-store.ts";
 import { clearCorrectionChoice, referenceOf } from "./nutrition-corrections.ts";
+import { sanitizeName } from "./sanitize.ts";
 import { ensureUser } from "./users.ts";
 import {
   FOOD_ENTRY_NOT_FOUND,
@@ -127,11 +128,13 @@ export async function continueLabel(
   if (nameWords(text).length === 0) return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
   if (text.length > MAX_NAME_LENGTH) return [{ text: LABEL_NAME_TOO_LONG, buttons: [[labelNameButton()]] }];
 
+  const name = sanitizeName(text);
+  if (nameWords(name).length === 0) return [{ text: LABEL_NAME_PROMPT, buttons: [[labelNameButton()]] }];
   const taken = await takePendingLabel(db, message.userId);
   if (!taken) return null;
   const correcting = await entryToFix(db, message.userId, taken.foodEntryId);
   if (correcting === "gone") return [{ text: FOOD_ENTRY_NOT_FOUND }];
-  return logLabel(deps, { userId: message.userId, reading: taken.reading, name: text, daysAgo: taken.daysAgo, now: message.now, correcting });
+  return logLabel(deps, { userId: message.userId, reading: taken.reading, name, daysAgo: taken.daysAgo, now: message.now, correcting });
 }
 
 /** The Food Entry a label sent as a correction fixes; undefined for a label that is a new Meal, "gone" if it was deleted since. */
@@ -315,6 +318,23 @@ function isBlank(reading: LabelReading): boolean {
   return reading.protein === 0 && reading.carbohydrate === 0 && reading.fat === 0 && reading.calories === null;
 }
 
+/** How far a label's Calories may be from 4/4/9, as a share of the 4/4/9 figure; real labels round and use their own conversion factors. */
+const ATWATER_TOLERANCE = 0.2;
+/** Calories of slack on top of the tolerance, so a label of a few Calories isn't refused for rounding. */
+const ATWATER_SLACK = 10;
+
+/**
+ * Within the plausibility caps, and with Calories that add up: within about 20% of 4·protein + 4·carbohydrate + 9·fat,
+ * moved by what the label explains. Fibre and sugar alcohols count for fewer Calories than the carbohydrate they sit in
+ * (so Calories may be lower by up to 4 each per gram), and alcohol adds 7 per gram that no Macro carries.
+ * A label that doesn't state them gets the plain tolerance.
+ */
 function isPlausibleReading(reading: LabelReading): boolean {
-  return isPlausible(labelEntry(reading, ""));
+  if (!isPlausible(labelEntry(reading, ""))) return false;
+  if (reading.calories === null) return true;
+  const base = caloriesFromMacros(reading);
+  const lowest = base - 4 * ((reading.fibre ?? 0) + (reading.sugarAlcohol ?? 0));
+  const highest = base + 7 * (reading.alcohol ?? 0);
+  const slack = ATWATER_TOLERANCE * base + ATWATER_SLACK;
+  return reading.calories >= Math.max(0, lowest) - slack && reading.calories <= highest + slack;
 }

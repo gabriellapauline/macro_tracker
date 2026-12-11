@@ -1,6 +1,8 @@
 import type { Db } from "../db/db.ts";
 import type { GovernmentDatabasePort, GovernmentFacts } from "./government-database-port.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource, type StoredKind } from "./knowledge-store.ts";
+import { withinCaps } from "./nutrition.ts";
+import { safeUrl, sanitizeName } from "./sanitize.ts";
 import { preferredSource } from "./source-preference.ts";
 
 /** At most this many Foods per Meal are looked up in a database; the rest stay Estimates. USDA's key has a rate limit shared by every User. */
@@ -54,7 +56,7 @@ export async function governmentSource(
       calories: best.calories,
       url: best.url,
       retrievedAt,
-      entryName: best.description,
+      entryName: sanitizeName(best.description),
       nearMatch: best.nearMatch ?? false,
       portion: best.portion ?? null,
     });
@@ -82,6 +84,5 @@ async function lookUp(port: GovernmentDatabasePort, name: string): Promise<Gover
 }
 
 function isPlausible(facts: GovernmentFacts): boolean {
-  const values = [facts.protein, facts.carbohydrate, facts.fat, facts.calories ?? 0];
-  return values.every((v) => Number.isFinite(v) && v >= 0) && /^https?:\/\//i.test(facts.url);
+  return withinCaps(facts) && safeUrl(facts.url) !== null;
 }

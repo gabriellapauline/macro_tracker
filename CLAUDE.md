@@ -1,5 +1,9 @@
 # macro_tracker
 
+## Security
+
+Model inputs and outputs are untrusted: sanitize, escape and cap them. Read `docs/security.md` before adding anything that reads a web page, photo, file or model output, or shows text to a User.
+
 ## Agent skills
 
 ### Issue tracker

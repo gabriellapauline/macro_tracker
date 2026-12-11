@@ -9,6 +9,8 @@ import {
   IMPORT_HOW_TO,
   IMPORT_NOT_CSV,
   IMPORT_TOO_BIG,
+  IMPORT_TOO_MANY_ROWS,
+  MAX_IMPORT_ROWS,
   IMPORT_UNREADABLE_ROWS,
   IMPORT_UNRECOGNISED,
   IMPORT_YES,
@@ -56,6 +58,13 @@ function decodeText(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
+/** The data rows of a CSV text: its lines but the header and any blank ones. Quoted line breaks count too, which only errs towards refusing. */
+function countRows(text: string): number {
+  let lines = 0;
+  for (const line of text.split(/\r\n|\r|\n/)) if (line.trim() !== "") lines++;
+  return Math.max(0, lines - 1);
+}
+
 const looksLikeCsv = (d: ImportDocument) =>
   /\.(csv|txt)$/i.test(d.fileName) || /^text\/(csv|plain)$/i.test(d.mimeType ?? "");
 
@@ -77,6 +86,7 @@ export async function importDocument(
   } catch {
     return [IMPORT_UNRECOGNISED];
   }
+  if (countRows(text) > MAX_IMPORT_ROWS) return [IMPORT_TOO_MANY_ROWS];
   const parsed = parseImport(text);
   if (!parsed) return [IMPORT_UNRECOGNISED];
   if (parsed.foodEntries.length === 0 && parsed.dayTargets.length === 0) {
