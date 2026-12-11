@@ -43,7 +43,7 @@ _Avoid_: Migrated, legacy
 ### Logging
 
 **Meal**:
-Everything a User reports eating in one message.
+Food Entries a User reports as eaten together, first reported in one message. It belongs to one Day.
 _Avoid_: Log, message, entry
 
 **Food Entry**:
@@ -52,11 +52,26 @@ _Avoid_: Item, line, log entry
 
 ### Corrections
 
+**Edit**:
+A User's reply to a Food Entry's Edit button, making one or more changes to that Food Entry or its Meal.
+_Avoid_: Amendment, update
+
 **Portion Correction**:
 A User's fix to the quantity of a Food Entry. The Food's Nutrition Facts are not touched.
 
 **Nutrition Correction**:
 A User's typed fix to a Food's Nutrition Facts. It applies only to that User's future Food Entries, until an Official Source newer than it appears. A fix given as a label photo is an Official Source instead.
+
+**Food Correction**:
+A User's fix to which Food a Food Entry is ("it was tofu, not paneer"). It changes that Food Entry only, and nothing the User logs later.
+_Avoid_: Re-identify, swap
+
+**Preparation Correction**:
+A User's fix to how a Food was made or served ("fried in a lot of oil", "no rice"), which changes that Food Entry's Macros and Calories. The result is an Estimate, even when the Food Entry had an Official Source.
+
+**Note**:
+A User's remark on a Food Entry that changes none of its numbers ("it was for lunch").
+_Avoid_: Comment, memo
 
 ### Days and targets
 
