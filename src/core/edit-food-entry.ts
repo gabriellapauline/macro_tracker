@@ -200,8 +200,11 @@ async function isResentEdit(db: Db, message: EditMessage): Promise<boolean> {
   return Math.abs(message.now.getTime() - last.receivedAt.getTime()) <= EDIT_WINDOW_MS;
 }
 
-/** Kinds of change that are recognised but not applied yet. */
-const NOT_BUILT = new Set<EditChange["kind"]>(["food", "preparation", "note", "add", "move"]);
+type NotBuilt = keyof typeof COMING_SOON_KINDS;
+
+function isNotBuilt(kind: EditChange["kind"]): kind is NotBuilt {
+  return Object.hasOwn(COMING_SOON_KINDS, kind);
+}
 
 /**
  * Reads the Edit with one model call, then applies what it asks for. Only one
@@ -212,7 +215,7 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   if (reading.kind === "unclear") return [{ text: portionNotUnderstood(entry.name) }];
 
   const { changes } = reading;
-  const notBuilt = changes.flatMap((c) => (c.kind in COMING_SOON_KINDS ? [c.kind as keyof typeof COMING_SOON_KINDS] : []));
+  const notBuilt = changes.map((c) => c.kind).filter(isNotBuilt);
   if (notBuilt.length > 0) return [{ text: editComingSoon(notBuilt) }];
   if (changes.length > 1) return [{ text: EDIT_ONE_CHANGE_AT_A_TIME }];
   return applyChange(deps, message, entry, changes[0]!);
@@ -232,7 +235,7 @@ async function applyChange(deps: Deps, message: EditMessage, entry: StoredFoodEn
       return askWhichCorrection(deps, message, entry, change);
     default:
       // The kinds that aren't built yet were answered before this.
-      return [{ text: editComingSoon([change.kind as keyof typeof COMING_SOON_KINDS]) }];
+      return [{ text: editComingSoon([change.kind]) }];
   }
 }
 
