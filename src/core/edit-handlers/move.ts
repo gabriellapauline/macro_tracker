@@ -1,6 +1,5 @@
 import { addDays, dayOf } from "../days.ts";
-import { type EditContext, type Handler } from "../edit-changes.ts";
-import { entriesNamed } from "../edit-replies.ts";
+import { type EditContext, entriesNamedInEdit, type Handler } from "../edit-changes.ts";
 import { moveFoodEntry, moveMeal, type StoredFoodEntry } from "../edit-store.ts";
 import type { EditTarget } from "../model-port.ts";
 import { formatDay, shorten } from "../replies.ts";
@@ -14,11 +13,9 @@ function isRealDay(day: string): boolean {
 /** The earliest Day a move may go to: an earlier one is almost certainly a misread year. */
 const EARLIEST_DAY = "2000-01-01";
 
-/** The Food Entry a named move means. One this Edit adds wins over a same-named one already logged. */
+/** The Food Entry a named move means. One this Edit adds wins over a same-named one already logged (see entriesNamedInEdit). */
 function namedEntry(ctx: EditContext, name: string): StoredFoodEntry | { refused: string } {
-  const matches = entriesNamed(ctx.meal, name);
-  const added = matches.filter((e) => ctx.added.has(e.id));
-  const candidates = added.length > 0 ? added : matches;
+  const candidates = entriesNamedInEdit(ctx, name);
   if (candidates.length === 0) return { refused: `I couldn't find "${shorten(name, 30)}" in that meal` };
   if (candidates.length > 1) return { refused: `More than one food in that meal matches "${shorten(name, 30)}"` };
   return candidates[0]!;

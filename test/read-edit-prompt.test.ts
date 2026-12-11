@@ -53,6 +53,10 @@ describe("the Edit prompt", () => {
     }
   });
 
+  it("puts every added Food in one add change", () => {
+    expect(READ_EDIT_SYSTEM).toContain("Put every Food the reply adds in one add change");
+  });
+
   it("turns a Day phrase into a move, however many other changes the reply makes", () => {
     expect(READ_EDIT_SYSTEM).toContain("Any Day the reply names");
     expect(READ_EDIT_SYSTEM).toContain("never drop it");

@@ -2,11 +2,13 @@ import type { Db, Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
+import { entriesNamed, plain } from "./edit-replies.ts";
 import type { StoredFoodEntry } from "./edit-store.ts";
+import { DAY_TOTAL_RESERVE } from "./log-food-entries.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { dayTotal } from "./meal-store.ts";
 import type { EditChange, ModelPort } from "./model-port.ts";
-import { dayTotalLine, editButtonLabel, editFailed, formatDay } from "./replies.ts";
+import { dayTotalLine, editButtonLabel, editFailed, formatDay, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
 /**
@@ -96,6 +98,22 @@ export type EditContext = {
   added: Set<string>;
 };
 
+/**
+ * The Food Entries of the Meal that a name in the Edit means. When a Food this
+ * same Edit adds has the same name as one already logged ("also had a coke zero"
+ * in a Meal with a Coke Zero), `prefer` says which is meant: a move means what was
+ * just added ("also had a coke yesterday"), a delete means what was already logged
+ * ("replace the coke with a bigger coke" must not remove the new one). Only for the
+ * same name: a partial match ("rice" for "Chicken rice" and an added "Fried rice")
+ * stays ambiguous, as do ties between several entries on the preferred side.
+ */
+export function entriesNamedInEdit(ctx: EditContext, name: string, prefer: "added" | "logged" = "added"): StoredFoodEntry[] {
+  const matches = entriesNamed(ctx.meal, name);
+  const sameName = matches.every((e) => plain(e.name) === plain(name));
+  const preferred = matches.filter((e) => ctx.added.has(e.id) === (prefer === "added"));
+  return sameName && preferred.length > 0 ? preferred : matches;
+}
+
 /** The tapped Food Entry as the Edit leaves it so far. */
 export function tappedEntry(ctx: EditContext): StoredFoodEntry {
   return ctx.meal.find((e) => e.id === ctx.tappedId)!;
@@ -137,7 +155,21 @@ export async function planChanges(handlers: Handlers, ctx: EditContext, changes:
     if ("refused" in planned) return { failure: editFailed(label, planned.refused) };
     parts.push({ ...planned, label });
   }
+  // The one reply must fit Telegram's limit with each Day's total and Budget lines after it (longer when Days are named);
+  // found out now, as a reply refused after writing leaves the User unconfirmed.
+  const days = new Set(parts.flatMap((p) => p.days)).size;
+  if (parts.map((p) => p.bullet).join("\n").length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE * Math.max(days, 1) * (days > 1 ? 2 : 1)) {
+    return { failure: editFailed("the reply", "it would be too long to send, so send fewer changes at once") };
+  }
   return { parts };
+}
+
+/** One add change for all the Foods the changes add, so they share a lookup (and its search cap). */
+export function mergeAdds<C extends EditChange>(changes: C[]): C[] {
+  const adds = changes.filter((c): c is Extract<C, { kind: "add" }> => c.kind === "add");
+  if (adds.length < 2) return changes;
+  const merged = { kind: "add", foodEntries: adds.flatMap((a) => a.foodEntries) } as unknown as C;
+  return [...changes.filter((c) => c.kind !== "add"), merged];
 }
 
 /** A write that couldn't be done. Thrown inside the Edit's transaction, so it rolls back. */

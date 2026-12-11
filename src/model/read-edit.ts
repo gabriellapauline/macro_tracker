@@ -52,7 +52,7 @@ The kinds of change:
 - preparation: a Preparation Correction, a change to how the food was made or served ("fried in a lot of oil", "no rice", "less sugar"). Re-estimate the Food Entry's protein, carbohydrate, fat and calories in this answer, starting from the Food Entry's current numbers and changing only what the correction changes. Give the new totals for the whole Food Entry, and the correction in a few words as wording.
 - note: a remark that changes no numbers ("it was for lunch"). Give it as wording.
 - delete: remove the tapped Food Entry (target foodEntry), the whole Meal (target meal), or another Food Entry of the Meal that the reply names (target named, with its name as the reply says it).
-- add: Foods the person forgot to log ("also had a coke"). Estimate each as you would for a new Meal.
+- add: Foods the person forgot to log ("also had a coke"). Estimate each as you would for a new Meal. Put every Food the reply adds in one add change, never one add change per Food.
 - move: the food was eaten on another Day. Give the Day as YYYY-MM-DD, worked out from Today; it is today or a past Day, never a future Day. The target is the whole Meal (meal), the tapped Food Entry (foodEntry) or a Food Entry that the reply names (named).
 Any Day the reply names ("yesterday", "on Monday", "last Friday") is a move, whatever else the reply asks for: never drop it.
   - "this was yesterday" is a move of the whole Meal (target meal).

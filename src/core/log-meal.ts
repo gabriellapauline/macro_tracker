@@ -13,7 +13,7 @@ import { NO_FOOD_FOUND, NO_FOOD_IN_PHOTO, OTHER_HINT, SEVERAL_DAYS, TOO_MANY_FOO
  * many (about 100). Refusing before saving means a rejected reply can't leave
  * a Meal logged that the User then sends again.
  */
-const MAX_FOOD_ENTRIES = 50;
+export const MAX_FOOD_ENTRIES = 50;
 
 /** Turns a Meal, described in text or shown in a photo, into logged Food Entries and a reply. */
 export async function logMeal(

@@ -66,6 +66,11 @@ function labelPhotoCitation(entry: FoodEntry, timeZone: string): string | null {
   return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
 }
 
+/** ➕ A forgotten Food added to the Meal by an Edit: its Macros, Calories and where they come from. */
+export function foodEntryAdded(entry: FoodEntry, timeZone = DEFAULT_TIME_ZONE): string {
+  return `➕ ${entry.name} · ${formatNutrition(entry)} · ${provenance(entry, timeZone)}${entry.assumption ? ` · ${entry.assumption}` : ""}`;
+}
+
 /** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
 function provenance(entry: FoodEntry, timeZone: string): string {
   const photo = labelPhotoCitation(entry, timeZone) ?? correctionCitation(entry, timeZone);
@@ -187,8 +192,6 @@ export const TAP_EDIT_FIRST = "To change or delete a logged food, tap Edit under
 /** The kinds of change an Edit can ask for that the bot recognises but doesn't apply yet, with the label each is named by. */
 export const COMING_SOON_KINDS = {
   food: "🔄 Food Correction",
-  add: "➕ Adding a food",
-  move: "📅 Moving to another day",
 } as const;
 
 /** An Edit asked for a kind of change that isn't built yet: nothing was changed. */
