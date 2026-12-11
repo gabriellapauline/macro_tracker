@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import type { Reply } from "../src/core/bot.ts";
+import type { GovernmentFacts } from "../src/core/government-database-port.ts";
+import type { FoodEntryEstimate } from "../src/core/model-port.ts";
+import { buttonTap, createRecordingTestBot, fakeGovernmentDatabase, privateText, scriptedModel, type ScriptedEdit } from "./harness.ts";
+
+const NOON = new Date("2026-12-04T04:00:00Z"); // 12:00 on 4 Dec, UTC+8
+const later = (minutes: number) => new Date(NOON.getTime() + minutes * 60_000);
+const NEXT_DAY = new Date("2026-12-05T04:00:00Z");
+
+const RICE = { name: "Chicken rice", quantity: "1 plate", protein: 30, carbohydrate: 80, fat: 20, calories: 600 };
+const BREAST: FoodEntryEstimate = {
+  name: "chicken breast",
+  quantity: "100 g",
+  protein: 25,
+  carbohydrate: 0,
+  fat: 3,
+  calories: 130,
+  kind: "generic",
+  servings: 1,
+  grams: 100,
+};
+const USDA_BREAST: GovernmentFacts = {
+  database: "usda",
+  description: "Chicken, broilers or fryers, breast, cooked",
+  protein: 31,
+  carbohydrate: 0,
+  fat: 3.6,
+  calories: 165,
+  url: "https://fdc.nal.usda.gov/food-details/171477/nutrients",
+};
+const SCRIPT = { "chicken rice": [RICE], "chicken breast": [BREAST] };
+
+const OIL: ScriptedEdit = { kind: "preparation", protein: 30, carbohydrate: 80, fat: 45, calories: 825, wording: "a lot of oil" };
+
+/** Logs a Meal, taps Edit on its first Food Entry and returns a way to send the reply. */
+async function editing(meal: string, edits: Record<string, ScriptedEdit>, governmentDatabase = fakeGovernmentDatabase({})) {
+  const { bot } = await createRecordingTestBot(SCRIPT, { model: scriptedModel(SCRIPT, edits), governmentDatabase });
+  const [logged] = await bot.handle(privateText(111, meal), NOON);
+  const data = (r: Reply) => r.buttons![0]![0]!.data;
+  await bot.handle(buttonTap(111, data(logged!)), later(1));
+  const today = async () => (await bot.handle(privateText(111, "/today"), later(5)))[0]!.text;
+  return { bot, logged: logged!, reply: (text: string) => bot.handle(privateText(111, text), later(2)), today };
+}
+
+describe("a Preparation Correction", () => {
+  it('raises the fat and Calories of "cooked in a lot of oil", showing before → after', async () => {
+    const { reply, today } = await editing("chicken rice", { "cooked in a lot of oil": OIL });
+
+    const [replied] = await reply("cooked in a lot of oil");
+
+    expect(replied!.text).toBe(
+      [
+        "🍳 Chicken rice, a lot of oil",
+        "• 30p 80c 20f · 600 kcal → 30p 80c 45f · 825 kcal",
+        "• 🙈 Only this entry: later Chicken rice is unchanged",
+        "",
+        "Day total: 30p 80c 45f · 825 kcal",
+      ].join("\n"),
+    );
+    expect(await today()).toContain("  30p 80c 45f · 825 kcal");
+  });
+
+  it("turns an Official Source entry into an Estimate whose assumption names the source and the correction", async () => {
+    const database = fakeGovernmentDatabase({ "chicken breast": [USDA_BREAST] });
+    const fried: ScriptedEdit = { ...OIL, protein: 31, carbohydrate: 0, fat: 20, calories: 300 } as ScriptedEdit;
+    const { logged, reply, today } = await editing("chicken breast", { "fried in a lot of oil": fried }, database);
+    expect(logged.text).toContain("source: https://fdc.nal.usda.gov");
+
+    const [replied] = await reply("fried in a lot of oil");
+
+    expect(replied!.text).toContain("31p 0c 4f · 165 kcal → 31p 0c 20f · 300 kcal");
+    expect(replied!.text).not.toContain("source:");
+    expect(await today()).toContain("🍳 USDA chicken breast + a lot of oil");
+  });
+
+  it("doesn't change later Food Entries of the same Food, and saves no Nutrition Correction", async () => {
+    const { bot, reply } = await editing("chicken rice", { "cooked in a lot of oil": OIL });
+    await reply("cooked in a lot of oil");
+
+    const [again] = await bot.handle(privateText(111, "chicken rice"), later(3));
+
+    expect(again!.text).toContain("Chicken rice (1 plate): 30p 80c 20f · 600 kcal (estimate)");
+    expect(again!.text).not.toContain("Nutrition Correction");
+  });
+
+  it.each([
+    ["Calories far too high", { calories: 99_999 }],
+    ["negative fat", { fat: -5 }],
+    ["not a number", { protein: Number.NaN }],
+  ])("refuses an implausible re-estimate (%s), changing nothing", async (_name, bad) => {
+    const { reply, today } = await editing("chicken rice", { oily: { ...OIL, ...bad } as ScriptedEdit });
+
+    const [replied] = await reply("oily");
+
+    expect(replied!.text).toContain("🍳");
+    expect(replied!.text).toContain("nothing changed");
+    const view = await today();
+    expect(view).toContain("  30p 80c 20f · 600 kcal");
+    expect(view).not.toContain("a lot of oil");
+  });
+
+  it("adds a second correction to the first one's assumption", async () => {
+    const { bot, reply, today } = await editing("chicken rice", {
+      oily: { ...OIL, wording: "oil" },
+      "no rice": { kind: "preparation", protein: 28, carbohydrate: 50, fat: 45, calories: 740, wording: "no rice" },
+    });
+    const [first] = await reply("oily");
+    await bot.handle(buttonTap(111, first!.buttons![0]![0]!.data), later(3));
+    await bot.handle(privateText(111, "no rice"), later(4));
+
+    expect(await today()).toContain("🍳 Chicken rice + oil + no rice");
+  });
+});
+
+describe("a Note", () => {
+  it("changes no numbers and shows in the Today and Day views", async () => {
+    const { bot, reply, today } = await editing("chicken rice", { "it was for lunch": { kind: "note", text: "it was for lunch" } });
+
+    const [replied] = await reply("it was for lunch");
+
+    expect(replied!.text).toBe(["📝 noted", "", "Day total: 30p 80c 20f · 600 kcal"].join("\n"));
+    const view = await today();
+    expect(view).toContain("📝 it was for lunch");
+    expect(view).toContain("  30p 80c 20f · 600 kcal");
+    const [day] = await bot.handle(privateText(111, "/day yesterday"), NEXT_DAY);
+    expect(day!.text).toContain("📝 it was for lunch");
+  });
+
+  it("is escaped in the views and kept to the table's width", async () => {
+    const note = "<b>great</b> & so tasty that I want to write far more than a table has room for";
+    const { reply, today } = await editing("chicken rice", { n: { kind: "note", text: note } });
+
+    await reply("n");
+
+    const view = await today();
+    expect(view).toContain("📝 &lt;b&gt;great&lt;/b&gt; &amp; so");
+    expect(view).not.toContain("<b>great");
+    const noteLine = view.split("\n").find((l) => l.includes("📝"))!;
+    expect(Array.from(noteLine.replace(/&(lt|gt|amp);/g, "?").replace("</pre>", "")).length).toBeLessThanOrEqual(40);
+  });
+
+  it("goes with a Preparation Correction in one Edit", async () => {
+    const { reply, today } = await editing("chicken rice", { both: [OIL, { kind: "note", text: "post-gym" }] });
+
+    const [replied] = await reply("both");
+
+    expect(replied!.text).toContain("🍳 Chicken rice, a lot of oil");
+    expect(replied!.text).toContain("📝 noted");
+    const view = await today();
+    expect(view).toContain("🍳 Chicken rice + a lot of oil");
+    expect(view).toContain("📝 post-gym");
+  });
+});

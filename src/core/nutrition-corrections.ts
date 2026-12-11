@@ -15,8 +15,8 @@ import { NEWER_SOURCE_NOTICE } from "./replies.ts";
  */
 
 /** Largest amount of any Macro, and of Calories, accepted for one Food Entry; a typo like "5000g protein" must not be stored. */
-const MAX_MACRO_GRAMS = 1_000;
-const MAX_CALORIES = 5_000;
+export const MAX_MACRO_GRAMS = 1_000;
+export const MAX_CALORIES = 5_000;
 
 /** The Food Entry with the User's typed nutrition applied, or null if the fix says nothing usable. */
 export function mergeFacts(entry: Nutrition, facts: NutritionFix): Nutrition | null {
