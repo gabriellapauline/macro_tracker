@@ -98,9 +98,7 @@ describe("every Edit is read by the model first", () => {
 });
 
 describe("kinds of change that aren't built yet", () => {
-  const food = { name: "Tofu", quantity: null };
   const kinds: [string, ScriptedEdit, string][] = [
-    ["Food Correction", { kind: "food", foods: [food] }, "🔄 Food Correction"],
     [
       "Preparation Correction",
       { kind: "preparation", protein: 30, carbohydrate: 80, fat: 40, calories: 780, wording: "fried in oil" },
