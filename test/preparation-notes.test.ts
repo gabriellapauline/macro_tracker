@@ -88,6 +88,7 @@ describe("a Preparation Correction", () => {
     ["Calories far too high", { calories: 99_999 }],
     ["negative fat", { fat: -5 }],
     ["not a number", { protein: Number.NaN }],
+    ["all zeros", { protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
   ])("refuses an implausible re-estimate (%s), changing nothing", async (_name, bad) => {
     const { reply, today } = await editing("chicken rice", { oily: { ...OIL, ...bad } as ScriptedEdit });
 
@@ -138,6 +139,14 @@ describe("a Note", () => {
     expect(view).not.toContain("<b>great");
     const noteLine = view.split("\n").find((l) => l.includes("📝"))!;
     expect(Array.from(noteLine.replace(/&(lt|gt|amp);/g, "?").replace("</pre>", "")).length).toBeLessThanOrEqual(40);
+  });
+
+  it("is stored on one line", async () => {
+    const { reply, today } = await editing("chicken rice", { n: { kind: "note", text: "line1\nline2" } });
+
+    await reply("n");
+
+    expect(await today()).toContain("📝 line1 line2");
   });
 
   it("goes with a Preparation Correction in one Edit", async () => {

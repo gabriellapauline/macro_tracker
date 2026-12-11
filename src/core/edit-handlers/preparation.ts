@@ -7,12 +7,17 @@ import { formatNutrition } from "../replies.ts";
 /** Longest correction wording or Note accepted, so a runaway answer can't flood a reply or a view. */
 const MAX_TEXT_LENGTH = 200;
 
+/** Text on one line, so it can't break the views' tables. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
 /** The re-estimate if it is plausible: every figure finite, not negative and within the caps of a Nutrition Correction. */
-function plausible(estimate: Nutrition): Nutrition | null {
+function plausible(estimate: Nutrition, before: Nutrition): Nutrition | null {
   const { protein, carbohydrate, fat, calories } = estimate;
   const macros = [protein, carbohydrate, fat];
   if (![...macros, calories].every((v) => Number.isFinite(v) && v >= 0)) return null;
   if (macros.some((v) => v > MAX_MACRO_GRAMS) || calories > MAX_CALORIES) return null;
+  // All zeros is what a missing or garbled answer looks like; it can't re-estimate food that had Calories.
+  if (before.calories > 0 && [...macros, calories].every((v) => v === 0)) return null;
   return { protein, carbohydrate, fat, calories };
 }
 
@@ -34,8 +39,8 @@ export const preparationHandler: Handler<{ kind: "preparation"; wording: string 
   label: (change) => `🍳 preparation (${change.wording})`,
   async plan(change, ctx) {
     const entry = tappedEntry(ctx);
-    const wording = change.wording.trim();
-    const after = plausible(change);
+    const wording = oneLine(change.wording);
+    const after = plausible(change, entry);
     if (!after || !wording || wording.length > MAX_TEXT_LENGTH) {
       return { refused: `I couldn't work out sensible numbers for that, so I left ${entry.name} as it was` };
     }
@@ -59,7 +64,7 @@ export const noteHandler: Handler<{ kind: "note"; text: string }> = {
   label: () => "📝 note",
   async plan(change, ctx) {
     const entry = tappedEntry(ctx);
-    const text = change.text.trim();
+    const text = oneLine(change.text);
     if (!text || text.length > MAX_TEXT_LENGTH) return { refused: `that note is empty or too long, so I left ${entry.name} as it was` };
     setEntry(ctx, { ...entry, note: entry.note ? `${entry.note}; ${text}` : text });
     return {
