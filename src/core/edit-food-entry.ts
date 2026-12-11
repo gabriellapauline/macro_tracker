@@ -11,6 +11,7 @@ import {
   appliedReply,
   dayLines,
   editButton,
+  mergeAdds,
   notBuilt,
   PartFailed,
   planChanges,
@@ -197,7 +198,7 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   if (unbuilt.length > 0) return [{ text: editComingSoon(unbuilt) }];
 
   const ambiguous = changes.filter((c): c is Extract<EditChange, { kind: "ambiguous" }> => c.kind === "ambiguous");
-  const others = changes.filter((c): c is PartChange => c.kind !== "ambiguous");
+  const others = mergeAdds(changes.filter((c): c is PartChange => c.kind !== "ambiguous"));
   // Two questions at once can't be asked.
   if (ambiguous.length > 1) return [{ text: portionNotUnderstood(entry.name) }];
   // Two portions (or two nutrition fixes) would be applied one on top of the other: more likely misread than meant.

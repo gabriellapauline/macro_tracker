@@ -137,12 +137,28 @@ describe("adding a forgotten Food in an Edit", () => {
     expect(reply!.text.length).toBeLessThan(4096);
   });
 
-  it("refuses a second add in one Edit, which would double the search cap", async () => {
-    const s = await setup({ "coke and egg": [add(coke), add({ ...coke, name: "Egg" })] });
+  it("refuses an Edit whose whole reply would be too long for Telegram, though each bullet fits", async () => {
+    const foods = Array.from({ length: 25 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(10)}${i}` }));
+    const s = await setup({ "lots then delete": [add(...foods), { kind: "delete", target: "meal" }] });
 
-    const [reply] = await edit(s, 0, "coke and egg");
+    const [reply] = await edit(s, 0, "lots then delete");
 
     expect(reply!.text).toContain("failed, so nothing changed");
+    const [today] = await s.bot.handle(privateText(111, "/today"), later(3));
+    expect(today!.text).toContain("Chicken rice");
+  });
+
+  it("merges several adds in one Edit into one, sharing one search cap", async () => {
+    const names = ["Alpha Bar", "Beta Bar"];
+    const facts = fakeOfficialFacts(Object.fromEntries(names.map((n) => [n, null])));
+    const bar = (name: string) => ({ ...coke, name, kind: "branded" as const, servings: 1 });
+    const s = await setup({ "two adds": [add(bar("Alpha Bar"), bar("Beta Bar"), bar("Gamma Bar")), add(bar("Delta Bar"))] }, facts);
+
+    const [reply] = await edit(s, 0, "two adds");
+
+    expect(reply!.text).toContain("➕ Delta Bar");
+    expect(reply!.text).toContain("➕ Alpha Bar");
+    expect(facts.searches).toHaveLength(3);
   });
 
   it("is the Food a later named change means when it has the same name as an existing Food Entry", async () => {

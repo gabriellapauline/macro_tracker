@@ -6,7 +6,8 @@ import { entriesNamed, plain } from "./edit-replies.ts";
 import type { StoredFoodEntry } from "./edit-store.ts";
 import { dayTotal, type FoodEntry } from "./meal-store.ts";
 import type { EditChange, FoodEntryEstimate } from "./model-port.ts";
-import { dayTotalLine, editButtonLabel, editFailed, formatDay } from "./replies.ts";
+import { DAY_TOTAL_RESERVE } from "./log-food-entries.ts";
+import { dayTotalLine, editButtonLabel, editFailed, formatDay, TELEGRAM_MAX_MESSAGE_LENGTH } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
 /**
@@ -156,7 +157,21 @@ export async function planChanges(handlers: Handlers, ctx: EditContext, changes:
     if ("refused" in planned) return { failure: editFailed(label, planned.refused) };
     parts.push({ ...planned, label });
   }
+  // The one reply must fit Telegram's limit with the Day totals after it; found out now, as a reply refused after writing leaves the User unconfirmed.
+  if (parts.map((p) => p.bullet).join("\n").length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) {
+    return { failure: editFailed("the reply", TOO_MANY_FOODS_REASON) };
+  }
   return { parts };
+}
+
+const TOO_MANY_FOODS_REASON = "it would be too long to send, so send fewer changes at once";
+
+/** One add change for all the Foods the changes add, so they share a lookup (and its search cap). */
+export function mergeAdds<C extends EditChange>(changes: C[]): C[] {
+  const adds = changes.filter((c): c is Extract<C, { kind: "add" }> => c.kind === "add");
+  if (adds.length < 2) return changes;
+  const merged = { kind: "add", foodEntries: adds.flatMap((a) => a.foodEntries) } as unknown as C;
+  return [...changes.filter((c) => c.kind !== "add"), merged];
 }
 
 /** A write that couldn't be done. Thrown inside the Edit's transaction, so it rolls back. */
