@@ -103,14 +103,17 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
       if (row.some((x) => x.trim() !== "")) skippedRows++;
       continue;
     }
-    const [p, c, f, kcal] = [layout.protein, layout.carbohydrate, layout.fat, layout.calories].map((i, n) =>
-      readNumber(cell(row, i), n === 3 ? MAX_CALORIES : MAX_MACRO_GRAMS),
-    );
+    const readFacts = (i: { protein: number; carbohydrate: number; fat: number; calories: number }) =>
+      [
+        readNumber(cell(row, i.protein), MAX_MACRO_GRAMS),
+        readNumber(cell(row, i.carbohydrate), MAX_MACRO_GRAMS),
+        readNumber(cell(row, i.fat), MAX_MACRO_GRAMS),
+        readNumber(cell(row, i.calories), MAX_CALORIES),
+      ] as const;
+    const [p, c, f, kcal] = readFacts(layout);
     if (layout.target) {
       const t = layout.target;
-      const [tp, tc, tf, tk] = [t.protein, t.carbohydrate, t.fat, t.calories].map((i, n) =>
-        readNumber(cell(row, i), n === 3 ? MAX_CALORIES : MAX_MACRO_GRAMS),
-      );
+      const [tp, tc, tf, tk] = readFacts(t);
       const bad = [tp, tc, tf, tk].some((v) => v !== undefined && Number.isNaN(v));
       const partial = [tp, tc, tf].some((v) => v !== undefined) && [tp, tc, tf].some((v) => v === undefined);
       if (bad || partial) {
@@ -148,8 +151,8 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
     }
     const amount = sanitizeName(cell(row, layout.quantity) ?? "");
     const unit = sanitizeName(cell(row, layout.unit) ?? "");
-    const joined = unit && /^[\d.,]+$/.test(amount) ? `${amount} ${unit}` : amount;
-    const quantity = stripFormula(joined) === "" ? "1 serving" : sanitizeName(stripFormula(joined));
+    const joined = stripFormula(unit && /^[\d.,]+$/.test(amount) ? `${amount} ${unit}` : amount);
+    const quantity = joined === "" ? "1 serving" : sanitizeName(joined);
     foodEntries.push({ day, name: name || "Unnamed food", quantity, ...nutrition });
   }
   for (const [day, total] of totals) {

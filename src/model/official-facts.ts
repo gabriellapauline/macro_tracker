@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { OfficialFacts } from "../core/model-port.ts";
+import { sanitizeName } from "../core/sanitize.ts";
 
 /** Prompt, output shape and URL check for finding a brand's own Nutrition Facts, shared by every model provider. */
 
@@ -83,7 +84,9 @@ export type SearchedPage = { url: string; title?: string; citation?: number };
 export function researchNotesPrompt(name: string, notes: string, searchedPages: Iterable<SearchedPage>): string {
   const pages = [...searchedPages].map(({ url, title, citation }) => {
     const label = citation === undefined ? "-" : `[${citation}]`;
-    return title ? `${label} ${title}: ${url}` : `${label} ${url}`;
+    // A page's title is web text: one line, so it can't pose as another entry of the list.
+    const line = title ? sanitizeName(title) : "";
+    return line ? `${label} ${line}: ${url}` : `${label} ${url}`;
   });
   return `Food: ${name}\n\nResearch notes:\n${notes}\n\nSearched pages:\n${pages.join("\n")}`;
 }

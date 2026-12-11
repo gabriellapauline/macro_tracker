@@ -7,7 +7,7 @@ import { ModelLimitReached } from "./model-limit.ts";
 import { type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
-import { caloriesFromMacros, type Macros } from "./nutrition.ts";
+import { caloriesFromMacros, MAX_MACRO_GRAMS, type Macros } from "./nutrition.ts";
 import { foodNames } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import { editButton, withDayTotal } from "./edit-food-entry.ts";
@@ -332,6 +332,9 @@ const ATWATER_SLACK = 10;
 function isPlausibleReading(reading: LabelReading): boolean {
   if (!isPlausible(labelEntry(reading, ""))) return false;
   if (reading.calories === null) return true;
+  // What explains the difference is itself checked: it can't be negative, absurd or a way round the caps.
+  const explainers = [reading.fibre, reading.sugarAlcohol, reading.alcohol].map((g) => g ?? 0);
+  if (!explainers.every((g) => Number.isFinite(g) && g >= 0 && g <= MAX_MACRO_GRAMS)) return false;
   const base = caloriesFromMacros(reading);
   const lowest = base - 4 * ((reading.fibre ?? 0) + (reading.sugarAlcohol ?? 0));
   const highest = base + 7 * (reading.alcohol ?? 0);

@@ -25,10 +25,6 @@ export function sanitizeText(text: string, max: number): string {
 export const sanitizeName = (text: string): string => sanitizeText(text, MAX_NAME_LENGTH);
 export const sanitizeNote = (text: string): string => sanitizeText(text, MAX_NOTE_LENGTH);
 
-/** Like sanitizeNote, for text that may be missing. */
-export const sanitizeOptionalNote = (text: string | null | undefined): string | null =>
-  text == null ? null : sanitizeNote(text) || null;
-
 /** The URL if it is a plain `https:` link, else null: nothing else is ever shown or stored. */
 export function safeUrl(url: string | null | undefined): string | null {
   if (!url || /[\s\p{Cc}]/u.test(url.trim())) return null;
@@ -39,7 +35,7 @@ export function safeUrl(url: string | null | undefined): string | null {
   }
 }
 
-/** Drops the characters a spreadsheet reads as the start of a formula (= + - @, and tab or CR). */
+/** Drops the characters a spreadsheet reads as the start of a formula (= + - @, and tab or CR), however many. */
 export function stripFormula(text: string): string {
-  return text.replace(/^[=+\-@\t\r\s]+/, "");
+  return text.replace(/^[=+\-@\t\r]+/, "");
 }

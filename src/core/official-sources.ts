@@ -35,15 +35,12 @@ export async function resolveFoodEntries(
   const governmentLookups = lookUpGenericFoods(deps, estimates);
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
   const sources = new Map<string, OfficialSource | null>();
-  const names = new Map<string, string>();
   const searchable = new Map<string, FoodEntryEstimate>();
   for (const estimate of estimates) {
     const key = keyOf(estimate.name);
-    if (canHaveOfficialSource(estimate) && key !== "" && !names.has(key)) {
-      names.set(key, estimate.name);
-      searchable.set(key, estimate);
-    }
+    if (canHaveOfficialSource(estimate) && key !== "" && !searchable.has(key)) searchable.set(key, estimate);
   }
+  const names = new Map([...searchable].map(([key, estimate]) => [key, estimate.name]));
   await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name))));
   // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
   const toSearch = [...names].filter(([key]) => {
