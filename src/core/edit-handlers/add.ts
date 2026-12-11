@@ -32,7 +32,7 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
       { db: ctx.db, model: ctx.model, governmentDatabase: ctx.governmentDatabase, userId: ctx.userId },
       estimates.map((e) => ({ ...e, assumption: null })),
     );
-    if (!foodEntries.every(isPlausible)) return { refused: "I couldn't work out the nutrition for that" };
+    if (!foodEntries.every(isPlausible) || foodEntries.some((e) => e.name.trim() === "")) return { refused: "I couldn't work out the nutrition for that" };
 
     const { timeZone } = await ensureUser(ctx.db, ctx.userId);
     const stored: StoredFoodEntry[] = foodEntries.map((entry, i) => ({

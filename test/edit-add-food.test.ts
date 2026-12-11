@@ -106,6 +106,14 @@ describe("adding a forgotten Food in an Edit", () => {
     expect(today!.text).not.toContain("Coke (1 can)");
   });
 
+  it("refuses a Food with a blank name and changes nothing", async () => {
+    const s = await setup({ "also had a coke": add({ ...coke, name: "  " }) });
+
+    const [reply] = await edit(s, 0, "also had a coke");
+
+    expect(reply!.text).toContain("failed, so nothing changed");
+  });
+
   it("refuses an implausible Food and changes nothing", async () => {
     const s = await setup({ "also had a coke": add({ ...coke, protein: Number.NaN }) });
 
