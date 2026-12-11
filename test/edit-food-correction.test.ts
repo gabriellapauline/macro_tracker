@@ -222,6 +222,17 @@ describe("a Food Correction", () => {
     expect(await today()).toContain("Paneer curry");
   });
 
+  it("is not understood when several Foods come with a nutrition fix meant for the whole, and stores no correction", async () => {
+    const { reply, today } = await editing({
+      "rice and egg, 400 kcal": [{ kind: "food", foods: [RICE, EGG] }, { kind: "nutrition", facts: { calories: 400 } }],
+    });
+
+    const replies = await reply("rice and egg, 400 kcal");
+
+    expect(replies[0]!.text).toContain("couldn't work out which food");
+    expect(await today()).toContain("Paneer curry");
+  });
+
   it("doesn't ask 'portion or nutrition?' about a Food Entry the same Edit renames, and changes nothing", async () => {
     const ambiguous = { kind: "ambiguous", portion: { quantity: "30 g", scale: 0.5 }, facts: { protein: 30 } } as const;
     const { reply, today } = await editing({ "tofu, 30g": [{ kind: "food", foods: [TOFU] }, ambiguous] });

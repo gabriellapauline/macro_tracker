@@ -39,7 +39,15 @@ export const foodHandler: Handler<{ kind: "food"; foods: FoodEntryEstimate[] }> 
     if (!first || !resolved.every(isPlausible) || resolved.some((e) => e.name.trim() === "")) {
       return { refused: `I couldn't work out the nutrition of ${foods.map((f) => f.name).join(" + ")}, so I left ${entry.name} as it was` };
     }
-    setEntry(ctx, { ...entry, ...first, provenance: provenanceOf(first) });
+    // Every optional part is set, so what the old Food Entry cited doesn't linger.
+    setEntry(ctx, {
+      ...entry,
+      ...first,
+      officialSource: first.officialSource,
+      labelPhotoAt: first.labelPhotoAt,
+      nutritionCorrection: first.nutritionCorrection,
+      provenance: provenanceOf(first),
+    });
     // The other Foods join the Meal right after it, under provisional ids until they are written, so later changes can name them.
     const extras = rest.map((food, i) => ({ ...food, id: `new:${i}:${food.name}`, mealId: entry.mealId, day: entry.day, provenance: provenanceOf(food) }));
     const at = ctx.meal.findIndex((e) => e.id === entry.id);
