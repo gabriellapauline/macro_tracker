@@ -36,18 +36,23 @@ export const foodHandler: Handler<{ kind: "food"; foods: FoodEntryEstimate[] }> 
       estimates,
     );
     const [first, ...rest] = resolved;
-    if (!first || !resolved.every(isPlausible)) {
+    if (!first || !resolved.every(isPlausible) || resolved.some((e) => e.name.trim() === "")) {
       return { refused: `I couldn't work out the nutrition of ${foods.map((f) => f.name).join(" + ")}, so I left ${entry.name} as it was` };
     }
     setEntry(ctx, { ...entry, ...first, provenance: provenanceOf(first) });
+    // The other Foods join the Meal right after it, under provisional ids until they are written, so later changes can name them.
+    const extras = rest.map((food, i) => ({ ...food, id: `new:${i}:${food.name}`, mealId: entry.mealId, day: entry.day, provenance: provenanceOf(food) }));
+    const at = ctx.meal.findIndex((e) => e.id === entry.id);
+    ctx.meal = [...ctx.meal.slice(0, at + 1), ...extras, ...ctx.meal.slice(at + 1)];
     const { timeZone } = await ensureUser(ctx.db, ctx.userId);
     return {
       bullet: foodCorrected(entry.name, resolved, timeZone),
       days: [entry.day],
       write: async (tx) => {
         if (!(await replaceFoodEntry(tx, ctx.userId, entry.id, first))) return false;
-        const ids = await addFoodEntries(tx, ctx.userId, entry.mealId, rest);
+        const ids = await addFoodEntries(tx, ctx.userId, entry.mealId, rest, entry.id);
         if (!ids) return false;
+        extras.forEach((extra, i) => ctx.created.set(extra.id, ids[i]!));
         return { edit: [{ id: entry.id, name: first.name }, ...rest.map((e, i) => ({ id: ids[i]!, name: e.name }))] };
       },
     };

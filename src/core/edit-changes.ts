@@ -85,6 +85,11 @@ export type EditContext = {
   meal: StoredFoodEntry[];
   /** Food Entries this Edit makes a Nutrition Correction for. */
   corrected: Set<string>;
+  /**
+   * Food Entries this Edit adds are in `meal` under a provisional id until they are written;
+   * their writes record the saved id here, so a later write can find them.
+   */
+  created: Map<string, string>;
   /** Whether this Edit deletes the whole Meal. */
   mealDeleted: boolean;
 };

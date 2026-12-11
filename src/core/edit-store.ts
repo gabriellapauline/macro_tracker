@@ -235,16 +235,32 @@ export async function replaceFoodEntry(db: Queryable, userId: number, id: string
 }
 
 /**
- * Adds Food Entries to the end of one of the User's Meals and returns their ids, in order.
- * Null if the Meal isn't the User's. Run it in the transaction that applies the Edit.
+ * Adds Food Entries to one of the User's Meals, right after the Food Entry `after`
+ * (or at the end), and returns their ids, in order. Null if the Meal isn't the User's.
+ * Run it in the transaction that applies the Edit: it locks the Meal.
  */
-export async function addFoodEntries(tx: Queryable, userId: number, mealId: string, entries: FoodEntry[]): Promise<string[] | null> {
+export async function addFoodEntries(
+  tx: Queryable,
+  userId: number,
+  mealId: string,
+  entries: FoodEntry[],
+  after?: string,
+): Promise<string[] | null> {
   const { rows } = await tx.query<{ next: string }>(
-    `SELECT coalesce(max(f.position), -1) + 1 AS next FROM meals m LEFT JOIN food_entries f ON f.meal_id = m.id
-      WHERE m.id = $1 AND m.user_id = $2 GROUP BY m.id`,
-    [mealId, userId],
+    `SELECT coalesce(
+              (SELECT f.position + 1 FROM food_entries f WHERE f.id = $3 AND f.meal_id = m.id),
+              (SELECT coalesce(max(f.position), -1) + 1 FROM food_entries f WHERE f.meal_id = m.id)
+            ) AS next
+       FROM meals m WHERE m.id = $1 AND m.user_id = $2 FOR UPDATE`,
+    [mealId, userId, after ?? null],
   );
   if (!rows[0]) return null;
+  const start = Number(rows[0].next);
+  await tx.query(`UPDATE food_entries SET position = position + $3 WHERE meal_id = $1 AND position >= $2`, [
+    mealId,
+    start,
+    entries.length,
+  ]);
   const ids: string[] = [];
   for (const [i, entry] of entries.entries()) {
     const inserted = await tx.query<{ id: string }>(
@@ -254,7 +270,7 @@ export async function addFoodEntries(tx: Queryable, userId: number, mealId: stri
        RETURNING id::text`,
       [
         mealId,
-        Number(rows[0].next) + i,
+        start + i,
         entry.name,
         entry.quantity,
         entry.protein,

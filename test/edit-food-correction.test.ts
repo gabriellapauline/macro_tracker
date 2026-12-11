@@ -163,6 +163,63 @@ describe("a Food Correction", () => {
     expect(view).not.toContain("Tofu");
   });
 
+  const RICE = food("Rice", { carbohydrate: 45, protein: 4, fat: 0, calories: 200 });
+  const EGG = food("Egg", { quantity: "1 egg", protein: 6, carbohydrate: 0, fat: 5, calories: 70 });
+
+  it("puts the new Foods where the old one was", async () => {
+    const { reply, today } = await editing({ "rice and egg": { kind: "food", foods: [RICE, EGG] } });
+    await reply("rice and egg");
+
+    const view = await today();
+
+    expect(view.indexOf("Rice")).toBeGreaterThan(-1);
+    expect(view.indexOf("Rice")).toBeLessThan(view.indexOf("Egg"));
+    expect(view.indexOf("Egg")).toBeLessThan(view.indexOf("Coke Zero"));
+  });
+
+  it("lets a later change in the same Edit remove one of the new Foods", async () => {
+    const { reply, today } = await editing({
+      "rice and egg, no egg": [{ kind: "food", foods: [RICE, EGG] }, { kind: "delete", target: "named", name: "egg" }],
+    });
+
+    const replies = await reply("rice and egg, no egg");
+
+    expect(replies[0]!.text).toContain("🗑️");
+    expect(replies[0]!.buttons!.map((b) => b[0]!.text)).toEqual(["Edit Rice"]);
+    const view = await today();
+    expect(view).toContain("Rice");
+    expect(view).not.toContain("Egg");
+  });
+
+  it("leaves no Edit buttons for new Foods when the same Edit deletes the whole Meal", async () => {
+    const { reply, today } = await editing({
+      "rice and egg, delete all": [{ kind: "food", foods: [RICE, EGG] }, { kind: "delete", target: "meal" }],
+    });
+
+    const replies = await reply("rice and egg, delete all");
+
+    expect(replies[0]!.buttons).toBeUndefined();
+    expect(await today()).not.toContain("Rice");
+  });
+
+  it("is not understood when the Edit holds two Food Corrections, and changes nothing", async () => {
+    const { reply, today } = await editing({ both: [{ kind: "food", foods: [RICE] }, { kind: "food", foods: [EGG] }] });
+
+    const replies = await reply("both");
+
+    expect(replies[0]!.text).toContain("left Paneer curry as it was");
+    expect(await today()).toContain("Paneer curry");
+  });
+
+  it("refuses a Food with no name, and changes nothing", async () => {
+    const { reply, today } = await editing({ blank: { kind: "food", foods: [{ ...TOFU, name: "  " }] } });
+
+    const replies = await reply("blank");
+
+    expect(replies[0]!.text).toContain("nothing changed");
+    expect(await today()).toContain("Paneer curry");
+  });
+
   it("uses the Nutrition Correction the User made earlier for the new Food", async () => {
     const edits: Record<string, ScriptedEdit> = {
       "it has 40g protein": { kind: "nutrition", facts: { protein: 40 } },
