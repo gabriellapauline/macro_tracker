@@ -205,6 +205,13 @@ describe("several changes in one Edit", () => {
     expect((await reply("both"))[0]!.text).not.toContain("Did you mean");
   });
 
+  it("refuses two portions in one Edit rather than scaling twice", async () => {
+    const { reply, bot } = await editing({ "double it, 2 plates": [{ kind: "portion", quantity: "2 plates", scale: 2 }, { kind: "portion", quantity: "2 plates", scale: 2 }] });
+
+    expect((await reply("double it, 2 plates"))[0]!.text).toContain("left Chicken rice as it was");
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
+  });
+
   it("uses up the Edit even when it fails, so the next message is a new Meal", async () => {
     const { reply, bot } = await editing({ "no laksa": [HALF, { kind: "delete", target: "named", name: "laksa" }] });
     await reply("no laksa");

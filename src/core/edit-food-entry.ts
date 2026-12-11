@@ -198,6 +198,9 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   const others = changes.filter((c): c is PartChange => c.kind !== "ambiguous");
   // Two questions at once can't be asked.
   if (ambiguous.length > 1) return [{ text: portionNotUnderstood(entry.name) }];
+  // Two portions (or two nutrition fixes) would be applied one on top of the other: more likely misread than meant.
+  const count = (kind: EditChange["kind"]) => changes.filter((c) => c.kind === kind).length;
+  if (count("portion") > 1 || count("nutrition") > 1) return [{ text: portionNotUnderstood(entry.name) }];
   // The question previews the answer on the Food Entry as logged, which another portion or nutrition change would make untrue.
   if (ambiguous.length === 1 && others.some((c) => c.kind === "portion" || c.kind === "nutrition")) {
     return [{ text: portionNotUnderstood(entry.name) }];
@@ -408,6 +411,11 @@ async function applyChoice(
   const chosen: PartChange =
     choice === "portion" ? { kind: "portion", ...pending.portion } : { kind: "nutrition", facts: pending.facts };
   const others = pending.others.filter((c): c is PartChange => c.kind !== "ambiguous");
+  const unbuilt = notBuilt(HANDLERS, others);
+  if (unbuilt.length > 0) {
+    await clearCorrectionChoice(db, userId);
+    return unchanged(editComingSoon(unbuilt));
+  }
   const plan = await planChanges(HANDLERS, await editContext(db, request, entry), [chosen, ...others]);
   if ("failure" in plan) {
     await clearCorrectionChoice(db, userId);
