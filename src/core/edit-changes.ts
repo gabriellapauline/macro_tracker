@@ -83,6 +83,8 @@ export type EditContext = {
   corrected: Set<string>;
   /** Whether this Edit deletes the whole Meal. */
   mealDeleted: boolean;
+  /** Ids of the Food Entries in `meal` that this Edit adds. A named move prefers them to same-named entries already logged. */
+  added: Set<string>;
 };
 
 /** The tapped Food Entry as the Edit leaves it so far. */

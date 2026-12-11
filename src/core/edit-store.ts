@@ -248,6 +248,34 @@ export async function replaceFoodEntry(db: Queryable, userId: number, id: string
   return rows.length > 0;
 }
 
+/** Moves one of the User's Meals, with all its Food Entries, to another Day. False if it isn't the User's. */
+export async function moveMeal(tx: Queryable, userId: number, mealId: string, day: string): Promise<boolean> {
+  const { rows } = await tx.query(`UPDATE meals SET day = $3 WHERE id = $1 AND user_id = $2 RETURNING id`, [mealId, userId, day]);
+  return rows.length > 0;
+}
+
+/**
+ * Moves one of the User's Food Entries into a new Meal of its own on another Day. The new Meal keeps
+ * the time the old one was received. False if the Food Entry isn't the User's.
+ */
+export async function moveFoodEntry(tx: Queryable, userId: number, id: string, day: string): Promise<boolean> {
+  const { rows } = await tx.query<{ id: string; old_meal_id: string }>(
+    `INSERT INTO meals (user_id, day, received_at)
+     SELECT m.user_id, $3, m.received_at FROM meals m JOIN food_entries f ON f.meal_id = m.id
+      WHERE f.id = $1 AND m.user_id = $2
+     RETURNING id::text, (SELECT meal_id::text FROM food_entries WHERE id = $1) AS old_meal_id`,
+    [id, userId, day],
+  );
+  if (!rows[0]) return false;
+  const moved = await tx.query(`UPDATE food_entries SET meal_id = $2, position = 0 WHERE id = $1 RETURNING id`, [id, rows[0].id]);
+  if (moved.rows.length === 0) return false;
+  // Never leave an empty Meal behind, even if its other Food Entries went meanwhile.
+  await tx.query(`DELETE FROM meals m WHERE m.id = $1 AND NOT EXISTS (SELECT 1 FROM food_entries f WHERE f.meal_id = m.id)`, [
+    rows[0].old_meal_id,
+  ]);
+  return true;
+}
+
 /**
  * Sets a Food Entry's Macros and Calories to a Preparation Correction's re-estimate. It is an
  * Estimate now, citing no Official Source or label photo, and `preparation` says what it assumes.
