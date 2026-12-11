@@ -16,10 +16,10 @@ export const EditChangeOutput = z.object({
   protein: z
     .number()
     .nullable()
-    .describe("For nutrition and ambiguous: grams of protein the reply states, for the food as logged. For preparation: grams of protein after the correction. Otherwise null"),
-  carbohydrate: z.number().nullable().describe("Like protein, for carbohydrate"),
-  fat: z.number().nullable().describe("Like protein, for fat"),
-  calories: z.number().nullable().describe("Like protein, for Calories (kcal)"),
+    .describe("For nutrition and ambiguous: grams of protein the reply states, for the food as logged. For preparation: the signed change in grams of protein that the correction adds (positive) or removes (negative), e.g. 0 or -2. Otherwise null"),
+  carbohydrate: z.number().nullable().describe("Like protein, for carbohydrate (for preparation, a signed change)"),
+  fat: z.number().nullable().describe("Like protein, for fat (for preparation, a signed change)"),
+  calories: z.number().nullable().describe("Like protein, for Calories (kcal) (for preparation, a signed change)"),
   foods: z
     .array(FoodEntryOutput)
     .nullable()
@@ -49,7 +49,7 @@ The kinds of change:
 - nutrition: a change to the food's nutrition facts (e.g. "it has 30g protein", "it's 200 kcal"). Give only the values the reply states, for the food as logged (not per 100 g); leave the rest null.
 - ambiguous: the reply could be a portion or nutrition, e.g. "30g" after "1 bar". Give both the portion and the nutrition readings.
 - food: the Food Entry was a different Food or Foods ("it was tofu, not paneer", "it was rice and egg, not fried rice"). List each Food, estimated as for a new Meal (named in full, with its kind, servings and grams). A single Food keeps the quantity of the tapped Food Entry and its numbers are for that quantity (its servings and grams are for that quantity too); a new quantity the reply gives is a separate portion change, never part of the food. Several Foods each get the quantity the reply gives, or one typical serving.
-- preparation: a Preparation Correction, a change to how the food was made or served ("fried in a lot of oil", "no rice", "less sugar"). Re-estimate the Food Entry's protein, carbohydrate, fat and calories in this answer, starting from the Food Entry's current numbers and changing only what the correction changes. Give the new totals for the whole Food Entry, and the correction in a few words as wording.
+- preparation: a Preparation Correction, a change to how the food was made or served ("fried in a lot of oil", "no rice", "less sugar"). Estimate what the correction adds or removes, as a signed change to protein, carbohydrate, fat and calories (e.g. "a lot of oil" is about +15 g fat and +135 kcal; "no rice" is a negative change), not the dish's total: the Food Entry's current numbers may be replaced by a food change in the same reply, and the change is applied on top of whatever its numbers end up as. Give 0 for what the correction doesn't change, and the correction in a few words as wording.
 - note: a remark that changes no numbers ("it was for lunch"). Give it as wording.
 - delete: remove the tapped Food Entry (target foodEntry), the whole Meal (target meal), or another Food Entry of the Meal that the reply names (target named, with its name as the reply says it).
 - add: Foods the person forgot to log ("also had a coke"). Estimate each as you would for a new Meal. Put every Food the reply adds in one add change, never one add change per Food.
