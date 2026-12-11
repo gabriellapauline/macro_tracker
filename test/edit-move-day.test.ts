@@ -196,6 +196,27 @@ describe("moving a Meal or Food Entry to another Day", () => {
     expect(day).toContain("Chicken rice (1 plate)");
   });
 
+  it("puts an Edit button on each Food Entry of the moved food", async () => {
+    const whole = await editing({ "this was yesterday": move({ target: "meal" }) });
+    const named = await editing({ "the coke was yesterday": move({ target: "named", name: "coke" }) });
+
+    expect((await whole.reply("this was yesterday"))[0]!.buttons).toHaveLength(2);
+    expect((await named.reply("the coke was yesterday"))[0]!.buttons).toEqual([[expect.objectContaining({ text: expect.stringContaining("Coke Zero") })]]);
+  });
+
+  it("moves two Food Entries to different Days in one Edit", async () => {
+    const { reply, view } = await editing({
+      "coke on tuesday, rest yesterday": [move({ target: "named", name: "coke", day: "2026-12-01" }), move({ target: "meal" })],
+    });
+
+    const text = (await reply("coke on tuesday, rest yesterday"))[0]!.text;
+
+    expect(text).toContain("📅 moved to Tue 1 Dec");
+    expect(text).toContain("📅 moved to Thu 3 Dec");
+    expect(await view("/day 2026-12-01")).toContain("Coke Zero");
+    expect(await view(`/day ${YESTERDAY}`)).toContain("Chicken rice");
+  });
+
   it("is applied once when Telegram delivers the reply twice", async () => {
     const { bot, view } = await editing({ "the coke was yesterday": move({ target: "named", name: "coke" }) });
 

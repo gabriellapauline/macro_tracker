@@ -48,8 +48,9 @@ export const moveHandler: Handler<{ kind: "move"; day: string } & EditTarget> = 
     // A Food Entry that is all that is left of its Meal moves as the Meal, so no empty Meal is left behind.
     if (!entry || ctx.meal.length === 1) {
       const { mealId } = ctx;
+      const entries = ctx.meal;
       ctx.meal = [];
-      return { bullet, days, write: async (tx) => (await moveMeal(tx, ctx.userId, mealId, day)) && {} };
+      return { bullet, days, write: async (tx) => (await moveMeal(tx, ctx.userId, mealId, day)) && { edit: entries } };
     }
     const moved = entry;
     ctx.meal = ctx.meal.filter((e) => e.id !== moved.id);

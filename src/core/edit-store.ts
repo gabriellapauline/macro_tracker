@@ -253,6 +253,6 @@ export async function moveFoodEntry(tx: Queryable, userId: number, id: string, d
     [id, userId, day],
   );
   if (!rows[0]) return false;
-  await tx.query(`UPDATE food_entries SET meal_id = $2, position = 0 WHERE id = $1`, [id, rows[0].id]);
-  return true;
+  const moved = await tx.query(`UPDATE food_entries SET meal_id = $2, position = 0 WHERE id = $1 RETURNING id`, [id, rows[0].id]);
+  return moved.rows.length > 0;
 }
