@@ -6,6 +6,8 @@ import { formatNutrition } from "../replies.ts";
 
 /** Longest correction wording or Note accepted, so a runaway answer can't flood a reply or a view. */
 const MAX_TEXT_LENGTH = 200;
+/** Longest total of an entry's assumption or Notes, however many corrections add to them. */
+const MAX_TOTAL_LENGTH = 400;
 
 /** Text on one line, so it can't break the views' tables. */
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -46,6 +48,7 @@ export const preparationHandler: Handler<{ kind: "preparation"; wording: string 
     }
     // A second correction adds to the first: its assumption already names the source.
     const preparation = `${entry.preparation ?? `🍳 ${sourceName(entry)}`} + ${wording}`;
+    if (preparation.length > MAX_TOTAL_LENGTH) return { refused: `${entry.name} has been adjusted too many times to add more` };
     setEntry(ctx, { ...entry, ...after, provenance: "estimate", sourceKind: null, preparation });
     return {
       bullet: [
@@ -66,6 +69,7 @@ export const noteHandler: Handler<{ kind: "note"; text: string }> = {
     const entry = tappedEntry(ctx);
     const text = oneLine(change.text);
     if (!text || text.length > MAX_TEXT_LENGTH) return { refused: `that note is empty or too long, so I left ${entry.name} as it was` };
+    if ((entry.note?.length ?? 0) + text.length > MAX_TOTAL_LENGTH) return { refused: `${entry.name} has too many notes to add more` };
     setEntry(ctx, { ...entry, note: entry.note ? `${entry.note}; ${text}` : text });
     return {
       bullet: "📝 noted",
