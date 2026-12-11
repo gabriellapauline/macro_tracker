@@ -233,3 +233,26 @@ export async function replaceFoodEntry(db: Queryable, userId: number, id: string
   );
   return rows.length > 0;
 }
+
+/** Moves one of the User's Meals, with all its Food Entries, to another Day. False if it isn't the User's. */
+export async function moveMeal(tx: Queryable, userId: number, mealId: string, day: string): Promise<boolean> {
+  const { rows } = await tx.query(`UPDATE meals SET day = $3 WHERE id = $1 AND user_id = $2 RETURNING id`, [mealId, userId, day]);
+  return rows.length > 0;
+}
+
+/**
+ * Moves one of the User's Food Entries into a new Meal of its own on another Day. The new Meal keeps
+ * the time the old one was received. False if the Food Entry isn't the User's.
+ */
+export async function moveFoodEntry(tx: Queryable, userId: number, id: string, day: string): Promise<boolean> {
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO meals (user_id, day, received_at)
+     SELECT m.user_id, $3, m.received_at FROM meals m JOIN food_entries f ON f.meal_id = m.id
+      WHERE f.id = $1 AND m.user_id = $2
+     RETURNING id::text`,
+    [id, userId, day],
+  );
+  if (!rows[0]) return false;
+  await tx.query(`UPDATE food_entries SET meal_id = $2, position = 0 WHERE id = $1`, [id, rows[0].id]);
+  return true;
+}
