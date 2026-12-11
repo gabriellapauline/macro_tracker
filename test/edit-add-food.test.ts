@@ -127,6 +127,16 @@ describe("adding a forgotten Food in an Edit", () => {
     expect(today!.text).not.toContain("Fried rice");
   });
 
+  it("refuses an add whose reply would be too long for Telegram, and changes nothing", async () => {
+    const foods = Array.from({ length: 30 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(12)}${i}` }));
+    const s = await setup({ "lots": add(...foods) });
+
+    const [reply] = await edit(s, 0, "lots");
+
+    expect(reply!.text).toContain("failed, so nothing changed");
+    expect(reply!.text.length).toBeLessThan(4096);
+  });
+
   it("refuses a second add in one Edit, which would double the search cap", async () => {
     const s = await setup({ "coke and egg": [add(coke), add({ ...coke, name: "Egg" })] });
 

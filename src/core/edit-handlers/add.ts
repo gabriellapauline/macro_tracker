@@ -1,10 +1,10 @@
 import type { Handler } from "../edit-changes.ts";
 import { addFoodEntries, type StoredFoodEntry } from "../edit-store.ts";
-import { isPlausible } from "../log-food-entries.ts";
+import { DAY_TOTAL_RESERVE, isPlausible } from "../log-food-entries.ts";
 import { MAX_FOOD_ENTRIES } from "../log-meal.ts";
 import { provenanceOf } from "../meal-store.ts";
 import type { FoodEntryEstimate } from "../model-port.ts";
-import { foodEntryAdded, shorten } from "../replies.ts";
+import { foodEntryAdded, shorten, TELEGRAM_MAX_MESSAGE_LENGTH, TOO_MANY_FOODS } from "../replies.ts";
 import { tellOnce } from "../nutrition-corrections.ts";
 import { ensureUser } from "../users.ts";
 
@@ -30,6 +30,9 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
     if (!foodEntries.every(isPlausible)) return { refused: "I couldn't work out the nutrition for that" };
 
     const { timeZone } = await ensureUser(ctx.db, ctx.userId);
+    const bullet = foodEntries.map((entry) => foodEntryAdded(entry, timeZone)).join("\n");
+    // A reply Telegram would reject after the Edit is written leaves the User unconfirmed.
+    if (bullet.length > TELEGRAM_MAX_MESSAGE_LENGTH - DAY_TOTAL_RESERVE) return { refused: TOO_MANY_FOODS };
     const placeholders = foodEntries.map((_, i) => `added:${ctx.added.size + i}`);
     const stored: StoredFoodEntry[] = foodEntries.map((entry, i) => ({
       ...entry,
@@ -41,7 +44,7 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
     for (const id of placeholders) ctx.added.set(id, undefined);
     ctx.meal = [...ctx.meal, ...stored];
     return {
-      bullet: foodEntries.map((entry) => foodEntryAdded(entry, timeZone)).join("\n"),
+      bullet,
       days: [ctx.day],
       write: async (tx) => {
         const ids = await addFoodEntries(tx, ctx.userId, ctx.mealId, foodEntries);

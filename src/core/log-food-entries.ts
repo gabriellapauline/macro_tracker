@@ -18,7 +18,7 @@ import { ensureUser } from "./users.ts";
  * Room kept for the Day total and Budget lines, which are only known after
  * saving. With 7-digit amounts both lines and their line breaks take about 110 characters.
  */
-const DAY_TOTAL_RESERVE = 150;
+export const DAY_TOTAL_RESERVE = 150;
 
 /**
  * Logs Food Entries as a Meal on the User's Day (or one `daysAgo`) and replies with them, the Day total and Budget.
