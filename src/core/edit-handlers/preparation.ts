@@ -12,15 +12,29 @@ const MAX_TOTAL_LENGTH = 400;
 /** Text on one line, so it can't break the views' tables. */
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The re-estimate if it is plausible: every figure finite, not negative and within the caps of a Nutrition Correction. */
-function plausible(estimate: Nutrition, before: Nutrition): Nutrition | null {
-  const { protein, carbohydrate, fat, calories } = estimate;
+/** Largest believable change to Calories from one Preparation Correction; a bigger one is a misread. */
+const MAX_CALORIE_CHANGE = 1500;
+
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/**
+ * The Food Entry's numbers with the change added, no figure below 0, or null when the change isn't
+ * plausible: not finite, Calories beyond the cap or a macro beyond the cap of a Nutrition Correction,
+ * or no change at all (what a missing or garbled answer looks like).
+ */
+function applyChange(change: Nutrition, before: Nutrition): Nutrition | null {
+  const { protein, carbohydrate, fat, calories } = change;
   const macros = [protein, carbohydrate, fat];
-  if (![...macros, calories].every((v) => Number.isFinite(v) && v >= 0)) return null;
-  if (macros.some((v) => v > MAX_MACRO_GRAMS) || calories > MAX_CALORIES) return null;
-  // All zeros is what a missing or garbled answer looks like; it can't re-estimate food that had Calories.
-  if (before.calories > 0 && [...macros, calories].every((v) => v === 0)) return null;
-  return { protein, carbohydrate, fat, calories };
+  if (![...macros, calories].every(Number.isFinite)) return null;
+  if (macros.some((v) => Math.abs(v) > MAX_MACRO_GRAMS) || Math.abs(calories) > MAX_CALORIE_CHANGE) return null;
+  if ([...macros, calories].every((v) => v === 0)) return null;
+  const add = (a: number, b: number, cap: number) => Math.min(cap, Math.max(0, round1(a + b)));
+  return {
+    protein: add(before.protein, protein, MAX_MACRO_GRAMS),
+    carbohydrate: add(before.carbohydrate, carbohydrate, MAX_MACRO_GRAMS),
+    fat: add(before.fat, fat, MAX_MACRO_GRAMS),
+    calories: add(before.calories, calories, MAX_CALORIES),
+  };
 }
 
 /** What a Food Entry's numbers were backed by, in a few words: "USDA chicken breast", "chicken rice". */
@@ -33,8 +47,9 @@ function sourceName(entry: StoredFoodEntry): string {
 }
 
 /**
- * 🍳 A Preparation Correction: the Food Entry becomes an Estimate with the model's
- * re-estimate, and its assumption names the source it was adjusted from and the correction.
+ * 🍳 A Preparation Correction: the model's signed change is added to the Food Entry's numbers (as the
+ * Edit leaves them so far, so a Food Correction's looked-up numbers in the same Edit), clamped at 0.
+ * The Food Entry becomes an Estimate, and its assumption names the source it was adjusted from and the correction.
  * Applies to this Food Entry only: nothing is saved for later Food Entries.
  */
 export const preparationHandler: Handler<{ kind: "preparation"; wording: string } & Nutrition> = {
@@ -42,9 +57,9 @@ export const preparationHandler: Handler<{ kind: "preparation"; wording: string 
   async plan(change, ctx) {
     const entry = tappedEntry(ctx);
     const wording = oneLine(change.wording);
-    const after = plausible(change, entry);
+    const after = applyChange(change, entry);
     if (!after || !wording || wording.length > MAX_TEXT_LENGTH) {
-      return { refused: `I couldn't work out sensible numbers for that, so I left ${entry.name} as it was` };
+      return { refused: `I couldn't work out a believable change for that, so I left ${entry.name} as it was` };
     }
     // A second correction adds to the first: its assumption already names the source.
     const preparation = `${entry.preparation ?? `🍳 ${sourceName(entry)}`} + ${wording}`;

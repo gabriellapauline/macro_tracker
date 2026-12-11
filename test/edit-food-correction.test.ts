@@ -281,15 +281,73 @@ describe("a Food Correction", () => {
     for (const row of moved!.buttons!) expect(row[0]!.data).toMatch(/^edit:\d+$/);
   });
 
-  it("is not understood with a Preparation Correction, whose numbers were worked out for the old Food", async () => {
+  it("applies a Preparation Correction as a change on top of the new Food's numbers, in one Edit", async () => {
     const { reply, today } = await editing({
       "tofu, fried in oil": [
         { kind: "food", foods: [TOFU] },
-        { kind: "preparation", protein: 20, carbohydrate: 10, fat: 40, calories: 480, wording: "fried in oil" },
+        { kind: "preparation", protein: 0, carbohydrate: 0, fat: 15, calories: 135, wording: "fried in oil" },
       ],
     });
 
-    const replies = await reply("tofu, fried in oil");
+    const [replied] = await reply("tofu, fried in oil");
+
+    expect(replied!.text).toContain("12p 3c 7f · 120 kcal → 12p 3c 22f · 255 kcal");
+    const view = await today();
+    expect(view).toContain("Tofu");
+    expect(view).not.toContain("Paneer curry");
+    expect(view).toContain("  12p 3c 22f · 255 kcal");
+    expect(view).toContain("🍳 Tofu + fried in oil");
+  });
+
+  it("applies the change the same however the reading orders the two", async () => {
+    const { reply, today } = await editing({
+      "fried tofu": [
+        { kind: "preparation", protein: 0, carbohydrate: 0, fat: 15, calories: 135, wording: "fried in oil" },
+        { kind: "food", foods: [TOFU] },
+      ],
+    });
+
+    await reply("fried tofu");
+
+    expect(await today()).toContain("  12p 3c 22f · 255 kcal");
+  });
+
+  it("clamps the change to 0 on the new Food's numbers", async () => {
+    const { reply, today } = await editing({
+      "tofu, no sauce": [
+        { kind: "food", foods: [TOFU] },
+        { kind: "preparation", protein: 0, carbohydrate: 0, fat: -20, calories: -200, wording: "no sauce" },
+      ],
+    });
+
+    await reply("tofu, no sauce");
+
+    expect(await today()).toContain("  12p 3c 0f · 0 kcal");
+  });
+
+  it("refuses an implausible preparation change in the same Edit, so the Food is not corrected either", async () => {
+    const { reply, today } = await editing({
+      "tofu, swimming in oil": [
+        { kind: "food", foods: [TOFU] },
+        { kind: "preparation", protein: 0, carbohydrate: 0, fat: 400, calories: 3600, wording: "swimming in oil" },
+      ],
+    });
+
+    const [replied] = await reply("tofu, swimming in oil");
+
+    expect(replied!.text).toContain("nothing changed");
+    expect(await today()).toContain("Paneer curry");
+  });
+
+  it("is not understood when a Preparation Correction goes with several new Foods", async () => {
+    const { reply, today } = await editing({
+      "rice and egg, oily": [
+        { kind: "food", foods: [RICE, EGG] },
+        { kind: "preparation", protein: 0, carbohydrate: 0, fat: 15, calories: 135, wording: "oily" },
+      ],
+    });
+
+    const replies = await reply("rice and egg, oily");
 
     expect(replies[0]!.text).toContain("couldn't work out which food");
     expect(await today()).toContain("Paneer curry");
@@ -298,7 +356,7 @@ describe("a Food Correction", () => {
   it("clears the Preparation Correction, which described the old Food, and keeps the Note", async () => {
     const edits: Record<string, ScriptedEdit> = {
       "oily, for lunch": [
-        { kind: "preparation", protein: 20, carbohydrate: 10, fat: 40, calories: 480, wording: "a lot of oil" },
+        { kind: "preparation", protein: 0, carbohydrate: 0, fat: 15, calories: 135, wording: "a lot of oil" },
         { kind: "note", text: "for lunch" },
       ],
       tofu: { kind: "food", foods: [TOFU] },

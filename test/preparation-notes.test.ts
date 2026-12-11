@@ -31,7 +31,7 @@ const USDA_BREAST: GovernmentFacts = {
 };
 const SCRIPT = { "chicken rice": [RICE], "chicken breast": [BREAST] };
 
-const OIL: ScriptedEdit = { kind: "preparation", protein: 30, carbohydrate: 80, fat: 45, calories: 825, wording: "a lot of oil" };
+const OIL: ScriptedEdit = { kind: "preparation", protein: 0, carbohydrate: 0, fat: 25, calories: 225, wording: "a lot of oil" };
 
 /** Logs a Meal, taps Edit on its first Food Entry and returns a way to send the reply. */
 async function editing(meal: string, edits: Record<string, ScriptedEdit>, governmentDatabase = fakeGovernmentDatabase({})) {
@@ -63,7 +63,7 @@ describe("a Preparation Correction", () => {
 
   it("turns an Official Source entry into an Estimate whose assumption names the source and the correction", async () => {
     const database = fakeGovernmentDatabase({ "chicken breast": [USDA_BREAST] });
-    const fried: ScriptedEdit = { ...OIL, protein: 31, carbohydrate: 0, fat: 20, calories: 300 } as ScriptedEdit;
+    const fried: ScriptedEdit = { ...OIL, fat: 16, calories: 135 } as ScriptedEdit;
     const { logged, reply, today } = await editing("chicken breast", { "fried in a lot of oil": fried }, database);
     expect(logged.text).toContain("source: https://fdc.nal.usda.gov");
 
@@ -84,13 +84,39 @@ describe("a Preparation Correction", () => {
     expect(again!.text).not.toContain("Nutrition Correction");
   });
 
+  it("clamps a macro that the change would take below 0, and keeps the others' change", async () => {
+    const { reply, today } = await editing("chicken rice", { "no carbs at all": { ...OIL, carbohydrate: -200, fat: 0, calories: -400, wording: "no carbs" } as ScriptedEdit });
+
+    const [replied] = await reply("no carbs at all");
+
+    expect(replied!.text).toContain("30p 80c 20f · 600 kcal → 30p 0c 20f · 200 kcal");
+    expect(await today()).toContain("  30p 0c 20f · 200 kcal");
+  });
+
+  it("clamps Calories at 0 too", async () => {
+    const { reply } = await editing("chicken rice", { zero: { ...OIL, fat: 0, calories: -700, wording: "nothing" } as ScriptedEdit });
+
+    const [replied] = await reply("zero");
+
+    expect(replied!.text).toContain("→ 30p 80c 20f · 0 kcal");
+  });
+
+  it("takes a reduction, as in no rice", async () => {
+    const { reply } = await editing("chicken rice", { "no rice": { kind: "preparation", protein: -2, carbohydrate: -30, fat: 0, calories: -85, wording: "no rice" } });
+
+    const [replied] = await reply("no rice");
+
+    expect(replied!.text).toContain("30p 80c 20f · 600 kcal → 28p 50c 20f · 515 kcal");
+  });
+
   it.each([
-    ["Calories far too high", { calories: 99_999 }],
-    ["negative fat", { fat: -5 }],
+    ["more than +1500 kcal", { calories: 1_501 }],
+    ["more than -1500 kcal", { calories: -1_501 }],
+    ["a macro change over 1000 g", { fat: 1_001 }],
     ["not a number", { protein: Number.NaN }],
-    ["all zeros", { protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
-  ])("refuses an implausible re-estimate (%s), changing nothing", async (_name, bad) => {
-    const { reply, today } = await editing("chicken rice", { oily: { ...OIL, ...bad } as ScriptedEdit });
+    ["no change at all", { protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
+  ])("refuses an implausible change (%s), changing nothing", async (_name, bad) => {
+    const { reply, today } = await editing("chicken rice", { oily: { ...OIL, fat: 0, calories: 0, ...bad } as ScriptedEdit });
 
     const [replied] = await reply("oily");
 
@@ -117,7 +143,7 @@ describe("a Preparation Correction", () => {
   it("adds a second correction to the first one's assumption", async () => {
     const { bot, reply, today } = await editing("chicken rice", {
       oily: { ...OIL, wording: "oil" },
-      "no rice": { kind: "preparation", protein: 28, carbohydrate: 50, fat: 45, calories: 740, wording: "no rice" },
+      "no rice": { kind: "preparation", protein: -2, carbohydrate: -30, fat: 0, calories: -85, wording: "no rice" },
     });
     const [first] = await reply("oily");
     await bot.handle(buttonTap(111, first!.buttons![0]![0]!.data), later(3));

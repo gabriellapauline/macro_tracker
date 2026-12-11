@@ -40,7 +40,8 @@ describe("the Edit prompt", () => {
   it("states the rules of the one call", () => {
     expect(READ_EDIT_SYSTEM).toContain("in one answer");
     expect(READ_EDIT_SYSTEM).toContain("Preparation Correction");
-    expect(READ_EDIT_SYSTEM).toContain("starting from the Food Entry's current numbers");
+    expect(READ_EDIT_SYSTEM).toContain("what the correction adds or removes");
+    expect(READ_EDIT_SYSTEM).toContain("not the dish's total");
     expect(READ_EDIT_SYSTEM).toContain("never a future Day");
     expect(READ_EDIT_SYSTEM).toContain("YYYY-MM-DD");
     expect(READ_EDIT_SYSTEM).toContain("keeps the quantity of the tapped Food Entry");
@@ -97,7 +98,7 @@ describe("the Edit schema", () => {
         change({ kind: "portion", quantity: "300 g", scale: 1.5 }),
         change({ kind: "nutrition", protein: 30 }),
         change({ kind: "food", foods: [TOFU, { ...TOFU, name: "Egg" }] }),
-        change({ kind: "preparation", protein: 20, carbohydrate: 10, fat: 45, calories: 520, wording: "fried in a lot of oil" }),
+        change({ kind: "preparation", protein: 0, carbohydrate: 0, fat: 15, calories: 135, wording: "fried in a lot of oil" }),
         change({ kind: "note", wording: "it was for lunch" }),
         change({ kind: "delete", target: "named", name: "coke" }),
         change({ kind: "add", foodEntries: [COKE] }),
@@ -116,7 +117,7 @@ describe("the Edit schema", () => {
   it("reads a preparation, an add and a move of the added Food from one reply", () => {
     const output = EditOutput.parse(
       reading(
-        change({ kind: "preparation", protein: 20, carbohydrate: 10, fat: 45, calories: 520, wording: "fried in a lot of oil" }),
+        change({ kind: "preparation", protein: 0, carbohydrate: 0, fat: 15, calories: 135, wording: "fried in a lot of oil" }),
         change({ kind: "add", foodEntries: [COKE] }),
         change({ kind: "move", target: "named", name: "coke", day: "2026-12-10" }),
       ),
@@ -173,6 +174,13 @@ describe("reading the model's answer to a reply to Edit", () => {
         { kind: "add", foodEntries: [COKE] },
         { kind: "move", target: "named", name: "coke", day: "2026-12-10" },
       ],
+    });
+  });
+
+  it("reads a preparation as a signed change, negative values included", () => {
+    expect(read(change({ kind: "preparation", protein: -2, carbohydrate: -30, fat: 0, calories: -85, wording: " no rice " }))).toEqual({
+      kind: "changes",
+      changes: [{ kind: "preparation", protein: -2, carbohydrate: -30, fat: 0, calories: -85, wording: "no rice" }],
     });
   });
 

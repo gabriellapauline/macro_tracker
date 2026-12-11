@@ -67,7 +67,7 @@ A User's fix to which Food a Food Entry is ("it was tofu, not paneer"). It chang
 _Avoid_: Re-identify, swap
 
 **Preparation Correction**:
-A User's fix to how a Food was made or served ("fried in a lot of oil", "no rice"), which changes that Food Entry's Macros and Calories. The result is an Estimate, even when the Food Entry had an Official Source.
+A User's fix to how a Food was made or served ("fried in a lot of oil", "no rice"), which changes that Food Entry's Macros and Calories by what the correction adds or removes (e.g. +15 g fat), on top of whatever numbers the Food Entry has, including a Food Correction's in the same Edit. The result is an Estimate, even when the Food Entry had an Official Source.
 
 **Note**:
 A User's remark on a Food Entry that changes none of its numbers ("it was for lunch").
