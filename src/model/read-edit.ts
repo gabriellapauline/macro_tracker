@@ -21,14 +21,9 @@ export const EditChangeOutput = z.object({
   fat: z.number().nullable().describe("Like protein, for fat"),
   calories: z.number().nullable().describe("Like protein, for Calories (kcal)"),
   foods: z
-    .array(
-      z.object({
-        name: z.string().describe("The Food, e.g. 'Tofu'"),
-        quantity: z.string().nullable().describe("The quantity the reply gives for it, e.g. '2 pieces'. Null when it gives none"),
-      }),
-    )
+    .array(FoodEntryOutput)
     .nullable()
-    .describe("For food: the Foods the Food Entry really was. Otherwise null"),
+    .describe("For food: the Foods the Food Entry really was, each estimated as for a new Meal. Otherwise null"),
   wording: z
     .string()
     .nullable()
@@ -53,7 +48,7 @@ The kinds of change:
 - portion: a new amount eaten. Give the new quantity and the scale: the new amount divided by the old one. Convert between units using a typical Singapore serving, e.g. one standard hawker plate of chicken rice is about 350 g.
 - nutrition: a change to the food's nutrition facts (e.g. "it has 30g protein", "it's 200 kcal"). Give only the values the reply states, for the food as logged (not per 100 g); leave the rest null.
 - ambiguous: the reply could be a portion or nutrition, e.g. "30g" after "1 bar". Give both the portion and the nutrition readings.
-- food: the Food Entry was a different Food or Foods ("it was tofu, not paneer", "it was rice and egg, not fried rice"). List each Food, with a quantity only when the reply gives one.
+- food: the Food Entry was a different Food or Foods ("it was tofu, not paneer", "it was rice and egg, not fried rice"). List each Food, estimated as for a new Meal (named in full, with its kind, servings and grams). A single Food keeps the quantity of the tapped Food Entry and its numbers are for that quantity (its servings and grams are for that quantity too); a new quantity the reply gives is a separate portion change, never part of the food. Several Foods each get the quantity the reply gives, or one typical serving.
 - preparation: a Preparation Correction, a change to how the food was made or served ("fried in a lot of oil", "no rice", "less sugar"). Re-estimate the Food Entry's protein, carbohydrate, fat and calories in this answer, starting from the Food Entry's current numbers and changing only what the correction changes. Give the new totals for the whole Food Entry, and the correction in a few words as wording.
 - note: a remark that changes no numbers ("it was for lunch"). Give it as wording.
 - delete: remove the tapped Food Entry (target foodEntry), the whole Meal (target meal), or another Food Entry of the Meal that the reply names (target named, with its name as the reply says it).

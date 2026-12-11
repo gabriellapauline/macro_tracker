@@ -3,8 +3,9 @@ import type { InlineButton, Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
 import type { StoredFoodEntry } from "./edit-store.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import { dayTotal } from "./meal-store.ts";
-import type { EditChange } from "./model-port.ts";
+import type { EditChange, ModelPort } from "./model-port.ts";
 import { dayTotalLine, editButtonLabel, editFailed, formatDay } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
@@ -67,6 +68,9 @@ export type Planned = Part | { refused: string };
 /** Everything a handler may need. Single-use: handlers change it as they plan, so make a new one to plan again. */
 export type EditContext = {
   db: Db;
+  /** For looking new Foods up as a new Meal's are. */
+  model: ModelPort;
+  governmentDatabase?: GovernmentDatabasePort;
   userId: number;
   now: Date;
   /** The Food Entry whose Edit button was tapped. */
@@ -81,6 +85,11 @@ export type EditContext = {
   meal: StoredFoodEntry[];
   /** Food Entries this Edit makes a Nutrition Correction for. */
   corrected: Set<string>;
+  /**
+   * Food Entries this Edit adds are in `meal` under a provisional id until they are written;
+   * their writes record the saved id here, so a later write can find them.
+   */
+  created: Map<string, string>;
   /** Whether this Edit deletes the whole Meal. */
   mealDeleted: boolean;
   /** Ids of the Food Entries in `meal` that this Edit adds. A named move prefers them to same-named entries already logged. */

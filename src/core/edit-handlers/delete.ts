@@ -37,7 +37,7 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
       return {
         bullet: mealDeleted(names),
         days: [ctx.day],
-        write: async (tx) => (await deleteMeal(tx, ctx.userId, ctx.mealId)) && { gone: ids },
+        write: async (tx) => (await deleteMeal(tx, ctx.userId, ctx.mealId)) && { gone: ids.map((id) => ctx.created.get(id) ?? id) },
       };
     }
     let target = entry!;
@@ -53,7 +53,10 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
     return {
       bullet: foodEntryDeleted(target),
       days: [ctx.day],
-      write: async (tx) => (await deleteFoodEntry(tx, ctx.userId, target.id)) && { gone: [target.id] },
+      write: async (tx) => {
+        const id = ctx.created.get(target.id) ?? target.id;
+        return (await deleteFoodEntry(tx, ctx.userId, id)) && { gone: [id] };
+      },
     };
   },
 };

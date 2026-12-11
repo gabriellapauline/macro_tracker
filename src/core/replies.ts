@@ -204,12 +204,23 @@ export function editFailed(part: string, reason: string): string {
   return [`🚫 ${shorten(part, 40)} failed, so nothing changed`, `• ${shorten(reason, 100)}`, "• Tap Edit to try again, fixing that part"].join("\n");
 }
 
+/** 🔄 A Food Correction: the Food Entry named `from` is now these Foods, with their numbers and sources. */
+export function foodCorrected(from: string, foodEntries: FoodEntry[], timeZone = DEFAULT_TIME_ZONE): string {
+  const [only] = foodEntries;
+  if (foodEntries.length === 1 && only) return `🔄 ${from} → ${foodEntryLine(only, timeZone).replace(/^• /, "")}`;
+  return [`🔄 ${from} → ${foodEntries.map((e) => e.name).join(" + ")}`, ...foodEntries.map((e) => foodEntryLine(e, timeZone))].join("\n");
+}
+
 export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {
   return `⚖️ Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;
 }
 
 export function portionNotUnderstood(foodEntryName: string): string {
   return `I couldn't work out a new portion from that, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "300g" or "half". If you meant to log a new meal, send it again.`;
+}
+
+export function foodNotUnderstood(foodEntryName: string): string {
+  return `I couldn't work out which food that was, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "it was tofu, not paneer", or one change at a time.`;
 }
 
 export function nutritionNotUnderstood(foodEntryName: string): string {

@@ -54,10 +54,17 @@ export const moveHandler: Handler<{ kind: "move"; day: string } & EditTarget> = 
       const { mealId } = ctx;
       const entries = ctx.meal;
       ctx.meal = [];
-      return { bullet, days, write: async (tx) => (await moveMeal(tx, ctx.userId, mealId, day)) && { edit: entries } };
+      return { bullet, days, write: async (tx) => (await moveMeal(tx, ctx.userId, mealId, day)) && { edit: entries.map((e) => ({ ...e, id: ctx.created.get(e.id) ?? e.id })) } };
     }
     const moved = entry;
     ctx.meal = ctx.meal.filter((e) => e.id !== moved.id);
-    return { bullet, days, write: async (tx) => (await moveFoodEntry(tx, ctx.userId, moved.id, day)) && { edit: [moved] } };
+    return {
+      bullet,
+      days,
+      write: async (tx) => {
+        const id = ctx.created.get(moved.id) ?? moved.id;
+        return (await moveFoodEntry(tx, ctx.userId, id, day)) && { edit: [{ ...moved, id }] };
+      },
+    };
   },
 };
