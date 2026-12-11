@@ -41,7 +41,7 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
       day: ctx.day,
       provenance: provenanceOf(entry),
     }));
-    for (const id of placeholders) ctx.added.set(id, undefined);
+    for (const id of placeholders) ctx.added.add(id);
     ctx.meal = [...ctx.meal, ...stored];
     return {
       bullet,
@@ -49,7 +49,8 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
       write: async (tx) => {
         const ids = await addFoodEntries(tx, ctx.userId, ctx.mealId, foodEntries);
         if (!ids) return false;
-        placeholders.forEach((placeholder, i) => ctx.added.set(placeholder, ids[i]));
+        // The working Meal's entries take their real ids, so later parts' writes use them.
+        stored.forEach((entry, i) => (entry.id = ids[i]!));
         await tellOnce(tx, ctx.userId, foodEntries.flatMap((e) => (e.supersededCorrectionId ? [e.supersededCorrectionId] : [])));
         return { edit: foodEntries.map((entry, i) => ({ id: ids[i]!, name: entry.name })) };
       },

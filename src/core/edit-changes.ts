@@ -92,19 +92,13 @@ export type EditContext = {
    */
   resolveFoods(estimates: FoodEntryEstimate[]): Promise<FoodEntry[]>;
   /**
-   * The Food Entries this Edit adds, which are in `meal` under a placeholder id
-   * until written. Maps each placeholder id to the id the write gives it.
+   * Ids of the Food Entries in `meal` that this Edit adds. They sit in `meal` under
+   * placeholder ids until the add is written, which then gives the very same
+   * entry objects their real ids; so a later change that keeps the entry it planned
+   * with (a move, a delete) reads the real id when it writes. Never read an id at plan time to write with.
    */
-  added: Map<string, string | undefined>;
+  added: Set<string>;
 };
-
-/** The id a Food Entry has in the database: for one this Edit adds, known only once the add has been written. */
-export function writtenId(ctx: EditContext, id: string): string {
-  if (!ctx.added.has(id)) return id;
-  const written = ctx.added.get(id);
-  if (!written) throw new Error(`Food Entry ${id} is used before the Edit has added it`);
-  return written;
-}
 
 /**
  * The Food Entries of the Meal that a name in the Edit means. When a Food this

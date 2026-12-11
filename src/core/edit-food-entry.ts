@@ -235,7 +235,7 @@ async function editContext(deps: Deps, message: { userId: number; now: Date }, e
     day: entry.day,
     corrected: new Set(),
     mealDeleted: false,
-    added: new Map(),
+    added: new Set(),
     resolveFoods: (estimates) => resolveFoodEntries({ ...deps, userId: message.userId }, estimates),
     meal: await mealFoodEntries(db, message.userId, entry.mealId),
   };
