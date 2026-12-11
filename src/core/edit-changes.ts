@@ -2,7 +2,7 @@ import type { Db, Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
-import { entriesNamed } from "./edit-replies.ts";
+import { entriesNamed, plain } from "./edit-replies.ts";
 import type { StoredFoodEntry } from "./edit-store.ts";
 import { dayTotal, type FoodEntry } from "./meal-store.ts";
 import type { EditChange, FoodEntryEstimate } from "./model-port.ts";
@@ -87,7 +87,8 @@ export type EditContext = {
   /**
    * Looks Foods up as a new Meal's are: the User's Nutrition Corrections, label
    * photos, brand searches (capped per call) and the government databases.
-   * Writes nothing, so a handler may call it while planning.
+   * Writes nothing to the User's log, so a handler may call it while planning;
+   * it only stores the Official Sources it finds, a cache shared by every User.
    */
   resolveFoods(estimates: FoodEntryEstimate[]): Promise<FoodEntry[]>;
   /**
@@ -109,12 +110,15 @@ export function writtenId(ctx: EditContext, id: string): string {
  * The Food Entries of the Meal that a name in the Edit means. When a Food this
  * same Edit adds has the same name as one already logged ("also had a coke zero"
  * in a Meal with a Coke Zero), the added one is meant: it is what the User has
- * just been talking about. Ties between several added ones stay ambiguous.
+ * just been talking about. Only for the same name: a partial match ("rice" for
+ * "Chicken rice" and an added "Fried rice") stays ambiguous, so a swap never
+ * removes the Food it just added. Ties between several added ones stay ambiguous.
  */
 export function entriesNamedInEdit(ctx: EditContext, name: string): StoredFoodEntry[] {
   const matches = entriesNamed(ctx.meal, name);
+  const sameName = matches.every((e) => plain(e.name) === plain(name));
   const fresh = matches.filter((e) => ctx.added.has(e.id));
-  return fresh.length > 0 ? fresh : matches;
+  return sameName && fresh.length > 0 ? fresh : matches;
 }
 
 /** The tapped Food Entry as the Edit leaves it so far. */

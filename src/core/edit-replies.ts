@@ -60,7 +60,7 @@ export function entriesNamed<T extends { name: string }>(entries: T[], named: st
 }
 
 /** Lower case without accents, so "pao" matches "Pão". */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 

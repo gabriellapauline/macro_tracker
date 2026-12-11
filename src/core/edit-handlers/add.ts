@@ -21,6 +21,8 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
   label: (change) => `➕ add ${shorten(change.foodEntries.map((e) => e.name).join(", "), 30)}`,
   async plan(change, ctx) {
     const { foodEntries: estimates } = change;
+    // Each lookup has its own search cap, so a second add would double it: every Food belongs in one add.
+    if (ctx.added.size > 0) return { refused: "list every food to add together, in one go" };
     if (estimates.length === 0) return { refused: "I couldn't tell which food to add" };
     if (ctx.meal.length + estimates.length > MAX_FOOD_ENTRIES) return { refused: "that would make the meal too big" };
     // Like a text Meal, whose assumptions are not asked for.

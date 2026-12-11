@@ -114,6 +114,27 @@ describe("adding a forgotten Food in an Edit", () => {
     expect(reply!.text).toContain("failed, so nothing changed");
   });
 
+  it("never removes the Food it just added when a partial name also matches a logged one", async () => {
+    const friedRice = { ...coke, name: "Fried rice", quantity: "1 plate" };
+    const s = await setup({
+      "replace the rice with fried rice": [add(friedRice), { kind: "delete", target: "named", name: "rice" }],
+    });
+
+    const [reply] = await edit(s, 0, "replace the rice with fried rice");
+
+    expect(reply!.text).toContain("More than one food in that meal matches");
+    const [today] = await s.bot.handle(privateText(111, "/today"), later(3));
+    expect(today!.text).not.toContain("Fried rice");
+  });
+
+  it("refuses a second add in one Edit, which would double the search cap", async () => {
+    const s = await setup({ "coke and egg": [add(coke), add({ ...coke, name: "Egg" })] });
+
+    const [reply] = await edit(s, 0, "coke and egg");
+
+    expect(reply!.text).toContain("failed, so nothing changed");
+  });
+
   it("is the Food a later named change means when it has the same name as an existing Food Entry", async () => {
     const zero = { ...coke, name: "Coke Zero", calories: 2, carbohydrate: 0 };
     const s = await setup({
