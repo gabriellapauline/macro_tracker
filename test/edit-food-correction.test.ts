@@ -246,6 +246,55 @@ describe("a Food Correction", () => {
     }
   });
 
+  it("lets a move in the same Edit name one of the new Foods, or take the whole Meal with them", async () => {
+    const { reply, bot } = await editing({
+      "rice and egg, the egg was yesterday": [
+        { kind: "food", foods: [RICE, EGG] },
+        { kind: "move", target: "named", name: "egg", day: "2026-12-03" },
+      ],
+      "rice and egg, all yesterday": [
+        { kind: "food", foods: [RICE, EGG] },
+        { kind: "move", target: "meal", day: "2026-12-03" },
+      ],
+    });
+
+    const [moved] = await reply("rice and egg, the egg was yesterday");
+
+    expect(moved!.text).toContain("📅 moved to");
+    expect(moved!.buttons!.map((b) => b[0]!.data)).toSatisfy((all: string[]) => all.every((d) => /^edit:\d+$/.test(d)));
+    const [yesterday] = await bot.handle(privateText(111, "/day 2026-12-03"), later(6));
+    expect(yesterday!.text).toContain("Egg");
+    expect(yesterday!.text).not.toContain("Rice");
+  });
+
+  it("gives real Edit buttons when the same Edit moves the whole Meal", async () => {
+    const { reply } = await editing({
+      "rice and egg, all yesterday": [
+        { kind: "food", foods: [RICE, EGG] },
+        { kind: "move", target: "meal", day: "2026-12-03" },
+      ],
+    });
+
+    const [moved] = await reply("rice and egg, all yesterday");
+
+    expect(moved!.buttons!.map((b) => b[0]!.text)).toEqual(["Edit Rice", "Edit Egg", "Edit Coke Zero"]);
+    for (const row of moved!.buttons!) expect(row[0]!.data).toMatch(/^edit:\d+$/);
+  });
+
+  it("is not understood with a Preparation Correction, whose numbers were worked out for the old Food", async () => {
+    const { reply, today } = await editing({
+      "tofu, fried in oil": [
+        { kind: "food", foods: [TOFU] },
+        { kind: "preparation", protein: 20, carbohydrate: 10, fat: 40, calories: 480, wording: "fried in oil" },
+      ],
+    });
+
+    const replies = await reply("tofu, fried in oil");
+
+    expect(replies[0]!.text).toContain("couldn't work out which food");
+    expect(await today()).toContain("Paneer curry");
+  });
+
   it("clears the Preparation Correction, which described the old Food, and keeps the Note", async () => {
     const edits: Record<string, ScriptedEdit> = {
       "oily, for lunch": [

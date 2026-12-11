@@ -220,7 +220,7 @@ export function portionNotUnderstood(foodEntryName: string): string {
 }
 
 export function foodNotUnderstood(foodEntryName: string): string {
-  return `I couldn't work out which food that was, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "it was tofu, not paneer", or one amount at a time.`;
+  return `I couldn't work out which food that was, so I left ${foodEntryName} as it was. Tap Edit to try again, e.g. "it was tofu, not paneer", or one change at a time.`;
 }
 
 export function nutritionNotUnderstood(foodEntryName: string): string {
