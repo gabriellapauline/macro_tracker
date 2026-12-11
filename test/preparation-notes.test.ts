@@ -101,6 +101,19 @@ describe("a Preparation Correction", () => {
     expect(view).not.toContain("a lot of oil");
   });
 
+  it("drops an earlier assumption that a Nutrition Correction in the same Edit replaced", async () => {
+    const both = [{ kind: "nutrition", facts: { protein: 30, carbohydrate: 80, fat: 20, calories: 600 } }, { ...OIL, wording: "more oil" }];
+    const { bot, reply, today } = await editing("chicken rice", { oily: OIL, both: both as ScriptedEdit });
+    const [first] = await reply("oily");
+    await bot.handle(buttonTap(111, first!.buttons![0]![0]!.data), later(3));
+
+    await bot.handle(privateText(111, "both"), later(4));
+
+    const view = await today();
+    expect(view).toContain("🍳 your numbers for Chicken rice");
+    expect(view).not.toContain("a lot of oil");
+  });
+
   it("adds a second correction to the first one's assumption", async () => {
     const { bot, reply, today } = await editing("chicken rice", {
       oily: { ...OIL, wording: "oil" },

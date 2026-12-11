@@ -36,7 +36,7 @@ function sourceName(entry: StoredFoodEntry): string {
  * Applies to this Food Entry only: nothing is saved for later Food Entries.
  */
 export const preparationHandler: Handler<{ kind: "preparation"; wording: string } & Nutrition> = {
-  label: (change) => `🍳 preparation (${change.wording})`,
+  label: (change) => `🍳 preparation (${oneLine(change.wording)})`,
   async plan(change, ctx) {
     const entry = tappedEntry(ctx);
     const wording = oneLine(change.wording);
