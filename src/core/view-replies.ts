@@ -25,6 +25,8 @@ export function escapeHtml(text: string): string {
 }
 
 const MAX_NAME_LENGTH = 34;
+/** Longest assumption or Note line after its 2-space indent, so the table stays within about 40 columns. */
+const MAX_DETAIL_LENGTH = 38;
 
 function clip(text: string, max: number): string {
   const characters = Array.from(text);
@@ -67,6 +69,9 @@ function render(view: Parameters<typeof dayView>[0], collapse: boolean): string 
         meal.foodEntries.flatMap((e) => [
           clip(`${e.name} (${e.quantity})`, MAX_NAME_LENGTH),
           `  ${Math.round(e.protein)}p ${Math.round(e.carbohydrate)}c ${Math.round(e.fat)}f · ${Math.round(e.calories)} kcal`,
+          // The assumption already starts with its 🍳; a Note gets a 📝. Both are clipped to the table's width.
+          ...(e.preparation ? [`  ${clip(e.preparation, MAX_DETAIL_LENGTH)}`] : []),
+          ...(e.note ? [`  ${clip(`📝 ${e.note}`, MAX_DETAIL_LENGTH)}`] : []),
         ]),
       )}`,
     );

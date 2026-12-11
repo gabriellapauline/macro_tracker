@@ -46,10 +46,13 @@ export const foodHandler: Handler<{ kind: "food"; foods: FoodEntryEstimate[] }> 
       officialSource: first.officialSource,
       labelPhotoAt: first.labelPhotoAt,
       nutritionCorrection: first.nutritionCorrection,
+      sourceKind: first.officialSource?.kind ?? null,
+      // It described the old Food (the write clears it); the Note stays.
+      preparation: null,
       provenance: provenanceOf(first),
     });
     // The other Foods join the Meal right after it, under provisional ids until they are written, so later changes can name them.
-    const extras = rest.map((food, i) => ({ ...food, id: `new:${i}:${food.name}`, mealId: entry.mealId, day: entry.day, provenance: provenanceOf(food) }));
+    const extras = rest.map((food, i) => ({ ...food, id: `new:${i}:${food.name}`, mealId: entry.mealId, day: entry.day, provenance: provenanceOf(food), sourceKind: food.officialSource?.kind ?? null, preparation: null, note: null }));
     const at = ctx.meal.findIndex((e) => e.id === entry.id);
     ctx.meal = [...ctx.meal.slice(0, at + 1), ...extras, ...ctx.meal.slice(at + 1)];
     const { timeZone } = await ensureUser(ctx.db, ctx.userId);

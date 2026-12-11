@@ -233,6 +233,42 @@ describe("a Food Correction", () => {
     expect(await today()).toContain("Paneer curry");
   });
 
+  it("is not understood when it also deletes the tapped Food Entry or the whole Meal, and changes nothing", async () => {
+    for (const target of ["foodEntry", "meal"] as const) {
+      const { reply, today } = await editing({
+        "rice and egg, delete": [{ kind: "food", foods: [RICE, EGG] }, { kind: "delete", target }],
+      });
+
+      const replies = await reply("rice and egg, delete");
+
+      expect(replies[0]!.text).toContain("couldn't work out which food");
+      expect(await today()).toContain("Paneer curry");
+    }
+  });
+
+  it("clears the Preparation Correction, which described the old Food, and keeps the Note", async () => {
+    const edits: Record<string, ScriptedEdit> = {
+      "oily, for lunch": [
+        { kind: "preparation", protein: 20, carbohydrate: 10, fat: 40, calories: 480, wording: "a lot of oil" },
+        { kind: "note", text: "for lunch" },
+      ],
+      tofu: { kind: "food", foods: [TOFU] },
+    };
+    const { bot } = await createRecordingTestBot(LUNCH, { model: scriptedModel(LUNCH, edits) });
+    const [meal] = await bot.handle(privateText(111, "paneer"), NOON);
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(1));
+    await bot.handle(privateText(111, "oily, for lunch"), later(2));
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain("a lot of oil");
+    await bot.handle(buttonTap(111, editData(meal!, 0)), later(4));
+
+    await bot.handle(privateText(111, "tofu"), later(5));
+
+    const view = (await bot.handle(privateText(111, "/today"), later(6)))[0]!.text;
+    expect(view).toContain("Tofu");
+    expect(view).not.toContain("a lot of oil");
+    expect(view).toContain("📝 for lunch");
+  });
+
   it("doesn't ask 'portion or nutrition?' about a Food Entry the same Edit renames, and changes nothing", async () => {
     const ambiguous = { kind: "ambiguous", portion: { quantity: "30 g", scale: 0.5 }, facts: { protein: 30 } } as const;
     const { reply, today } = await editing({ "tofu, 30g": [{ kind: "food", foods: [TOFU] }, ambiguous] });

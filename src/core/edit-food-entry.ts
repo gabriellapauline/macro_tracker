@@ -203,9 +203,10 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   // Two portions (or two nutrition fixes) would be applied one on top of the other: more likely misread than meant.
   const count = (kind: EditChange["kind"]) => changes.filter((c) => c.kind === kind).length;
   if (count("portion") > 1 || count("nutrition") > 1) return [{ text: portionNotUnderstood(entry.name) }];
-  // Likewise two Food Corrections, and a portion or nutrition fix for several new Foods, which would change only the first.
+  // Likewise two Food Corrections, and a delete of the Food Entry being renamed, and a portion or nutrition fix for several new Foods, which would change only the first.
   const foods = changes.filter((c): c is Extract<EditChange, { kind: "food" }> => c.kind === "food");
-  if (foods.length > 1 || (foods[0] && foods[0].foods.length > 1 && (count("portion") > 0 || count("nutrition") > 0))) {
+  const deletesTappedOrMeal = changes.some((c) => c.kind === "delete" && c.target !== "named");
+  if (foods.length > 1 || (foods[0] && deletesTappedOrMeal) || (foods[0] && foods[0].foods.length > 1 && (count("portion") > 0 || count("nutrition") > 0))) {
     return [{ text: foodNotUnderstood(entry.name) }];
   }
   // The question previews the answer on the Food Entry as logged, which another portion or nutrition change would make untrue.
@@ -231,7 +232,7 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
 /** The state handlers plan against: the tapped Food Entry's Meal as it is now. */
 async function editContext(deps: Deps, message: { userId: number; now: Date }, entry: StoredFoodEntry): Promise<EditContext> {
   const { db, model, governmentDatabase } = deps;
-  return { db, model, governmentDatabase, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, corrected: new Set(), created: new Map(), mealDeleted: false, meal: await mealFoodEntries(db, message.userId, entry.mealId) };
+  return { db, model, governmentDatabase, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, corrected: new Set(), created: new Map(), mealDeleted: false, added: new Set(), meal: await mealFoodEntries(db, message.userId, entry.mealId) };
 }
 
 /**
