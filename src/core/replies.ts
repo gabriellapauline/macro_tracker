@@ -203,7 +203,7 @@ export function editComingSoon(kinds: string[]): string {
 
 /** An Edit can't be applied because of one of its parts, so none of it was: names the part and why. */
 export function editFailed(part: string, reason: string): string {
-  return [`🚫 ${shorten(part, 40)} failed, so nothing changed`, `• ${shorten(reason, 100)}`, "• Tap Edit and resend it, minus that part"].join("\n");
+  return [`🚫 ${shorten(part, 40)} failed, so nothing changed`, `• ${shorten(reason, 100)}`, "• Tap Edit to try again, fixing that part"].join("\n");
 }
 
 export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {

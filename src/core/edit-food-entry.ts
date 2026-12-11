@@ -202,7 +202,9 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   const count = (kind: EditChange["kind"]) => changes.filter((c) => c.kind === kind).length;
   if (count("portion") > 1 || count("nutrition") > 1) return [{ text: portionNotUnderstood(entry.name) }];
   // The question previews the answer on the Food Entry as logged, which another portion or nutrition change would make untrue.
-  if (ambiguous.length === 1 && others.some((c) => c.kind === "portion" || c.kind === "nutrition")) {
+  // Nor does it make sense to ask about a Food Entry the same reply deletes.
+  const deletesTapped = (c: PartChange) => c.kind === "delete" && c.target !== "named";
+  if (ambiguous.length === 1 && others.some((c) => c.kind === "portion" || c.kind === "nutrition" || deletesTapped(c))) {
     return [{ text: portionNotUnderstood(entry.name) }];
   }
 

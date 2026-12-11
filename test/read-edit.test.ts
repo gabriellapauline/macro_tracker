@@ -215,6 +215,13 @@ describe("several changes in one Edit", () => {
     expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).not.toContain("Chicken");
   });
 
+  it("doesn't ask the question about a Food Entry the same reply deletes", async () => {
+    const ambiguous = { kind: "ambiguous", portion: { quantity: "2 plates", scale: 2 }, facts: { protein: 30 } } as const;
+    const { reply } = await editing({ both: [ambiguous, { kind: "delete", target: "foodEntry" }] });
+
+    expect((await reply("both"))[0]!.text).not.toContain("Did you mean");
+  });
+
   it("refuses two portions in one Edit rather than scaling twice", async () => {
     const { reply, bot } = await editing({ "double it, 2 plates": [{ kind: "portion", quantity: "2 plates", scale: 2 }, { kind: "portion", quantity: "2 plates", scale: 2 }] });
 

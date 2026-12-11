@@ -8,7 +8,7 @@ import { foodEntryDeleted, mealDeleted, shorten } from "../replies.ts";
 export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
   label(change, ctx) {
     if (change.target === "meal") return "🗑️ delete the whole meal";
-    return `🗑️ remove ${change.target === "named" ? change.name : ctx.meal.find((e) => e.id === ctx.tappedId)?.name ?? "it"}`;
+    return `🗑️ remove ${change.target === "named" ? shorten(change.name, 30) : ctx.meal.find((e) => e.id === ctx.tappedId)?.name ?? "it"}`;
   },
   async plan(change, ctx) {
     const entry = ctx.meal.find((e) => e.id === ctx.tappedId);
