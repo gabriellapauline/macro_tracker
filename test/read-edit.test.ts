@@ -101,12 +101,6 @@ describe("kinds of change that aren't built yet", () => {
   const food = { name: "Tofu", quantity: null };
   const kinds: [string, ScriptedEdit, string][] = [
     ["Food Correction", { kind: "food", foods: [food] }, "🔄 Food Correction"],
-    [
-      "Preparation Correction",
-      { kind: "preparation", protein: 30, carbohydrate: 80, fat: 40, calories: 780, wording: "fried in oil" },
-      "🍳 Preparation Correction",
-    ],
-    ["Note", { kind: "note", text: "for lunch" }, "📝 Note"],
     ["add", { kind: "add", foodEntries: [{ name: "Coke", quantity: "1 can", protein: 0, carbohydrate: 39, fat: 0, calories: 140 }] }, "➕"],
   ];
 
@@ -276,7 +270,7 @@ describe("several changes in one Edit", () => {
   });
 
   it("says coming soon when one of them isn't built yet, and applies none", async () => {
-    const { reply, bot } = await editing({ both: [HALF, { kind: "note", text: "for lunch" }] });
+    const { reply, bot } = await editing({ both: [HALF, { kind: "add", foodEntries: [{ name: "Coke", quantity: "1 can", protein: 0, carbohydrate: 39, fat: 0, calories: 140 }] }] });
 
     expect((await reply("both"))[0]!.text).toContain("Coming soon");
     expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);

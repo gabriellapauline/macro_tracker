@@ -99,14 +99,14 @@ export async function dayTotal(db: Queryable, userId: number, day: string): Prom
 }
 
 /** A logged Meal with its Food Entries, for showing a Day. */
-export type LoggedMeal = { day: string; receivedAt: Date; foodEntries: (Nutrition & { name: string; quantity: string })[] };
+export type LoggedMeal = { day: string; receivedAt: Date; foodEntries: (Nutrition & { name: string; quantity: string; preparation: string | null; note: string | null })[] };
 
 /** Every Meal the User logged on `day`, earliest first. */
 export async function mealsOn(db: Queryable, userId: number, day: string): Promise<LoggedMeal[]> {
   const { rows } = await db.query<
-    { meal_id: string; day: string; received_at: string | Date; name: string; quantity: string } & Record<keyof Nutrition, string>
+    { meal_id: string; day: string; received_at: string | Date; name: string; quantity: string; preparation: string | null; note: string | null } & Record<keyof Nutrition, string>
   >(
-    `SELECT m.id::text AS meal_id, m.day::text AS day, m.received_at, f.name, f.quantity, f.protein, f.carbohydrate, f.fat, f.calories
+    `SELECT m.id::text AS meal_id, m.day::text AS day, m.received_at, f.name, f.quantity, f.protein, f.carbohydrate, f.fat, f.calories, f.preparation, f.note
        FROM meals m JOIN food_entries f ON f.meal_id = m.id
       WHERE m.user_id = $1 AND m.day = $2
       ORDER BY m.received_at, m.id, f.position`,
@@ -122,6 +122,8 @@ export async function mealsOn(db: Queryable, userId: number, day: string): Promi
       carbohydrate: Number(row.carbohydrate),
       fat: Number(row.fat),
       calories: Number(row.calories),
+      preparation: row.preparation,
+      note: row.note,
     });
     meals.set(row.meal_id, meal);
   }
