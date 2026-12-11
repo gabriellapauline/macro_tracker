@@ -9,6 +9,7 @@ import { handlePresetButton, handlePresetMessage } from "./target-presets.ts";
 import { logMeal } from "./log-meal.ts";
 import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
+import { untrustedModel } from "./untrusted-model.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
@@ -91,7 +92,8 @@ export function createBotCore(deps: {
   /** HPB and USDA lookups for generic Foods; without it they stay Estimates. */
   governmentDatabase?: GovernmentDatabasePort;
 }): BotCore {
-  const modelLimit = createModelLimit(deps);
+  // Everything the model returns is untrusted text (docs/security.md).
+  const modelLimit = createModelLimit({ ...deps, model: untrustedModel(deps.model) });
   // Remembers albums across messages; each message's model calls go through that message's counted port.
   const logPhotoMeal = createPhotoMealLogger();
   return {

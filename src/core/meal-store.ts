@@ -1,5 +1,6 @@
 import type { Db, Queryable } from "../db/db.ts";
 import type { StoredKind } from "./knowledge-store.ts";
+import { sanitizeName } from "./sanitize.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /** A Food Entry ready to be logged. An Estimate unless an Official Source backs it. */
@@ -62,8 +63,8 @@ async function insertMeal(tx: Queryable, meal: NewMeal): Promise<string[]> {
       [
         mealId,
         position,
-        entry.name,
-        entry.quantity,
+        sanitizeName(entry.name),
+        sanitizeName(entry.quantity),
         entry.protein,
         entry.carbohydrate,
         entry.fat,

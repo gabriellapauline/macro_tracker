@@ -16,7 +16,9 @@ export const SCHEDULE_USE = "isch:use";
 export const SCHEDULE_KEEP = "isch:keep";
 export const isScheduleChoiceButton = (data: string) => data.startsWith("isch:");
 
-export const MAX_IMPORT_BYTES = 5_000_000;
+export const MAX_IMPORT_BYTES = 2_000_000;
+/** More rows than this (a header counts as none) is refused. */
+export const MAX_IMPORT_ROWS = 20_000;
 /** Telegram rejects messages over 4096 characters, so long Day lists are cut. */
 const MAX_LISTED_DAYS = 40;
 
@@ -52,7 +54,8 @@ export const IMPORT_NOT_CSV: Reply = {
   ].join("\n"),
 };
 
-export const IMPORT_TOO_BIG: Reply = { text: "📎 That file is too big to import (over 5 MB). Try a shorter date range." };
+export const IMPORT_TOO_MANY_ROWS: Reply = { text: "📎 That file has too many rows to import (over 20,000). Try a shorter date range." };
+export const IMPORT_TOO_BIG: Reply = { text: "📎 That file is too big to import (over 2 MB). Try a shorter date range." };
 
 export const IMPORT_UNRECOGNISED: Reply = {
   text: [
