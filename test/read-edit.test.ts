@@ -188,6 +188,23 @@ describe("several changes in one Edit", () => {
     expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
   });
 
+  it("refuses a second delete of the same Food Entry, naming it, and changes nothing", async () => {
+    const { reply, bot } = await editing({ twice: [NO_COKE, { kind: "delete", target: "named", name: "coke zero" }] });
+
+    const text = (await reply("twice"))[0]!.text;
+
+    expect(text).toContain("coke zero");
+    expect(text).toContain("nothing changed");
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
+  });
+
+  it("doesn't ask the question when another part also changes the portion or nutrition", async () => {
+    const ambiguous = { kind: "ambiguous", portion: { quantity: "0.5 plate", scale: 0.5 }, facts: { protein: 30 } } as const;
+    const { reply } = await editing({ both: [ambiguous, HALF] });
+
+    expect((await reply("both"))[0]!.text).not.toContain("Did you mean");
+  });
+
   it("uses up the Edit even when it fails, so the next message is a new Meal", async () => {
     const { reply, bot } = await editing({ "no laksa": [HALF, { kind: "delete", target: "named", name: "laksa" }] });
     await reply("no laksa");

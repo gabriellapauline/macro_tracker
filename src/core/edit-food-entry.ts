@@ -39,10 +39,8 @@ import {
   mergeFacts,
   takeCorrectionChoice,
 } from "./nutrition-corrections.ts";
-import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
 import { rescale } from "./edit-handlers/portion.ts";
-import { dayTotal } from "./meal-store.ts";
 import type { EditChange, EditReading, ModelPort } from "./model-port.ts";
 import { isTargetRequest } from "./set-target.ts";
 import { ensureUser } from "./users.ts";
@@ -50,7 +48,6 @@ import {
   CORRECTION_NOT_WAITING,
   CORRECTION_NUTRITION_BUTTON,
   CORRECTION_PORTION_BUTTON,
-  dayTotalLine,
   editComingSoon,
   EDIT_ALREADY_MADE,
   EDIT_CANCELLED,
@@ -201,6 +198,10 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
   const others = changes.filter((c): c is PartChange => c.kind !== "ambiguous");
   // Two questions at once can't be asked.
   if (ambiguous.length > 1) return [{ text: portionNotUnderstood(entry.name) }];
+  // The question previews the answer on the Food Entry as logged, which another portion or nutrition change would make untrue.
+  if (ambiguous.length === 1 && others.some((c) => c.kind === "portion" || c.kind === "nutrition")) {
+    return [{ text: portionNotUnderstood(entry.name) }];
+  }
 
   const ctx = await editContext(deps.db, message, entry);
   const plan = await planChanges(HANDLERS, ctx, others);

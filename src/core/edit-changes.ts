@@ -159,13 +159,10 @@ export async function appliedReply(
 ): Promise<Reply> {
   const days = [...new Set(parts.flatMap((p) => p.days))].sort();
   const text = [parts.map((p) => p.bullet).join("\n"), "", ...(await dayLines(db, message, days))].join("\n");
-  const seen = new Set<string>();
-  const buttons: InlineButton[][] = [];
-  for (const entry of outcome.edit) {
-    if (outcome.gone.has(entry.id) || seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    buttons.push([editButton(entry)]);
-  }
+  // One button per Food Entry, in the order first listed, with the latest name (a Food Correction renames it).
+  const byId = new Map<string, EditableEntry>();
+  for (const entry of outcome.edit) if (!outcome.gone.has(entry.id)) byId.set(entry.id, entry);
+  const buttons: InlineButton[][] = [...byId.values()].map((entry) => [editButton(entry)]);
   return buttons.length > 0 ? { text, buttons } : { text };
 }
 
