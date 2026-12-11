@@ -79,6 +79,10 @@ export type EditContext = {
    * it as they plan (see setEntry), so each change is planned on top of the ones before it.
    */
   meal: StoredFoodEntry[];
+  /** Food Entries this Edit makes a Nutrition Correction for. */
+  corrected: Set<string>;
+  /** Whether this Edit deletes the whole Meal. */
+  mealDeleted: boolean;
 };
 
 /** The tapped Food Entry as the Edit leaves it so far. */
@@ -161,7 +165,7 @@ export async function appliedReply(
   outcome: EditOutcome,
 ): Promise<Reply> {
   const days = [...new Set(parts.flatMap((p) => p.days))].sort();
-  const text = [parts.map((p) => p.bullet).join("\n"), "", ...(await dayLines(db, message, days))].join("\n");
+  const text = [parts.map((p) => p.bullet).filter(Boolean).join("\n"), "", ...(await dayLines(db, message, days))].join("\n");
   // One button per Food Entry, in the order first listed, with the latest name (a Food Correction renames it).
   const byId = new Map<string, EditableEntry>();
   for (const entry of outcome.edit) if (!outcome.gone.has(entry.id)) byId.set(entry.id, entry);

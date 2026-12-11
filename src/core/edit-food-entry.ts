@@ -223,7 +223,7 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
 
 /** The state handlers plan against: the tapped Food Entry's Meal as it is now. */
 async function editContext(db: Db, message: { userId: number; now: Date }, entry: StoredFoodEntry): Promise<EditContext> {
-  return { db, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, meal: await mealFoodEntries(db, message.userId, entry.mealId) };
+  return { db, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, corrected: new Set(), mealDeleted: false, meal: await mealFoodEntries(db, message.userId, entry.mealId) };
 }
 
 /**

@@ -222,6 +222,34 @@ describe("several changes in one Edit", () => {
     expect((await reply("both"))[0]!.text).not.toContain("Did you mean");
   });
 
+  it("refuses a Nutrition Correction on a Food Entry the same Edit deletes, naming the conflict", async () => {
+    for (const target of [{ target: "foodEntry" }, { target: "meal" }, { target: "named", name: "chicken rice" }] as const) {
+      const { reply, bot } = await editing({ "500 kcal, no wait, remove it": [{ kind: "nutrition", facts: { calories: 500 } }, { kind: "delete", ...target }] });
+
+      const text = (await reply("500 kcal, no wait, remove it"))[0]!.text;
+
+      expect(text).toContain("nothing changed");
+      expect(text).toContain("Nutrition Correction");
+      expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
+    }
+  });
+
+  it("lets a whole-Meal delete cover deleting the tapped or a named Food Entry, in either order", async () => {
+    const whole = { kind: "delete", target: "meal" } as const;
+    for (const other of [{ kind: "delete", target: "foodEntry" }, NO_COKE] as const) {
+      for (const changes of [[whole, other], [other, whole]]) {
+        const { reply, bot } = await editing({ "everything": [...changes] });
+
+        const text = (await reply("everything"))[0]!.text;
+
+        expect(text).toContain("🗑️ Deleted");
+        expect(text).not.toContain("failed");
+        expect(text).not.toMatch(/\n\n\n/);
+        expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).not.toContain("Chicken");
+      }
+    }
+  });
+
   it("refuses two portions in one Edit rather than scaling twice", async () => {
     const { reply, bot } = await editing({ "double it, 2 plates": [{ kind: "portion", quantity: "2 plates", scale: 2 }, { kind: "portion", quantity: "2 plates", scale: 2 }] });
 
