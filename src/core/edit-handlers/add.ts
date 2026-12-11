@@ -40,6 +40,9 @@ export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[]
       mealId: ctx.mealId,
       day: ctx.day,
       provenance: provenanceOf(entry),
+      sourceKind: entry.officialSource?.kind ?? null,
+      preparation: null,
+      note: null,
     }));
     for (const id of placeholders) ctx.added.add(id);
     ctx.meal = [...ctx.meal, ...stored];
