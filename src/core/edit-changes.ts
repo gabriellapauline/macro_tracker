@@ -164,7 +164,7 @@ export async function planChanges(handlers: Handlers, ctx: EditContext, changes:
   return { parts };
 }
 
-const TOO_MANY_FOODS_REASON = "it would be too long to send, so send fewer changes at once";
+export const TOO_MANY_FOODS_REASON = "it would be too long to send, so send fewer changes at once";
 
 /** One add change for all the Foods the changes add, so they share a lookup (and its search cap). */
 export function mergeAdds<C extends EditChange>(changes: C[]): C[] {

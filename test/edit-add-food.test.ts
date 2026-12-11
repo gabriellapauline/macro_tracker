@@ -135,6 +135,7 @@ describe("adding a forgotten Food in an Edit", () => {
 
     expect(reply!.text).toContain("failed, so nothing changed");
     expect(reply!.text.length).toBeLessThan(4096);
+    expect(reply!.text).not.toContain("didn't log it");
   });
 
   it("refuses an Edit whose whole reply would be too long for Telegram, though each bullet fits", async () => {
