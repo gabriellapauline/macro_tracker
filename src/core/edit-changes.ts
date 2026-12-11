@@ -64,13 +64,16 @@ export type Part = {
 /** What a handler gives for a change: a Part, or the reason it can't be applied. */
 export type Planned = Part | { refused: string };
 
-/** Everything a handler may need. */
+/** Everything a handler may need. Single-use: handlers change it as they plan, so make a new one to plan again. */
 export type EditContext = {
   db: Db;
   userId: number;
   now: Date;
   /** The Food Entry whose Edit button was tapped. */
   tappedId: string;
+  /** Its Meal and that Meal's Day, which hold even after the Edit deletes the tapped Food Entry. */
+  mealId: string;
+  day: string;
   /**
    * The Food Entries of its Meal as the Edit leaves them so far. Handlers update
    * it as they plan (see setEntry), so each change is planned on top of the ones before it.

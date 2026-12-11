@@ -12,19 +12,21 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
   },
   async plan(change, ctx) {
     const entry = ctx.meal.find((e) => e.id === ctx.tappedId);
-    // An earlier part of this Edit already deleted it.
-    if (!entry) return { refused: "it was already removed by another part of this Edit" };
+    // An earlier part of this Edit already deleted what this one needs.
+    if ((change.target === "foodEntry" && !entry) || (change.target === "meal" && ctx.meal.length === 0)) {
+      return { refused: "it was already removed by another part of this Edit" };
+    }
     if (change.target === "meal") {
       const ids = ctx.meal.map((e) => e.id);
       const names = ctx.meal.map((e) => e.name);
       ctx.meal = [];
       return {
         bullet: mealDeleted(names),
-        days: [entry.day],
-        write: async (tx) => (await deleteMeal(tx, ctx.userId, entry.mealId)) && { gone: ids },
+        days: [ctx.day],
+        write: async (tx) => (await deleteMeal(tx, ctx.userId, ctx.mealId)) && { gone: ids },
       };
     }
-    let target = entry;
+    let target = entry!;
     if (change.target === "named") {
       const matches = entriesNamed(ctx.meal, change.name);
       if (matches.length === 0) return { refused: `I couldn't find "${shorten(change.name, 30)}" in that meal` };
@@ -34,7 +36,7 @@ export const deleteHandler: Handler<{ kind: "delete" } & EditTarget> = {
     ctx.meal = ctx.meal.filter((e) => e.id !== target.id);
     return {
       bullet: foodEntryDeleted(target),
-      days: [entry.day],
+      days: [ctx.day],
       write: async (tx) => (await deleteFoodEntry(tx, ctx.userId, target.id)) && { gone: [target.id] },
     };
   },

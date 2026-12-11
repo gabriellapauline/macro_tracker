@@ -205,6 +205,16 @@ describe("several changes in one Edit", () => {
     expect((await reply("both"))[0]!.text).not.toContain("Did you mean");
   });
 
+  it("deletes the tapped Food Entry and a named one in the same Edit", async () => {
+    const { reply, bot } = await editing({ "this and the coke": [{ kind: "delete", target: "foodEntry" }, NO_COKE] });
+
+    const text = (await reply("this and the coke"))[0]!.text;
+
+    expect(text).toContain("🗑️ Deleted Chicken rice");
+    expect(text).toContain("🗑️ Deleted Coke Zero");
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).not.toContain("Chicken");
+  });
+
   it("refuses two portions in one Edit rather than scaling twice", async () => {
     const { reply, bot } = await editing({ "double it, 2 plates": [{ kind: "portion", quantity: "2 plates", scale: 2 }, { kind: "portion", quantity: "2 plates", scale: 2 }] });
 
