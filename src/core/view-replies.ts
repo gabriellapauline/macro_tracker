@@ -33,6 +33,12 @@ function clip(text: string, max: number): string {
   return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : text;
 }
 
+/** "🍳 USDA chicken + oil + no rice" reads "🍳 oil + no rice · USDA chicken", so clipping cuts the source, not the correction. */
+function assumptionLine(preparation: string): string {
+  const split = preparation.indexOf(" + ");
+  return split < 0 ? preparation : `🍳 ${preparation.slice(split + 3)} · ${preparation.slice("🍳 ".length, split)}`;
+}
+
 const pre = (lines: string[]) => `<pre>${lines.map(escapeHtml).join("\n")}</pre>`;
 
 /** One Day: each Meal and Food Entry, then totals against the Target and the Budget. */
@@ -70,7 +76,7 @@ function render(view: Parameters<typeof dayView>[0], collapse: boolean): string 
           clip(`${e.name} (${e.quantity})`, MAX_NAME_LENGTH),
           `  ${Math.round(e.protein)}p ${Math.round(e.carbohydrate)}c ${Math.round(e.fat)}f · ${Math.round(e.calories)} kcal`,
           // The assumption already starts with its 🍳; a Note gets a 📝. Both are clipped to the table's width.
-          ...(e.preparation ? [`  ${clip(e.preparation, MAX_DETAIL_LENGTH)}`] : []),
+          ...(e.preparation ? [`  ${clip(assumptionLine(e.preparation), MAX_DETAIL_LENGTH)}`] : []),
           ...(e.note ? [`  ${clip(`📝 ${e.note}`, MAX_DETAIL_LENGTH)}`] : []),
         ]),
       )}`,

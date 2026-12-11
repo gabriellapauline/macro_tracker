@@ -34,8 +34,8 @@ const SCRIPT = { "chicken rice": [RICE], "chicken breast": [BREAST] };
 const OIL: ScriptedEdit = { kind: "preparation", protein: 30, carbohydrate: 80, fat: 45, calories: 825, wording: "a lot of oil" };
 
 /** Logs a Meal, taps Edit on its first Food Entry and returns a way to send the reply. */
-async function editing(meal: string, edits: Record<string, ScriptedEdit>, governmentDatabase = fakeGovernmentDatabase({})) {
-  const { bot } = await createRecordingTestBot(SCRIPT, { model: scriptedModel(SCRIPT, edits), governmentDatabase });
+async function editing(meal: string, edits: Record<string, ScriptedEdit>, governmentDatabase = fakeGovernmentDatabase({}), script: typeof SCRIPT = SCRIPT) {
+  const { bot } = await createRecordingTestBot(script, { model: scriptedModel(script, edits), governmentDatabase });
   const [logged] = await bot.handle(privateText(111, meal), NOON);
   const data = (r: Reply) => r.buttons![0]![0]!.data;
   await bot.handle(buttonTap(111, data(logged!)), later(1));
@@ -71,7 +71,28 @@ describe("a Preparation Correction", () => {
 
     expect(replied!.text).toContain("31p 0c 4f · 165 kcal → 31p 0c 20f · 300 kcal");
     expect(replied!.text).not.toContain("source:");
-    expect(await today()).toContain("🍳 USDA chicken breast + a lot of oil");
+    expect(await today()).toContain("🍳 a lot of oil · USDA chicken breast");
+  });
+
+  it("shows the correction before a long source name, so only the source is cut in the Today view", async () => {
+    const name = "Chicken, broilers or fryers, breast, meat only, cooked, roasted";
+    const database = fakeGovernmentDatabase({ [name]: [{ ...USDA_BREAST, description: name }] });
+    const { reply, today } = await editing("chicken breast", { "fried in a lot of oil": OIL }, database, { ...SCRIPT, "chicken breast": [{ ...BREAST, name }] });
+    await reply("fried in a lot of oil");
+
+    const line = (await today()).split("\n").find((l) => l.includes("🍳"))?.replace("</pre>", "");
+
+    expect(line).toBe("  🍳 a lot of oil · USDA Chicken, broile…");
+  });
+
+  it("cuts a correction that alone is longer than the line, with …", async () => {
+    const wording = "fried in a great deal of very hot oil with extra butter";
+    const { reply, today } = await editing("chicken rice", { oily: { ...OIL, wording } as ScriptedEdit });
+    await reply("oily");
+
+    const line = (await today()).split("\n").find((l) => l.includes("🍳"))?.replace("</pre>", "");
+
+    expect(line).toBe("  🍳 fried in a great deal of very hot o…");
   });
 
   it("doesn't change later Food Entries of the same Food, and saves no Nutrition Correction", async () => {
@@ -110,7 +131,7 @@ describe("a Preparation Correction", () => {
     await bot.handle(privateText(111, "both"), later(4));
 
     const view = await today();
-    expect(view).toContain("🍳 your numbers for Chicken rice");
+    expect(view).toContain("🍳 more oil · your numbers for Chicken…");
     expect(view).not.toContain("a lot of oil");
   });
 
@@ -123,7 +144,7 @@ describe("a Preparation Correction", () => {
     await bot.handle(buttonTap(111, first!.buttons![0]![0]!.data), later(3));
     await bot.handle(privateText(111, "no rice"), later(4));
 
-    expect(await today()).toContain("🍳 Chicken rice + oil + no rice");
+    expect(await today()).toContain("🍳 oil + no rice · Chicken rice");
   });
 });
 
@@ -170,7 +191,7 @@ describe("a Note", () => {
     expect(replied!.text).toContain("🍳 Chicken rice, a lot of oil");
     expect(replied!.text).toContain("📝 noted");
     const view = await today();
-    expect(view).toContain("🍳 Chicken rice + a lot of oil");
+    expect(view).toContain("🍳 a lot of oil · Chicken rice");
     expect(view).toContain("📝 post-gym");
   });
 });
