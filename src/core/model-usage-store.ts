@@ -21,3 +21,33 @@ export async function claimModelCall(
   );
   return rows.length > 0;
 }
+
+/**
+ * Counts one model call across all Users on `day`, unless `limit` calls were
+ * already made that Day. Returns whether the call may go ahead. One statement,
+ * so atomic like `claimModelCall`.
+ */
+export async function claimTotalModelCall(db: Queryable, call: { day: string; limit: number }): Promise<boolean> {
+  const { rows } = await db.query(
+    `INSERT INTO model_usage_total (day, calls)
+     SELECT $1, 1 WHERE $2::int > 0
+     ON CONFLICT (day) DO UPDATE SET calls = model_usage_total.calls + 1
+       WHERE model_usage_total.calls < $2::int
+     RETURNING calls`,
+    [call.day, call.limit],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Records that the owner is about to be told `kind` on `day`. True only the
+ * first time, so each kind of notice goes out once a Day. Later tickets reuse
+ * it with their own `kind` (e.g. a global spend cap).
+ */
+export async function claimOwnerNotice(db: Queryable, notice: { day: string; kind: string }): Promise<boolean> {
+  const { rows } = await db.query(
+    `INSERT INTO owner_notices (day, kind) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1`,
+    [notice.day, notice.kind],
+  );
+  return rows.length > 0;
+}

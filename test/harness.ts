@@ -144,19 +144,31 @@ export async function createTestBot(
  */
 export async function createRecordingTestBot(
   script: Script,
-  options: { model?: ModelPort; modelCallsPerDay?: number; governmentDatabase?: GovernmentDatabasePort } = {},
+  options: {
+    model?: ModelPort;
+    modelCallsPerDay?: number;
+    modelCallsPerDayTotal?: number;
+    /** Turns invite-only on, with this Telegram ID as the owner. Unset, everyone may use the bot. */
+    ownerTelegramId?: number;
+    governmentDatabase?: GovernmentDatabasePort;
+  } = {},
 ) {
   const db = testDatabase();
   onTestFinished(() => db.close());
   await migrate(db);
   const modelCalls: { method: string; args: unknown[] }[] = [];
+  /** Every message the bot sent the owner on its own, not as a reply. */
+  const ownerNotices: string[] = [];
   const model = recording(options.model ?? scriptedModel(script), modelCalls);
   return { bot: createBotCore({
       db,
       model,
       modelCallsPerDay: options.modelCallsPerDay,
+      modelCallsPerDayTotal: options.modelCallsPerDayTotal,
+      ownerTelegramId: options.ownerTelegramId,
+      notifyOwner: async (text) => void ownerNotices.push(text),
       governmentDatabase: options.governmentDatabase,
-    }), modelCalls };
+    }), modelCalls, ownerNotices, db };
 }
 
 /** Records every method call on `model`, whatever methods the port grows. */

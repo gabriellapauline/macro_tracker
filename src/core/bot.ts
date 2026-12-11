@@ -10,6 +10,7 @@ import { logMeal } from "./log-meal.ts";
 import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { untrustedModel } from "./untrusted-model.ts";
+import { gateByInvite } from "./invites.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
@@ -91,17 +92,33 @@ export function createBotCore(deps: {
   modelCallsPerDay?: number;
   /** HPB and USDA lookups for generic Foods; without it they stay Estimates. */
   governmentDatabase?: GovernmentDatabasePort;
+  /** Model-port calls all Users together may make per UTC Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY_TOTAL. */
+  modelCallsPerDayTotal?: number;
+  /**
+   * The owner's Telegram ID. Set, the bot is invite-only: only the owner and Users
+   * they invited may use it. Unset, everyone may (local development only).
+   */
+  ownerTelegramId?: number;
+  /** Sends the owner a message of the bot's own, e.g. that the global cap was reached. */
+  notifyOwner?: (text: string) => Promise<void>;
 }): BotCore {
   // Everything the model returns is untrusted text (docs/security.md).
   const modelLimit = createModelLimit({ ...deps, model: untrustedModel(deps.model) });
   // Remembers albums across messages; each message's model calls go through that message's counted port.
   const logPhotoMeal = createPhotoMealLogger();
   return {
-    handle: (incoming, now) =>
+    async handle(incoming, now) {
+      if (incoming.chat.type !== "private") return [];
+      // Before anything costly: an uninvited User never reaches a model call, a photo download or a lookup.
+      if (deps.ownerTelegramId !== undefined) {
+        const gated = await gateByInvite({ db: deps.db, ownerTelegramId: deps.ownerTelegramId }, incoming, now);
+        if (gated) return gated;
+      }
       // Every model call a flow makes for this User counts against their daily limit.
-      modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
+      return modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
         route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal),
-      ),
+      );
+    },
   };
 }
 

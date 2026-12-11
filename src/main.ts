@@ -63,9 +63,21 @@ if (!governmentDatabase) console.warn("USDA_API_KEY is not set: generic Foods wi
 // makes two instances starting together safe.
 await migrate(db);
 
+if (config.ownerTelegramId === undefined) console.warn("OWNER_TELEGRAM_ID is not set: anyone can use the bot");
+const { ownerTelegramId } = config;
 const bot = createTelegramBot(
   config.telegramBotToken,
-  createBotCore({ db, model, modelCallsPerDay: config.modelCallsPerDay, governmentDatabase }),
+  createBotCore({
+    db,
+    model,
+    modelCallsPerDay: config.modelCallsPerDay,
+    modelCallsPerDayTotal: config.modelCallsPerDayTotal,
+    ownerTelegramId,
+    notifyOwner: async (text) => {
+      if (ownerTelegramId !== undefined) await bot.api.sendMessage(ownerTelegramId, text);
+    },
+    governmentDatabase,
+  }),
 );
 // Each update is taken at once and handled in the background, per chat, so a
 // slow Meal neither makes other Users wait nor gets a webhook resent.
