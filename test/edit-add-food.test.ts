@@ -161,6 +161,24 @@ describe("adding a forgotten Food in an Edit", () => {
     expect(facts.searches).toHaveLength(3);
   });
 
+  it('moves only the newly added coke on "also had a coke yesterday", though the Meal already has a coke', async () => {
+    const zero = { ...coke, name: "Coke Zero", carbohydrate: 0, calories: 2 };
+    const s = await setup({
+      "also had a coke zero yesterday": [add(zero), { kind: "move", target: "named", name: "coke zero", day: "2026-12-03" }],
+    });
+
+    const [reply] = await edit(s, 0, "also had a coke zero yesterday");
+
+    expect(reply!.text).toContain("➕ Coke Zero");
+    expect(reply!.text).toContain("📅 moved to");
+    const [today] = await s.bot.handle(privateText(111, "/today"), later(3));
+    expect(today!.text).toContain("Coke Zero (330 ml)");
+    expect(today!.text).not.toContain("Coke Zero (1 can)");
+    const [yesterday] = await s.bot.handle(privateText(111, "/day 2026-12-03"), later(3));
+    expect(yesterday!.text).toContain("Coke Zero (1 can)");
+    expect(reply!.buttons!.map((row) => row[0]!.text)).toContain("Edit Coke Zero");
+  });
+
   it("is the Food a later named change means when it has the same name as an existing Food Entry", async () => {
     const zero = { ...coke, name: "Coke Zero", calories: 2, carbohydrate: 0 };
     const s = await setup({

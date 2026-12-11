@@ -192,7 +192,6 @@ export const TAP_EDIT_FIRST = "To change or delete a logged food, tap Edit under
 /** The kinds of change an Edit can ask for that the bot recognises but doesn't apply yet, with the label each is named by. */
 export const COMING_SOON_KINDS = {
   food: "🔄 Food Correction",
-  move: "📅 Moving to another day",
 } as const;
 
 /** An Edit asked for a kind of change that isn't built yet: nothing was changed. */
