@@ -17,7 +17,7 @@ export const nutritionHandler: Handler<{ kind: "nutrition"; facts: NutritionFix 
     const corrected = mergeFacts(entry, change.facts);
     if (!corrected) return { refused: `I couldn't work out the nutrition from that, so I left ${entry.name} as it was` };
     ctx.corrected.add(entry.id);
-    setEntry(ctx, { ...entry, ...corrected, provenance: "nutrition_correction" });
+    setEntry(ctx, { ...entry, ...corrected, provenance: "nutrition_correction", sourceKind: null, preparation: null });
     return {
       bullet: nutritionCorrected({ name: entry.name, quantity: entry.quantity, ...corrected }, correctionKey(entry.name) !== ""),
       days: [entry.day],
