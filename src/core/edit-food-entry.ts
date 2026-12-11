@@ -1,7 +1,6 @@
 import type { Db, Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import {
-  type DeleteRequest,
   entriesNamed,
   isCancel,
   isClearlyAnEdit,
@@ -37,7 +36,7 @@ import {
 import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
 import { dayTotal } from "./meal-store.ts";
-import type { ModelPort, NutritionFix, PortionReading } from "./model-port.ts";
+import type { EditChange, EditReading, EditTarget, ModelPort, NutritionFix } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
 import { isTargetRequest } from "./set-target.ts";
 import { ensureUser } from "./users.ts";
@@ -46,9 +45,12 @@ import {
   CORRECTION_NUTRITION_BUTTON,
   CORRECTION_PORTION_BUTTON,
   dayTotalLine,
+  COMING_SOON_KINDS,
+  editComingSoon,
   EDIT_ALREADY_MADE,
   EDIT_CANCELLED,
   EDIT_EXPIRED,
+  EDIT_ONE_CHANGE_AT_A_TIME,
   editButtonLabel,
   editPrompt,
   FOOD_ENTRY_NOT_FOUND,
@@ -198,10 +200,81 @@ async function isResentEdit(db: Db, message: EditMessage): Promise<boolean> {
   return Math.abs(message.now.getTime() - last.receivedAt.getTime()) <= EDIT_WINDOW_MS;
 }
 
-function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntry): Promise<Reply[]> {
+/** Kinds of change that are recognised but not applied yet. */
+const NOT_BUILT = new Set<EditChange["kind"]>(["food", "preparation", "note", "add", "move"]);
+
+/**
+ * Reads the Edit with one model call, then applies what it asks for. Only one
+ * change is applied for now; kinds not built yet change nothing.
+ */
+async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntry): Promise<Reply[]> {
+  const reading = await readEdit(deps, message, entry);
+  if (reading.kind === "unclear") return [{ text: portionNotUnderstood(entry.name) }];
+
+  const { changes } = reading;
+  const notBuilt = changes.flatMap((c) => (c.kind in COMING_SOON_KINDS ? [c.kind as keyof typeof COMING_SOON_KINDS] : []));
+  if (notBuilt.length > 0) return [{ text: editComingSoon(notBuilt) }];
+  if (changes.length > 1) return [{ text: EDIT_ONE_CHANGE_AT_A_TIME }];
+  return applyChange(deps, message, entry, changes[0]!);
+}
+
+async function applyChange(deps: Deps, message: EditMessage, entry: StoredFoodEntry, change: EditChange): Promise<Reply[]> {
+  switch (change.kind) {
+    case "delete":
+      return deleteFor(deps.db, message, entry, change);
+    case "portion": {
+      const corrected = rescale(entry, change);
+      return corrected ? correctPortionTo(deps, message, entry, corrected) : [{ text: portionNotUnderstood(entry.name) }];
+    }
+    case "nutrition":
+      return correctNutrition(deps, message, entry, change.facts);
+    case "ambiguous":
+      return askWhichCorrection(deps, message, entry, change);
+    default:
+      // The kinds that aren't built yet were answered before this.
+      return [{ text: editComingSoon([change.kind as keyof typeof COMING_SOON_KINDS]) }];
+  }
+}
+
+/**
+ * The model reads every Edit, in one call. Only when it can't be called (the
+ * daily limit is reached, or the call fails) do the local readers stand in,
+ * for the replies they can read; otherwise the failure goes on as before, with
+ * the Edit still pending.
+ */
+async function readEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntry): Promise<EditReading> {
   const text = message.text.trim();
+  const others = (await mealFoodEntries(deps.db, message.userId, entry.mealId)).filter((e) => e.id !== entry.id);
+  const timeZone = (await ensureUser(deps.db, message.userId)).timeZone;
+  try {
+    return await deps.model.readEdit({
+      foodEntry: {
+        name: entry.name,
+        quantity: entry.quantity,
+        protein: entry.protein,
+        carbohydrate: entry.carbohydrate,
+        fat: entry.fat,
+        calories: entry.calories,
+        source: entry.provenance,
+      },
+      otherFoodEntries: others.map((e) => e.name),
+      mealDay: entry.day,
+      today: dayOf(message.now, timeZone),
+      text,
+    });
+  } catch (error) {
+    const local = readLocally(entry, text);
+    if (local) return local;
+    throw error;
+  }
+}
+
+/** The reply read without the model: a deletion or a simple portion, the only things it can read. */
+function readLocally(entry: StoredFoodEntry, text: string): EditReading | null {
   const deletion = readDelete(text);
-  return deletion ? deleteFor(deps.db, message, entry, deletion) : correctPortion(deps, message, entry, text);
+  if (deletion) return { kind: "changes", changes: [{ kind: "delete", ...deletion }] };
+  const portion = readSimplePortion(entry.quantity, text);
+  return portion ? { kind: "changes", changes: [{ kind: "portion", ...portion }] } : null;
 }
 
 /**
@@ -238,7 +311,7 @@ async function deleteFor(
   db: Db,
   message: EditMessage,
   tapped: StoredFoodEntry,
-  request: DeleteRequest,
+  request: EditTarget,
 ): Promise<Reply[]> {
   const { userId } = message;
   if (request.target === "meal") {
@@ -258,20 +331,6 @@ async function deleteFor(
   const outcome = await writeOnce(db, message, tapped, (tx) => deleteFoodEntry(tx, userId, target.id));
   if (outcome !== "written") return unwritten(db, message, outcome);
   return withDayTotal(db, message, tapped.day, foodEntryDeleted(target));
-}
-
-async function correctPortion(deps: Deps, message: EditMessage, entry: StoredFoodEntry, reply: string): Promise<Reply[]> {
-  const simple = readSimplePortion(entry.quantity, reply);
-  const reading: PortionReading = simple
-    ? { kind: "portion", ...simple }
-    : await deps.model.readPortion({ foodEntry: { name: entry.name, quantity: entry.quantity }, reply });
-
-  if (reading.kind === "nutrition") return correctNutrition(deps, message, entry, reading.facts);
-  if (reading.kind === "ambiguous") return askWhichCorrection(deps, message, entry, reading);
-  const corrected = reading.kind === "portion" ? rescale(entry, reading) : null;
-  if (!corrected) return [{ text: portionNotUnderstood(entry.name) }];
-
-  return correctPortionTo(deps, message, entry, corrected);
 }
 
 async function correctPortionTo(
@@ -332,7 +391,7 @@ async function askWhichCorrection(
   deps: Deps,
   message: EditMessage,
   entry: StoredFoodEntry,
-  reading: Extract<PortionReading, { kind: "ambiguous" }>,
+  reading: Extract<EditChange, { kind: "ambiguous" }>,
 ): Promise<Reply[]> {
   const portion = rescale(entry, reading.portion);
   const nutrition = mergeFacts(entry, reading.facts);

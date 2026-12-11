@@ -14,10 +14,11 @@ export interface ModelPort {
    */
   splitMeal(input: { text: string; image?: MealImage }): Promise<MealReading>;
   /**
-   * Read a User's reply to an Edit as a new portion of the Food Entry, e.g.
-   * "300g" after "1 plate". Only asked for replies the bot can't work out itself.
+   * Read a User's reply to an Edit: every change it asks for about the tapped
+   * Food Entry or its Meal, in one call. Every Edit is read here first; the
+   * bot's own readers only stand in when this can't be called.
    */
-  readPortion(input: { foodEntry: { name: string; quantity: string }; reply: string }): Promise<PortionReading>;
+  readEdit(input: EditRequest): Promise<EditReading>;
   /**
    * Search the web for the brand's or restaurant's own published Nutrition
    * Facts for a Food, per serving as sold. Null when no Official Source turns
@@ -69,16 +70,55 @@ export type MealReading =
  */
 export type NutritionFix = Partial<Nutrition>;
 
-/**
- * A reply to an Edit, as the model reads it: a new portion, with the factor its
- * Macros and Calories scale by; a change to the nutrition instead; both readings
- * being possible (e.g. "30g" for a bar), so the User must say which; or neither.
- */
-export type PortionReading =
+/** What the model is given to read an Edit. */
+export type EditRequest = {
+  /** The Food Entry whose Edit button was tapped. */
+  foodEntry: Nutrition & {
+    name: string;
+    quantity: string;
+    /** Where its numbers come from. */
+    source: "official" | "label_photo" | "nutrition_correction" | "estimate" | "imported";
+  };
+  /** The names of the other Food Entries of its Meal. */
+  otherFoodEntries: string[];
+  /** The Day the Meal belongs to, as YYYY-MM-DD. */
+  mealDay: string;
+  /** The User's today, as YYYY-MM-DD, so "yesterday" can be worked out. */
+  today: string;
+  /** The User's reply. */
+  text: string;
+};
+
+/** Which Food Entry an Edit's delete or move is about. */
+export type EditTarget =
+  /** The tapped Food Entry. */
+  | { target: "foodEntry" }
+  /** Its whole Meal. */
+  | { target: "meal" }
+  /** Another Food Entry of the same Meal, named in the reply, e.g. "remove the coke". */
+  | { target: "named"; name: string };
+
+/** One change an Edit asks for. */
+export type EditChange =
+  /** A new portion, with the factor its Macros and Calories scale by. */
   | { kind: "portion"; /** e.g. "300 g" */ quantity: string; scale: number }
+  /** A change to the Food's Nutrition Facts, for the Food Entry as logged. */
   | { kind: "nutrition"; facts: NutritionFix }
+  /** Either of the two being possible (e.g. "30g" for a bar), so the User must say which. */
   | { kind: "ambiguous"; portion: { quantity: string; scale: number }; facts: NutritionFix }
-  | { kind: "unclear" };
+  /** The Food Entry is other Foods; a quantity only when the reply gives one. */
+  | { kind: "food"; foods: { name: string; quantity: string | null }[] }
+  /** The Macros and Calories after a change to how the Food was made, with the correction's wording. */
+  | ({ kind: "preparation"; wording: string } & Nutrition)
+  | { kind: "note"; text: string }
+  | ({ kind: "delete" } & EditTarget)
+  /** Forgotten Foods, as a Meal's would be read. */
+  | { kind: "add"; foodEntries: FoodEntryEstimate[] }
+  /** The Meal (or one Food Entry of it) was on another Day, as YYYY-MM-DD. */
+  | ({ kind: "move"; day: string } & EditTarget);
+
+/** A reply to an Edit as the model reads it: its changes, in the order the reply gives them, or nothing usable. */
+export type EditReading = { kind: "changes"; changes: EditChange[] } | { kind: "unclear" };
 
 /**
  * A photo of food. The bot only passes it to the model and never stores it

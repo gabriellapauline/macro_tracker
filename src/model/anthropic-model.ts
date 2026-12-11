@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import type { LabelReading, MealReading, ModelPort, OfficialFacts, PortionReading } from "../core/model-port.ts";
+import type { LabelReading, MealReading, EditReading, ModelPort, OfficialFacts } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
   matchSearchedUrl,
@@ -12,7 +12,7 @@ import {
   withCitations,
 } from "./official-facts.ts";
 import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
-import { PortionOutput, portionPrompt, READ_PORTION_SYSTEM, toPortionReading } from "./read-portion.ts";
+import { EditOutput, editPrompt, READ_EDIT_SYSTEM, toEditReading } from "./read-edit.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
 const MODEL = "claude-haiku-5-5";
@@ -152,17 +152,17 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       return toLabelReading(response.parsed_output);
     },
 
-    async readPortion(input): Promise<PortionReading> {
+    async readEdit(input): Promise<EditReading> {
       const response = await client.messages.parse({
         model: MODEL,
-        max_tokens: 1024,
-        system: READ_PORTION_SYSTEM,
-        messages: [{ role: "user", content: portionPrompt(input) }],
-        output_config: { format: zodOutputFormat(PortionOutput) },
+        max_tokens: 4096,
+        system: READ_EDIT_SYSTEM,
+        messages: [{ role: "user", content: editPrompt(input) }],
+        output_config: { format: zodOutputFormat(EditOutput) },
       });
       // Changing nothing is the safe answer when the model won't or can't say.
       if (!response.parsed_output) return { kind: "unclear" };
-      return toPortionReading(response.parsed_output);
+      return toEditReading(response.parsed_output);
     },
   };
 }

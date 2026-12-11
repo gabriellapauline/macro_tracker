@@ -1,5 +1,6 @@
 import type { Db, Queryable } from "../db/db.ts";
 import { type FoodEntry, provenanceOf } from "./meal-store.ts";
+import type { EditRequest } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
 
 /**
@@ -9,14 +10,22 @@ import type { Nutrition } from "./nutrition.ts";
  */
 
 /** A logged Food Entry, with where it sits. */
-export type StoredFoodEntry = FoodEntry & { id: string; mealId: string; day: string };
+export type StoredFoodEntry = FoodEntry & {
+  id: string;
+  mealId: string;
+  day: string;
+  /** Where its numbers come from. */
+  provenance: EditRequest["foodEntry"]["source"];
+};
 
 const SELECT_FOOD_ENTRY = `
   SELECT f.id::text, f.meal_id::text AS meal_id, m.day::text AS day, f.name, f.quantity,
-         f.protein, f.carbohydrate, f.fat, f.calories
+         f.protein, f.carbohydrate, f.fat, f.calories, f.provenance
     FROM food_entries f JOIN meals m ON m.id = f.meal_id`;
 
-type FoodEntryRow = Record<keyof Nutrition | "id" | "meal_id" | "day" | "name" | "quantity", string>;
+type FoodEntryRow = Record<keyof Nutrition | "id" | "meal_id" | "day" | "name" | "quantity", string> & {
+  provenance: StoredFoodEntry["provenance"];
+};
 
 function toStoredFoodEntry(row: FoodEntryRow): StoredFoodEntry {
   return {
@@ -29,6 +38,7 @@ function toStoredFoodEntry(row: FoodEntryRow): StoredFoodEntry {
     carbohydrate: Number(row.carbohydrate),
     fat: Number(row.fat),
     calories: Number(row.calories),
+    provenance: row.provenance,
   };
 }
 

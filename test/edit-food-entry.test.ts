@@ -68,7 +68,7 @@ describe("a Portion Correction", () => {
     expect(replies[0]!.buttons).toEqual([[{ text: "Edit Chicken rice", data: editData(meal, 0) }]]);
   });
 
-  it('handles "half" without asking the model', async () => {
+  it('still handles "half" when the model call fails', async () => {
     const { bot, meal } = await logLunch(); // the scripted model throws if asked to read a portion
 
     await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
@@ -88,7 +88,7 @@ describe("a Portion Correction", () => {
     ["2x", "660 ml"],
     ["x2", "660 ml"],
     ["660ml", "660 ml"],
-  ])('handles "%s" without asking the model', async (reply, quantity) => {
+  ])('still handles "%s" when the model call fails', async (reply, quantity) => {
     const { bot, meal } = await logLunch();
 
     await bot.handle(buttonTap(111, editData(meal, 1)), later(1));
@@ -123,7 +123,7 @@ describe("a Portion Correction", () => {
     expect(replies[0]!.text).toContain("Updated the portion of Milk to 0.5 × 1,000 ml:");
   });
 
-  it("treats an ordinary word as needing the model, not as a ratio", async () => {
+  it("doesn't treat an ordinary word as a ratio when the model call fails", async () => {
     const laksa = { laksa: [{ name: "Laksa", quantity: "a bowl", protein: 20, carbohydrate: 60, fat: 30, calories: 590 }] };
     const bot = await createTestBot(laksa, scriptedModel(laksa, { constructor: { kind: "unclear" as const } }));
     const [meal] = await bot.handle(privateText(111, "laksa"), NOON);

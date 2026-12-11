@@ -9,7 +9,7 @@ function labelled(provider: string): ModelPort {
       kind: "meal",
       foodEntries: [{ name: provider, quantity: "1", protein: 0, carbohydrate: 0, fat: 0, calories: 0 }],
     }),
-    readPortion: async () => ({ kind: "unclear" }),
+    readEdit: async () => ({ kind: "unclear" }),
     readLabel: async () => null,
     findOfficialFacts: async () => ({
       brand: provider,
@@ -52,14 +52,14 @@ describe("modelFromEnv", () => {
     expect(await whoAnswers(model)).toEqual({ meals: "gemini:g", search: "anthropic" });
   });
 
-  it("reads portions with MODEL_PROVIDER, not SEARCH_PROVIDER", async () => {
-    let portionsReadBy = "";
+  it("reads Edits with MODEL_PROVIDER, not SEARCH_PROVIDER", async () => {
+    let editsReadBy = "";
     const model = modelFromEnv({ GEMINI_API_KEY: "g", SEARCH_PROVIDER: "anthropic" }, {
-      gemini: () => ({ ...labelled("gemini"), readPortion: async () => ((portionsReadBy = "gemini"), { kind: "unclear" }) }),
-      anthropic: () => ({ ...labelled("anthropic"), readPortion: async () => ((portionsReadBy = "anthropic"), { kind: "unclear" }) }),
+      gemini: () => ({ ...labelled("gemini"), readEdit: async () => ((editsReadBy = "gemini"), { kind: "unclear" }) }),
+      anthropic: () => ({ ...labelled("anthropic"), readEdit: async () => ((editsReadBy = "anthropic"), { kind: "unclear" }) }),
     });
-    await model.readPortion({ foodEntry: { name: "Chicken rice", quantity: "1 plate" }, reply: "half" });
-    expect(portionsReadBy).toBe("gemini");
+    await model.readEdit({ foodEntry: { name: "Chicken rice", quantity: "1 plate", protein: 30, carbohydrate: 80, fat: 20, calories: 600, source: "estimate" }, otherFoodEntries: [], mealDay: "2026-12-04", today: "2026-12-04", text: "half" });
+    expect(editsReadBy).toBe("gemini");
   });
 
   it("reads provider names in any case, with stray spaces", async () => {
