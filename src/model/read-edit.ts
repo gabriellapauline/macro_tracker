@@ -37,7 +37,7 @@ export const EditChangeOutput = z.object({
     .enum(["foodEntry", "meal", "named"])
     .nullable()
     .describe("For delete and move: the tapped Food Entry, its whole Meal, or another Food Entry of the Meal that the reply names. Otherwise null"),
-  name: z.string().nullable().describe("For delete and move with target 'named': the name as the reply says it, e.g. 'coke'. Otherwise null"),
+  name: z.string().nullable().describe("For delete and move with target 'named': the name as the reply says it, e.g. 'coke'. A move may name a Food the same reply adds. Otherwise null"),
   day: z.string().nullable().describe("For move: the Day to move to, as YYYY-MM-DD. Otherwise null"),
   foodEntries: z.array(FoodEntryOutput).nullable().describe("For add: the Foods to add, estimated as for a new Meal. Otherwise null"),
 });
@@ -58,7 +58,12 @@ The kinds of change:
 - note: a remark that changes no numbers ("it was for lunch"). Give it as wording.
 - delete: remove the tapped Food Entry (target foodEntry), the whole Meal (target meal), or another Food Entry of the Meal that the reply names (target named, with its name as the reply says it).
 - add: Foods the person forgot to log ("also had a coke"). Estimate each as you would for a new Meal.
-- move: the food was eaten on another Day ("this was yesterday", "the coke was yesterday"). Give the Day as YYYY-MM-DD, worked out from Today; it is today or a past Day, never a future Day. The target is the whole Meal (meal), the tapped Food Entry (foodEntry) or another Food Entry that the reply names (named).
+- move: the food was eaten on another Day. Give the Day as YYYY-MM-DD, worked out from Today; it is today or a past Day, never a future Day. The target is the whole Meal (meal), the tapped Food Entry (foodEntry) or a Food Entry that the reply names (named).
+Any Day the reply names ("yesterday", "on Monday", "last Friday") is a move, whatever else the reply asks for: never drop it.
+  - "this was yesterday" is a move of the whole Meal (target meal).
+  - "the coke was yesterday" is a move with target named "coke".
+  - "also had a coke yesterday" is two changes: an add of the coke, then a move with target named "coke". The add is applied before the move, so the move can name the Food it adds.
+Example: "fried in a lot of oil, and also had a coke yesterday" is three changes: a preparation (fried in a lot of oil), an add (the coke), and a move (target named "coke", Day yesterday).
 Use the Meal's Day and Today you are given to work out dates. Do not guess at anything the reply doesn't say.`;
 
 const SOURCES: Record<EditRequest["foodEntry"]["source"], string> = {

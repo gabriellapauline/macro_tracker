@@ -49,6 +49,18 @@ describe("the Edit prompt", () => {
     }
   });
 
+  it("turns a Day phrase into a move, however many other changes the reply makes", () => {
+    expect(READ_EDIT_SYSTEM).toContain("Any Day the reply names");
+    expect(READ_EDIT_SYSTEM).toContain("never drop it");
+    // "this was yesterday" moves the whole Meal.
+    expect(READ_EDIT_SYSTEM).toContain('"this was yesterday" is a move of the whole Meal (target meal)');
+    // "also had X yesterday" is an add, then a move of the added Food, by name.
+    expect(READ_EDIT_SYSTEM).toContain('"also had a coke yesterday" is two changes: an add of the coke, then a move with target named "coke"');
+    expect(READ_EDIT_SYSTEM).toContain("The add is applied before the move");
+    // The case Gemini got wrong: a preparation, an add and a move in one reply.
+    expect(READ_EDIT_SYSTEM).toContain("fried in a lot of oil, and also had a coke yesterday");
+  });
+
   it("gives the model the tapped Food Entry, its Meal, both Days and the reply", () => {
     const prompt = editPrompt({
       foodEntry: { name: "Paneer", quantity: "1 plate", protein: 20, carbohydrate: 10, fat: 30, calories: 400, source: "official" },
@@ -91,6 +103,24 @@ describe("the Edit schema", () => {
   it("accepts several changes at once, and no changes at all", () => {
     expect(EditOutput.parse(reading(change({ kind: "portion", quantity: "half", scale: 0.5 }), change({ kind: "delete", target: "named", name: "coke" }))).changes).toHaveLength(2);
     expect(EditOutput.parse({ kind: "unclear", changes: [] }).kind).toBe("unclear");
+  });
+
+  it("reads a preparation, an add and a move of the added Food from one reply", () => {
+    const output = EditOutput.parse(
+      reading(
+        change({ kind: "preparation", protein: 20, carbohydrate: 10, fat: 45, calories: 520, wording: "fried in a lot of oil" }),
+        change({ kind: "add", foodEntries: [COKE] }),
+        change({ kind: "move", target: "named", name: "coke", day: "2026-12-10" }),
+      ),
+    );
+    expect(toEditReading(output)).toMatchObject({
+      kind: "changes",
+      changes: [{ kind: "preparation" }, { kind: "add" }, { kind: "move", target: "named", name: "coke", day: "2026-12-10" }],
+    });
+  });
+
+  it("says in the schema that a named move may be of a Food the same reply adds", () => {
+    expect(EditChangeOutput.shape.name.description).toContain("adds");
   });
 
   it("rejects a kind it doesn't know", () => {

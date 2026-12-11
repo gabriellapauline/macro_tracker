@@ -1,7 +1,7 @@
 import type { Db, Queryable } from "../db/db.ts";
 import { nameWords, singular } from "./food-names.ts";
 import type { FoodEntry } from "./meal-store.ts";
-import type { FoodEntryEstimate, NutritionFix } from "./model-port.ts";
+import type { EditChange, FoodEntryEstimate, NutritionFix } from "./model-port.ts";
 import { caloriesFromMacros, type Nutrition } from "./nutrition.ts";
 import { preferredSource } from "./source-preference.ts";
 import { NEWER_SOURCE_NOTICE } from "./replies.ts";
@@ -227,29 +227,38 @@ export type CorrectionChoice = {
   foodEntryId: string;
   portion: { quantity: string; scale: number };
   facts: NutritionFix;
+  /** The other changes of the same Edit: applied with the answer, or not at all. */
+  others: EditChange[];
   askedAt: Date;
 };
 
 /** Remembers the question for the User, replacing any earlier one. */
 export async function askCorrectionChoice(db: Queryable, userId: number, choice: CorrectionChoice): Promise<void> {
   await db.query(
-    `INSERT INTO pending_correction_choices (user_id, food_entry_id, portion, facts, asked_at) VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO pending_correction_choices (user_id, food_entry_id, portion, facts, others, asked_at) VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (user_id) DO UPDATE
-       SET food_entry_id = EXCLUDED.food_entry_id, portion = EXCLUDED.portion, facts = EXCLUDED.facts, asked_at = EXCLUDED.asked_at`,
-    [userId, choice.foodEntryId, JSON.stringify(choice.portion), JSON.stringify(choice.facts), choice.askedAt.toISOString()],
+       SET food_entry_id = EXCLUDED.food_entry_id, portion = EXCLUDED.portion, facts = EXCLUDED.facts,
+           others = EXCLUDED.others, asked_at = EXCLUDED.asked_at`,
+    [userId, choice.foodEntryId, JSON.stringify(choice.portion), JSON.stringify(choice.facts), JSON.stringify(choice.others), choice.askedAt.toISOString()],
   );
 }
 
-type ChoiceRow = { food_entry_id: string; portion: CorrectionChoice["portion"]; facts: NutritionFix; asked_at: string | Date };
+type ChoiceRow = {
+  food_entry_id: string;
+  portion: CorrectionChoice["portion"];
+  facts: NutritionFix;
+  others: EditChange[];
+  asked_at: string | Date;
+};
 
 function toChoice(row: ChoiceRow): CorrectionChoice {
-  return { foodEntryId: row.food_entry_id, portion: row.portion, facts: row.facts, askedAt: new Date(row.asked_at) };
+  return { foodEntryId: row.food_entry_id, portion: row.portion, facts: row.facts, others: row.others, askedAt: new Date(row.asked_at) };
 }
 
 /** The User's waiting question, if any, left in place. */
 export async function findCorrectionChoice(db: Queryable, userId: number): Promise<CorrectionChoice | null> {
   const { rows } = await db.query<ChoiceRow>(
-    `SELECT food_entry_id::text, portion, facts, asked_at FROM pending_correction_choices WHERE user_id = $1`,
+    `SELECT food_entry_id::text, portion, facts, others, asked_at FROM pending_correction_choices WHERE user_id = $1`,
     [userId],
   );
   return rows[0] ? toChoice(rows[0]) : null;
@@ -260,7 +269,7 @@ export async function takeCorrectionChoice(db: Queryable, userId: number, expect
   // Only the question that was read: a newer one asked meanwhile stays waiting.
   const { rows } = await db.query<ChoiceRow>(
     `DELETE FROM pending_correction_choices WHERE user_id = $1 AND food_entry_id = $2 AND asked_at = $3
-     RETURNING food_entry_id::text, portion, facts, asked_at`,
+     RETURNING food_entry_id::text, portion, facts, others, asked_at`,
     [userId, expected.foodEntryId, expected.askedAt.toISOString()],
   );
   return rows[0] ? toChoice(rows[0]) : null;
