@@ -85,6 +85,14 @@ describe("a Preparation Correction", () => {
     expect(line).toBe("  🍳 a lot of oil · USDA Chicken, broile…");
   });
 
+  it("keeps a source name that contains a plus sign whole", async () => {
+    const script = { ...SCRIPT, "rice + beans": [{ ...RICE, name: "Rice + beans" }] };
+    const { reply, today } = await editing("rice + beans", { oily: { ...OIL, wording: "oil" } as ScriptedEdit }, fakeGovernmentDatabase({}), script);
+    await reply("oily");
+
+    expect(await today()).toContain("🍳 oil · Rice + beans");
+  });
+
   it("cuts a correction that alone is longer than the line, with …", async () => {
     const wording = "fried in a great deal of very hot oil with extra butter";
     const { reply, today } = await editing("chicken rice", { oily: { ...OIL, wording } as ScriptedEdit });
