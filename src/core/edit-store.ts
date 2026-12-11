@@ -1,5 +1,5 @@
 import type { Db, Queryable } from "../db/db.ts";
-import { type FoodEntry, provenanceOf } from "./meal-store.ts";
+import { type FoodEntry, insertFoodEntries, provenanceOf } from "./meal-store.ts";
 import type { EditRequest } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
 
@@ -232,4 +232,20 @@ export async function replaceFoodEntry(db: Queryable, userId: number, id: string
     ],
   );
   return rows.length > 0;
+}
+
+/**
+ * Appends Food Entries to the end of one of the User's Meals and returns their ids in order.
+ * Null if the Meal isn't the User's. Run it in a transaction.
+ */
+export async function addFoodEntries(tx: Queryable, userId: number, mealId: string, entries: FoodEntry[]): Promise<string[] | null> {
+  const { rows } = await tx.query<{ next: string }>(
+    `SELECT coalesce(max(f.position), -1) + 1 AS next
+       FROM meals m LEFT JOIN food_entries f ON f.meal_id = m.id
+      WHERE m.id = $1 AND m.user_id = $2
+      GROUP BY m.id`,
+    [mealId, userId],
+  );
+  if (!rows[0]) return null;
+  return insertFoodEntries(tx, mealId, Number(rows[0].next), entries);
 }

@@ -1,0 +1,53 @@
+import type { Handler } from "../edit-changes.ts";
+import { addFoodEntries, type StoredFoodEntry } from "../edit-store.ts";
+import { isPlausible } from "../log-food-entries.ts";
+import { MAX_FOOD_ENTRIES } from "../log-meal.ts";
+import { provenanceOf } from "../meal-store.ts";
+import type { FoodEntryEstimate } from "../model-port.ts";
+import { foodEntryAdded, shorten } from "../replies.ts";
+import { tellOnce } from "../nutrition-corrections.ts";
+import { ensureUser } from "../users.ts";
+
+/**
+ * ➕ Adds the Foods the User forgot to the tapped Meal, on its Day. They are
+ * looked up exactly as a new Meal's Foods are (ctx.resolveFoods), so they cite an
+ * Official Source when there is one and share the per-Meal search cap.
+ *
+ * Until written, an added Food Entry sits in the working Meal under a placeholder
+ * id and is listed in `ctx.added`, so a later change of the same Edit can name it
+ * (see entriesNamedInEdit: an added Food wins over a logged one of the same name).
+ */
+export const addHandler: Handler<{ kind: "add"; foodEntries: FoodEntryEstimate[] }> = {
+  label: (change) => `➕ add ${shorten(change.foodEntries.map((e) => e.name).join(", "), 30)}`,
+  async plan(change, ctx) {
+    const { foodEntries: estimates } = change;
+    if (estimates.length === 0) return { refused: "I couldn't tell which food to add" };
+    if (ctx.meal.length + estimates.length > MAX_FOOD_ENTRIES) return { refused: "that would make the meal too big" };
+    // Like a text Meal, whose assumptions are not asked for.
+    const foodEntries = await ctx.resolveFoods(estimates.map((e) => ({ ...e, assumption: null })));
+    if (!foodEntries.every(isPlausible)) return { refused: "I couldn't work out the nutrition for that" };
+
+    const { timeZone } = await ensureUser(ctx.db, ctx.userId);
+    const placeholders = foodEntries.map((_, i) => `added:${ctx.added.size + i}`);
+    const stored: StoredFoodEntry[] = foodEntries.map((entry, i) => ({
+      ...entry,
+      id: placeholders[i]!,
+      mealId: ctx.mealId,
+      day: ctx.day,
+      provenance: provenanceOf(entry),
+    }));
+    for (const id of placeholders) ctx.added.set(id, undefined);
+    ctx.meal = [...ctx.meal, ...stored];
+    return {
+      bullet: foodEntries.map((entry) => foodEntryAdded(entry, timeZone)).join("\n"),
+      days: [ctx.day],
+      write: async (tx) => {
+        const ids = await addFoodEntries(tx, ctx.userId, ctx.mealId, foodEntries);
+        if (!ids) return false;
+        placeholders.forEach((placeholder, i) => ctx.added.set(placeholder, ids[i]));
+        await tellOnce(tx, ctx.userId, foodEntries.flatMap((e) => (e.supersededCorrectionId ? [e.supersededCorrectionId] : [])));
+        return { edit: foodEntries.map((entry, i) => ({ id: ids[i]!, name: entry.name })) };
+      },
+    };
+  },
+};

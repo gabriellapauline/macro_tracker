@@ -2,9 +2,10 @@ import type { Db, Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { dayOf } from "./days.ts";
+import { entriesNamed } from "./edit-replies.ts";
 import type { StoredFoodEntry } from "./edit-store.ts";
-import { dayTotal } from "./meal-store.ts";
-import type { EditChange } from "./model-port.ts";
+import { dayTotal, type FoodEntry } from "./meal-store.ts";
+import type { EditChange, FoodEntryEstimate } from "./model-port.ts";
 import { dayTotalLine, editButtonLabel, editFailed, formatDay } from "./replies.ts";
 import { ensureUser } from "./users.ts";
 
@@ -83,7 +84,38 @@ export type EditContext = {
   corrected: Set<string>;
   /** Whether this Edit deletes the whole Meal. */
   mealDeleted: boolean;
+  /**
+   * Looks Foods up as a new Meal's are: the User's Nutrition Corrections, label
+   * photos, brand searches (capped per call) and the government databases.
+   * Writes nothing, so a handler may call it while planning.
+   */
+  resolveFoods(estimates: FoodEntryEstimate[]): Promise<FoodEntry[]>;
+  /**
+   * The Food Entries this Edit adds, which are in `meal` under a placeholder id
+   * until written. Maps each placeholder id to the id the write gives it.
+   */
+  added: Map<string, string | undefined>;
 };
+
+/** The id a Food Entry has in the database: for one this Edit adds, known only once the add has been written. */
+export function writtenId(ctx: EditContext, id: string): string {
+  if (!ctx.added.has(id)) return id;
+  const written = ctx.added.get(id);
+  if (!written) throw new Error(`Food Entry ${id} is used before the Edit has added it`);
+  return written;
+}
+
+/**
+ * The Food Entries of the Meal that a name in the Edit means. When a Food this
+ * same Edit adds has the same name as one already logged ("also had a coke zero"
+ * in a Meal with a Coke Zero), the added one is meant: it is what the User has
+ * just been talking about. Ties between several added ones stay ambiguous.
+ */
+export function entriesNamedInEdit(ctx: EditContext, name: string): StoredFoodEntry[] {
+  const matches = entriesNamed(ctx.meal, name);
+  const fresh = matches.filter((e) => ctx.added.has(e.id));
+  return fresh.length > 0 ? fresh : matches;
+}
 
 /** The tapped Food Entry as the Edit leaves it so far. */
 export function tappedEntry(ctx: EditContext): StoredFoodEntry {

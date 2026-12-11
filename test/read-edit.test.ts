@@ -107,7 +107,6 @@ describe("kinds of change that aren't built yet", () => {
       "🍳 Preparation Correction",
     ],
     ["Note", { kind: "note", text: "for lunch" }, "📝 Note"],
-    ["add", { kind: "add", foodEntries: [{ name: "Coke", quantity: "1 can", protein: 0, carbohydrate: 39, fat: 0, calories: 140 }] }, "➕"],
     ["move", { kind: "move", target: "meal", day: "2026-12-03" }, "📅"],
   ];
 

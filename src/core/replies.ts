@@ -66,6 +66,11 @@ function labelPhotoCitation(entry: FoodEntry, timeZone: string): string | null {
   return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
 }
 
+/** ➕ A forgotten Food added to the Meal by an Edit: its Macros, Calories and where they come from. */
+export function foodEntryAdded(entry: FoodEntry, timeZone = DEFAULT_TIME_ZONE): string {
+  return `➕ ${entry.name} · ${formatNutrition(entry)} · ${provenance(entry, timeZone)}${entry.assumption ? ` · ${entry.assumption}` : ""}`;
+}
+
 /** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
 function provenance(entry: FoodEntry, timeZone: string): string {
   const photo = labelPhotoCitation(entry, timeZone) ?? correctionCitation(entry, timeZone);
@@ -189,7 +194,6 @@ export const COMING_SOON_KINDS = {
   food: "🔄 Food Correction",
   preparation: "🍳 Preparation Correction",
   note: "📝 Note",
-  add: "➕ Adding a food",
   move: "📅 Moving to another day",
 } as const;
 

@@ -41,7 +41,9 @@ import {
 } from "./nutrition-corrections.ts";
 import { dayOf } from "./days.ts";
 import { rescale } from "./edit-handlers/portion.ts";
+import type { GovernmentDatabasePort } from "./government-database-port.ts";
 import type { EditChange, EditReading, ModelPort } from "./model-port.ts";
+import { resolveFoodEntries } from "./official-sources.ts";
 import { isTargetRequest } from "./set-target.ts";
 import { ensureUser } from "./users.ts";
 import {
@@ -89,7 +91,7 @@ export const EDIT_WINDOW_MS = 15 * 60_000;
 /** How late a reply in the Food Entry's own unit ("2 plates") is still taken as a late edit, not a Meal. */
 const LATE_REPLY_MS = 60 * 60_000;
 
-type Deps = { db: Db; model: ModelPort };
+type Deps = { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort };
 
 /** The User's message read as the edit. */
 type EditMessage = { userId: number; messageId: number; text: string; now: Date };
@@ -208,7 +210,7 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
     return [{ text: portionNotUnderstood(entry.name) }];
   }
 
-  const ctx = await editContext(deps.db, message, entry);
+  const ctx = await editContext(deps, message, entry);
   const plan = await planChanges(HANDLERS, ctx, others);
   if ("failure" in plan) return [{ text: plan.failure }];
   if (ambiguous[0]) return askWhichCorrection(deps, message, entry, ambiguous[0], others, plan.parts);
@@ -222,8 +224,21 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
 }
 
 /** The state handlers plan against: the tapped Food Entry's Meal as it is now. */
-async function editContext(db: Db, message: { userId: number; now: Date }, entry: StoredFoodEntry): Promise<EditContext> {
-  return { db, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, corrected: new Set(), mealDeleted: false, meal: await mealFoodEntries(db, message.userId, entry.mealId) };
+async function editContext(deps: Deps, message: { userId: number; now: Date }, entry: StoredFoodEntry): Promise<EditContext> {
+  const { db } = deps;
+  return {
+    db,
+    userId: message.userId,
+    now: message.now,
+    tappedId: entry.id,
+    mealId: entry.mealId,
+    day: entry.day,
+    corrected: new Set(),
+    mealDeleted: false,
+    added: new Map(),
+    resolveFoods: (estimates) => resolveFoodEntries({ ...deps, userId: message.userId }, estimates),
+    meal: await mealFoodEntries(db, message.userId, entry.mealId),
+  };
 }
 
 /**
@@ -418,7 +433,7 @@ async function applyChoice(
     await clearCorrectionChoice(db, userId);
     return unchanged(editComingSoon(unbuilt));
   }
-  const plan = await planChanges(HANDLERS, await editContext(db, request, entry), [chosen, ...others]);
+  const plan = await planChanges(HANDLERS, await editContext(deps, request, entry), [chosen, ...others]);
   if ("failure" in plan) {
     await clearCorrectionChoice(db, userId);
     return unchanged(plan.failure);
