@@ -60,7 +60,7 @@ describe("a Portion Correction", () => {
     expect(replies).toHaveLength(1);
     expect(replies[0]!.text).toBe(
       [
-        "Updated the portion of Chicken rice to 300 g: 45p 120c 30f · 900 kcal",
+        "⚖️ Updated the portion of Chicken rice to 300 g: 45p 120c 30f · 900 kcal",
         "",
         "Day total: 45p 120c 30f · 902 kcal",
       ].join("\n"),
@@ -76,7 +76,7 @@ describe("a Portion Correction", () => {
 
     expect(replies[0]!.text).toBe(
       [
-        "Updated the portion of Chicken rice to 0.5 plate: 15p 40c 10f · 300 kcal",
+        "⚖️ Updated the portion of Chicken rice to 0.5 plate: 15p 40c 10f · 300 kcal",
         "",
         "Day total: 15p 40c 10f · 302 kcal",
       ].join("\n"),
@@ -174,7 +174,7 @@ describe("deleting", () => {
     await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
     const replies = await bot.handle(privateText(111, "delete"), later(2));
 
-    expect(replies).toEqual([{ text: "Deleted Chicken rice (1 plate).\n\nDay total: 0p 0c 0f · 2 kcal" }]);
+    expect(replies).toEqual([{ text: "🗑️ Deleted Chicken rice (1 plate).\n\nDay total: 0p 0c 0f · 2 kcal" }]);
   });
 
   it('deletes another Food Entry of the same Meal by name, e.g. "remove the coke"', async () => {
@@ -183,7 +183,7 @@ describe("deleting", () => {
     await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
     const replies = await bot.handle(privateText(111, "remove the coke"), later(2));
 
-    expect(replies).toEqual([{ text: "Deleted Coke Zero (330 ml).\n\nDay total: 30p 80c 20f · 600 kcal" }]);
+    expect(replies).toEqual([{ text: "🗑️ Deleted Coke Zero (330 ml).\n\nDay total: 30p 80c 20f · 600 kcal" }]);
   });
 
   it("changes nothing when the named food isn't in the Meal", async () => {
@@ -205,7 +205,7 @@ describe("deleting", () => {
     const replies = await bot.handle(privateText(111, "delete the whole meal"), later(3));
 
     expect(replies).toEqual([
-      { text: "Deleted the whole meal: Chicken rice, Coke Zero.\n\nDay total: 6p 0c 5f · 70 kcal" },
+      { text: "🗑️ Deleted the whole meal: Chicken rice, Coke Zero.\n\nDay total: 6p 0c 5f · 70 kcal" },
     ]);
   });
 
@@ -215,7 +215,7 @@ describe("deleting", () => {
     await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
     const replies = await bot.handle(privateText(111, "remove the coke from my meal"), later(2));
 
-    expect(replies).toEqual([{ text: "Deleted Coke Zero (330 ml).\n\nDay total: 30p 80c 20f · 600 kcal" }]);
+    expect(replies).toEqual([{ text: "🗑️ Deleted Coke Zero (330 ml).\n\nDay total: 30p 80c 20f · 600 kcal" }]);
   });
 
   it("prefers the Food Entry whose name matches exactly over the tapped one", async () => {
@@ -314,7 +314,7 @@ describe("deleting", () => {
       await bot.handle(buttonTap(111, editData(meal, 0)), later(1));
       const replies = await bot.handle(privateText(111, reply), later(2));
 
-      expect(replies[0]!.text).toMatch(/^Deleted /);
+      expect(replies[0]!.text).toMatch(/^🗑️ Deleted /);
     },
   );
 
@@ -547,7 +547,7 @@ describe("a reply sent again", () => {
     ]);
 
     const texts = replies.flat().map((r) => r.text);
-    expect(texts.filter((t) => t.startsWith("Updated the portion"))).toHaveLength(1);
+    expect(texts.filter((t) => t.includes("Updated the portion"))).toHaveLength(1);
     expect(texts).not.toContain(EDIT_EXPIRED);
   });
 

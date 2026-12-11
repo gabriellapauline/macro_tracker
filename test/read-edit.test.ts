@@ -123,30 +123,122 @@ describe("kinds of change that aren't built yet", () => {
   });
 });
 
+const HALF = { kind: "portion", quantity: "0.5 plate", scale: 0.5 } as const;
+const NO_COKE = { kind: "delete", target: "named", name: "coke" } as const;
+
 describe("several changes in one Edit", () => {
-  it("replies one change at a time for now, and applies none of them", async () => {
-    const { reply, bot } = await editing({
-      "half, and remove the coke": [
-        { kind: "portion", quantity: "0.5 plate", scale: 0.5 },
-        { kind: "delete", target: "named", name: "coke" },
-      ],
-    });
+  it("applies every change and replies with a bullet for each, then the Day total", async () => {
+    const { reply, bot } = await editing({ "half, and remove the coke": [HALF, NO_COKE] });
 
     const replies = await reply("half, and remove the coke");
 
-    expect(replies[0]!.text).toContain("One change at a time");
+    expect(replies).toHaveLength(1);
+    const lines = replies[0]!.text.split("\n");
+    expect(lines[0]).toBe("⚖️ Updated the portion of Chicken rice to 0.5 plate: 15p 40c 10f · 300 kcal");
+    expect(lines[1]).toBe("🗑️ Deleted Coke Zero (330 ml).");
+    expect(replies[0]!.text).toContain("Day total: 15p 40c 10f · 300 kcal");
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain("Total    15   40   10    300");
+  });
+
+  it("applies them in the fixed order, not the order they were read in", async () => {
+    const { reply } = await editing({ "remove the coke, and half": [NO_COKE, HALF] });
+
+    const lines = (await reply("remove the coke, and half"))[0]!.text.split("\n");
+
+    expect(lines[0]).toContain("⚖️");
+    expect(lines[1]).toContain("🗑️");
+  });
+
+  it("plans each change on top of the ones before it, so a portion and a Nutrition Correction agree", async () => {
+    const { reply } = await editing({ "half, 20g protein": [{ kind: "nutrition", facts: { protein: 20 } }, HALF] });
+
+    const text = (await reply("half, 20g protein"))[0]!.text;
+
+    expect(text).toContain("⚖️ Updated the portion of Chicken rice to 0.5 plate: 15p 40c 10f · 300 kcal");
+    expect(text).toContain("🧪 Nutrition Correction saved for Chicken rice (0.5 plate)");
+    expect(text).toContain("Day total: 20p 40c 10f");
+  });
+
+  it("keeps an Edit button only for the Food Entries still there", async () => {
+    const kept = await editing({ both: [HALF, NO_COKE] });
+    expect((await kept.reply("both"))[0]!.buttons).toEqual([[expect.objectContaining({ text: expect.stringContaining("Chicken rice") })]]);
+
+    const gone = await editing({ both: [HALF, { kind: "delete", target: "meal" }] });
+    expect((await gone.reply("both"))[0]!.buttons ?? []).toEqual([]);
+  });
+
+  it("changes nothing, and names the part, when a named Food isn't in the Meal", async () => {
+    const { reply, bot } = await editing({ "half, and no laksa": [HALF, { kind: "delete", target: "named", name: "laksa" }] });
+
+    const replies = await reply("half, and no laksa");
+
+    expect(replies[0]!.text).toContain("🗑️");
+    expect(replies[0]!.text).toContain("laksa");
+    expect(replies[0]!.text).toContain("nothing changed");
     expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
   });
 
-  it("says coming soon when one of them isn't built yet", async () => {
-    const { reply } = await editing({
-      both: [
-        { kind: "portion", quantity: "0.5 plate", scale: 0.5 },
-        { kind: "note", text: "for lunch" },
-      ],
-    });
+  it("rolls back what was already written when a later part fails", async () => {
+    // The second delete finds the Coke already deleted by the first.
+    const { reply, bot } = await editing({ "twice": [HALF, NO_COKE, { kind: "delete", target: "named", name: "coke zero" }] });
+
+    const replies = await reply("twice");
+
+    expect(replies[0]!.text).toContain("nothing changed");
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
+  });
+
+  it("uses up the Edit even when it fails, so the next message is a new Meal", async () => {
+    const { reply, bot } = await editing({ "no laksa": [HALF, { kind: "delete", target: "named", name: "laksa" }] });
+    await reply("no laksa");
+
+    expect((await bot.handle(privateText(111, "delete"), later(3)))[0]!.text).toContain("tap Edit");
+  });
+
+  it("applies an Edit delivered twice only once", async () => {
+    const { bot } = await editing({ "half, and remove the coke": [HALF, NO_COKE] });
+
+    const [first, second] = await Promise.all([
+      bot.handle(privateText(111, "half, and remove the coke", 900), later(2)),
+      bot.handle(privateText(111, "half, and remove the coke", 900), later(2)),
+    ]);
+
+    expect([first![0]!.text, second![0]?.text ?? ""].filter((t) => t.includes("Updated the portion"))).toHaveLength(1);
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain("Total    15   40   10    300");
+  });
+
+  it("says coming soon when one of them isn't built yet, and applies none", async () => {
+    const { reply, bot } = await editing({ both: [HALF, { kind: "note", text: "for lunch" }] });
 
     expect((await reply("both"))[0]!.text).toContain("Coming soon");
+    expect((await bot.handle(privateText(111, "/today"), later(3)))[0]!.text).toContain(UNCHANGED);
+  });
+
+  it("asks the question for an ambiguous part, applies nothing until it's answered, then applies all", async () => {
+    const ambiguous = { kind: "ambiguous", portion: { quantity: "0.5 plate", scale: 0.5 }, facts: { protein: 30 } } as const;
+    const { reply, bot } = await editing({ "30g, and remove the coke": [ambiguous, NO_COKE] });
+
+    const asked = await reply("30g, and remove the coke");
+
+    expect(asked[0]!.text).toContain("Did you mean a different portion, or different nutrition");
+    expect(asked[0]!.text).toContain("Nothing changes until you answer");
+    expect(asked[0]!.text).toContain("🗑️ remove coke");
+
+    const answered = await bot.handle(buttonTap(111, "nc:portion"), later(4));
+
+    expect(answered[0]!.text).toContain("⚖️ Updated the portion of Chicken rice to 0.5 plate");
+    expect(answered[0]!.text).toContain("🗑️ Deleted Coke Zero");
+    expect((await bot.handle(privateText(111, "/today"), later(5)))[0]!.text).toContain("Total    15   40   10    300");
+  });
+
+  it("doesn't ask the question when another part already fails", async () => {
+    const ambiguous = { kind: "ambiguous", portion: { quantity: "0.5 plate", scale: 0.5 }, facts: { protein: 30 } } as const;
+    const { reply } = await editing({ "30g, no laksa": [ambiguous, { kind: "delete", target: "named", name: "laksa" }] });
+
+    const replies = await reply("30g, no laksa");
+
+    expect(replies[0]!.text).not.toContain("Did you mean");
+    expect(replies[0]!.text).toContain("laksa");
   });
 });
 

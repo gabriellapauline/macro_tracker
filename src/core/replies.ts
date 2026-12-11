@@ -194,22 +194,20 @@ export const COMING_SOON_KINDS = {
 } as const;
 
 /** An Edit asked for a kind of change that isn't built yet: nothing was changed. */
-export function editComingSoon(kinds: (keyof typeof COMING_SOON_KINDS)[]): string {
+export function editComingSoon(kinds: string[]): string {
   return [
     "🚧 Coming soon, so I changed nothing:",
-    ...[...new Set(kinds)].map((kind) => `• ${COMING_SOON_KINDS[kind]}`),
+    ...[...new Set(kinds)].map((kind) => `• ${Object.hasOwn(COMING_SOON_KINDS, kind) ? COMING_SOON_KINDS[kind as keyof typeof COMING_SOON_KINDS] : kind}`),
   ].join("\n");
 }
 
-/** An Edit asked for several changes at once, which isn't built yet: nothing was changed. */
-export const EDIT_ONE_CHANGE_AT_A_TIME = [
-  "☝️ One change at a time for now, so I changed nothing.",
-  "• Tap Edit and send the first change",
-  "• Then tap Edit again for the next",
-].join("\n");
+/** An Edit can't be applied because of one of its parts, so none of it was: names the part and why. */
+export function editFailed(part: string, reason: string): string {
+  return [`🚫 ${shorten(part, 40)} failed, so nothing changed`, `• ${shorten(reason, 100)}`, "• Tap Edit and resend it, minus that part"].join("\n");
+}
 
 export function portionUpdated(entry: { name: string; quantity: string } & Nutrition): string {
-  return `Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;
+  return `⚖️ Updated the portion of ${entry.name} to ${entry.quantity}: ${formatNutrition(entry)}`;
 }
 
 export function portionNotUnderstood(foodEntryName: string): string {
@@ -223,7 +221,7 @@ export function nutritionNotUnderstood(foodEntryName: string): string {
 /** The Food Entry's Nutrition Facts were fixed by the User's own typed correction. */
 export function nutritionCorrected(entry: { name: string; quantity: string } & Nutrition, remembered = true): string {
   return [
-    `🥗 Nutrition Correction saved for ${entry.name} (${entry.quantity})`,
+    `🧪 Nutrition Correction saved for ${entry.name} (${entry.quantity})`,
     `• Now: ${formatNutrition(entry)}`,
     remembered
       ? `• 🔒 Only you: I'll use it whenever you log ${entry.name} again`
@@ -237,11 +235,13 @@ export function whichCorrection(
   entry: { name: string; quantity: string },
   portion: { quantity: string },
   facts: Partial<Nutrition>,
+  alsoChanging: string[] = [],
 ): string {
   return [
     `🤔 Did you mean a different portion, or different nutrition for ${entry.name} (${entry.quantity})?`,
     `• ⚖️ Portion: ${portion.quantity}`,
-    `• 🥗 Nutrition: ${describeFacts(facts)}`,
+    `• 🧪 Nutrition: ${describeFacts(facts)}`,
+    ...(alsoChanging.length > 0 ? ["Nothing changes until you answer. Then I'll also do:", ...alsoChanging.map((label) => `• ${label}`)] : []),
     'Tap one below, or reply "portion" or "nutrition".',
   ].join("\n");
 }
@@ -261,7 +261,7 @@ function formatGrams(n: number): string {
 }
 
 export const CORRECTION_PORTION_BUTTON = { text: "⚖️ Portion", data: "nc:portion" };
-export const CORRECTION_NUTRITION_BUTTON = { text: "🥗 Nutrition", data: "nc:nutrition" };
+export const CORRECTION_NUTRITION_BUTTON = { text: "🧪 Nutrition", data: "nc:nutrition" };
 export const CORRECTION_NOT_WAITING = "🤔 There's no question waiting about a correction, so nothing changed.";
 
 /** Said once, on the Food Entry an Official Source newer than the User's Nutrition Correction now backs. */
@@ -277,11 +277,11 @@ export function labelFixed(entryLine: string, shared: boolean): string {
 }
 
 export function foodEntryDeleted(entry: { name: string; quantity: string }): string {
-  return `Deleted ${entry.name} (${entry.quantity}).`;
+  return `🗑️ Deleted ${entry.name} (${entry.quantity}).`;
 }
 
 export function mealDeleted(foodEntryNames: string[]): string {
-  return `Deleted the whole meal: ${foodEntryNames.join(", ")}.`;
+  return `🗑️ Deleted the whole meal: ${foodEntryNames.join(", ")}.`;
 }
 
 export function foodNotInMeal(named: string): string {
@@ -293,7 +293,7 @@ export function severalFoodsMatch(named: string): string {
 }
 
 /** Keeps the User's own words short when echoing them back, so a reply stays within Telegram's limit. */
-function shorten(text: string, max = 60): string {
+export function shorten(text: string, max = 60): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
