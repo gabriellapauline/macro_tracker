@@ -11,6 +11,9 @@ function isRealDay(day: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) && addDays(day, 0) === day;
 }
 
+/** The earliest Day a move may go to: an earlier one is almost certainly a misread year. */
+const EARLIEST_DAY = "2000-01-01";
+
 /** The Food Entry a named move means. One this Edit adds wins over a same-named one already logged. */
 function namedEntry(ctx: EditContext, name: string): StoredFoodEntry | { refused: string } {
   const matches = entriesNamed(ctx.meal, name);
@@ -27,6 +30,7 @@ export const moveHandler: Handler<{ kind: "move"; day: string } & EditTarget> = 
   async plan(change, ctx) {
     const { day } = change;
     if (!isRealDay(day)) return { refused: "that isn't a real date" };
+    if (day < EARLIEST_DAY) return { refused: "that day is too long ago" };
     const today = dayOf(ctx.now, (await ensureUser(ctx.db, ctx.userId)).timeZone);
     if (day > today) return { refused: "I can't log food for a future day, only today or a past one" };
 

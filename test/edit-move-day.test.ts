@@ -134,6 +134,13 @@ describe("moving a Meal or Food Entry to another Day", () => {
     expect(await view("/today")).toMatch(ALL_LOGGED);
   });
 
+  it.each(["0000-03-01", "1900-01-01"])("refuses %s, which is too long ago to be meant", async (day) => {
+    const { reply, view } = await editing({ "that day": move({ target: "meal", day }) });
+
+    expect((await reply("that day"))[0]!.text).toContain("too long ago");
+    expect(await view("/today")).toMatch(ALL_LOGGED);
+  });
+
   it("refuses a named Food that isn't in the Meal, and changes nothing", async () => {
     const { reply, view } = await editing({ "the laksa was yesterday": move({ target: "named", name: "laksa" }) });
 
