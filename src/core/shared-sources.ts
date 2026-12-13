@@ -1,7 +1,7 @@
 import type { Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
-import { findRemovedSources, findUnconfirmedSources, type OfficialSource, saveOfficialSource, shareSources, type StoredKind } from "./knowledge-store.ts";
+import { findRemovedSources, findSharedSources, findUnconfirmedSources, type OfficialSource, saveOfficialSource, shareSources, type StoredKind } from "./knowledge-store.ts";
 import { claimOwnerNotice, releaseOwnerNotice } from "./model-usage-store.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
 import { formatDay } from "./replies.ts";
@@ -106,10 +106,32 @@ export async function reportSource(
     [id, report.userId, report.now],
   );
   if (updated.rows.length === 0) return [{ text: "🧑‍⚖️ The owner just reviewed that source, so nothing changed." }];
+  await reportTwins(db, id, report);
   await tellOwner(deps, dayOf(report.now, "UTC"));
   // A source from before contributors were recorded has no one to keep using it.
   const who = updated.rows[0]!.contributed_by === null ? "No one uses it" : "Only the User who added it keeps using it";
   return [{ text: `🚩 Thanks, reported.\n• It stops being shared now\n• ${who}, until the owner reviews it` }];
+}
+
+/**
+ * Sources that were confirmed by agreeing with the reported one say the same, so they are held back too.
+ * The owner reviews each, with /sources reported.
+ */
+async function reportTwins(db: Queryable, id: string, report: { userId: number; now: Date }): Promise<void> {
+  const { rows } = await db.query<{ food_name: string; kind: StoredKind; basis: OfficialSource["basis"]; calories: string | null; protein: string; carbohydrate: string; fat: string }>(
+    `SELECT food_name, kind, basis, calories, protein, carbohydrate, fat FROM official_sources WHERE id = $1::bigint`,
+    [id],
+  );
+  const row = rows[0];
+  if (!row) return;
+  const facts = { basis: row.basis, calories: row.calories === null ? null : Number(row.calories), protein: Number(row.protein), carbohydrate: Number(row.carbohydrate), fat: Number(row.fat) };
+  const twins = (await findSharedSources(db, row.food_name, CONTRIBUTED_KINDS)).filter((other) => other.id !== id && agree(other, facts));
+  if (twins.length === 0) return;
+  await db.query(
+    `UPDATE official_sources SET shared = false, review = 'reported', reported_by = $2, reported_at = $3
+      WHERE id = ANY($1::bigint[]) AND review = 'none'`,
+    [twins.map((twin) => twin.id), report.userId, report.now],
+  );
 }
 
 async function tellOwner(deps: { db: Queryable; notifyOwner?: (text: string) => Promise<void> }, day: string): Promise<void> {

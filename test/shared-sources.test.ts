@@ -284,6 +284,18 @@ describe("reporting a shared source", () => {
     expect(carols.text).toContain("(estimate)");
   });
 
+  it("holds back the sources that were confirmed by agreeing with a reported one", async () => {
+    const { bot } = await setup({ labels: { "": hostileLabel } });
+    await bot.handle(privatePhoto(ALICE, photo), NOW);
+    const [bobs] = await bot.handle(privatePhoto(BOB, photo), hoursLater(1));
+
+    await bot.handle(buttonTap(BOB, reportTap(bobs!)), hoursLater(2));
+
+    expect((await logBigMac(bot, CAROL, hoursLater(3))).text).toContain("(estimate)");
+    const [list] = await bot.handle(privateText(OWNER, "/sources reported"), hoursLater(4));
+    expect(list!.text).toContain("🚩 2 reported:");
+  });
+
   it("keeps a kept source from being reported again, and tells the reporter", async () => {
     const { bot } = await setup({ labels: { "": label() } });
     await bot.handle(privatePhoto(ALICE, photo), NOW);

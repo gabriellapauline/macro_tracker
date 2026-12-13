@@ -116,6 +116,11 @@ export async function findUnconfirmedSources(
   return matchingSources(db, name, kinds, `NOT s.shared AND s.review = 'none' AND s.contributed_by <> $5::bigint`, contributor);
 }
 
+/** Shared sources for the Food `name`, as contributed by Users. */
+export async function findSharedSources(db: Queryable, name: string, kinds: readonly StoredKind[]): Promise<OfficialSource[]> {
+  return matchingSources(db, name, kinds, `s.shared AND s.review = 'none' AND s.contributed_by IS NOT NULL AND ($5::bigint IS NULL OR true)`, null);
+}
+
 /** Sources for the Food `name` that the owner removed. */
 export async function findRemovedSources(db: Queryable, name: string, kinds: readonly StoredKind[]): Promise<OfficialSource[]> {
   return matchingSources(db, name, kinds, `s.review = 'removed' AND ($5::bigint IS NULL OR true)`, null);
