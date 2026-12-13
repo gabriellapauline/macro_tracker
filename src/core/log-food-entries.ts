@@ -3,6 +3,7 @@ import type { Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
+import { withinCaps } from "./nutrition.ts";
 import { tellOnce } from "./nutrition-corrections.ts";
 import { dayTotal, type FoodEntry, saveMeal, saveMealOnce } from "./meal-store.ts";
 import {
@@ -76,10 +77,9 @@ export async function logFoodEntries(
 
 /**
  * Rejects impossible model output: Macros and Calories must be real,
- * non-negative numbers. Checked after Calories are worked out, so 4/4/9 on
+ * non-negative numbers within the plausibility caps. Checked after Calories are worked out, so 4/4/9 on
  * absurd Macros is caught too.
  */
 export function isPlausible(entry: FoodEntry): boolean {
-  const values = [entry.protein, entry.carbohydrate, entry.fat, entry.calories];
-  return values.every((v) => Number.isFinite(v) && v >= 0);
+  return withinCaps(entry);
 }

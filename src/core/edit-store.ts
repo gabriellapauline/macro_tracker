@@ -3,6 +3,7 @@ import type { StoredKind } from "./knowledge-store.ts";
 import { type FoodEntry, provenanceOf } from "./meal-store.ts";
 import type { EditRequest } from "./model-port.ts";
 import type { Nutrition } from "./nutrition.ts";
+import { sanitizeName, sanitizeNote } from "./sanitize.ts";
 
 /**
  * SQL for editing and deleting logged Food Entries, and for the pending edit
@@ -234,8 +235,8 @@ export async function replaceFoodEntry(db: Queryable, userId: number, id: string
     [
       id,
       userId,
-      entry.name,
-      entry.quantity,
+      sanitizeName(entry.name),
+      sanitizeName(entry.quantity),
       entry.protein,
       entry.carbohydrate,
       entry.fat,
@@ -286,8 +287,8 @@ export async function addFoodEntries(
       [
         mealId,
         start + i,
-        entry.name,
-        entry.quantity,
+        sanitizeName(entry.name),
+        sanitizeName(entry.quantity),
         entry.protein,
         entry.carbohydrate,
         entry.fat,
@@ -349,7 +350,7 @@ export async function updatePreparation(
        FROM meals m
       WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
       RETURNING f.id`,
-    [id, userId, nutrition.protein, nutrition.carbohydrate, nutrition.fat, nutrition.calories, preparation],
+    [id, userId, nutrition.protein, nutrition.carbohydrate, nutrition.fat, nutrition.calories, sanitizeNote(preparation)],
   );
   return rows.length > 0;
 }
@@ -361,7 +362,7 @@ export async function addNote(db: Queryable, userId: number, id: string, note: s
        FROM meals m
       WHERE m.id = f.meal_id AND f.id = $1 AND m.user_id = $2
       RETURNING f.id`,
-    [id, userId, note],
+    [id, userId, sanitizeNote(note)],
   );
   return rows.length > 0;
 }

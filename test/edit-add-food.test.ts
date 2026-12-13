@@ -136,7 +136,7 @@ describe("adding a forgotten Food in an Edit", () => {
   });
 
   it("refuses an add whose reply would be too long for Telegram, and changes nothing", async () => {
-    const foods = Array.from({ length: 30 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(12)}${i}` }));
+    const foods = Array.from({ length: 45 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(12)}${i}` }));
     const s = await setup({ "lots": add(...foods) });
 
     const [reply] = await edit(s, 0, "lots");
@@ -147,7 +147,7 @@ describe("adding a forgotten Food in an Edit", () => {
   });
 
   it("refuses an Edit whose whole reply would be too long for Telegram, though each bullet fits", async () => {
-    const foods = Array.from({ length: 25 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(10)}${i}` }));
+    const foods = Array.from({ length: 40 }, (_, i) => ({ ...coke, name: `${"Long name ".repeat(10)}${i}` }));
     const s = await setup({ "lots then delete": [add(...foods), { kind: "delete", target: "meal" }] });
 
     const [reply] = await edit(s, 0, "lots then delete");

@@ -51,6 +51,10 @@ export type LabelReading = Macros & {
   /** How much one serving weighs, when the label says; null when it doesn't. */
   servingSize: number | null;
   servingUnit: "g" | "ml";
+  /** Grams of fibre, sugar alcohol and alcohol on that basis, when the label states them; they explain Calories that differ from 4/4/9. */
+  fibre?: number | null;
+  sugarAlcohol?: number | null;
+  alcohol?: number | null;
   /** Calories on that basis, or null when the label doesn't give them; then 4/4/9 applies. */
   calories: number | null;
 };

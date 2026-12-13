@@ -1,6 +1,7 @@
 import { DEFAULT_TIME_ZONE, dayOf } from "./days.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { Macros, Nutrition } from "./nutrition.ts";
+import { safeUrl } from "./sanitize.ts";
 
 /** Everything the bot says to a User lives here, so wording changes stay in one file. */
 
@@ -75,7 +76,10 @@ export function foodEntryAdded(entry: FoodEntry, timeZone = DEFAULT_TIME_ZONE): 
 function provenance(entry: FoodEntry, timeZone: string): string {
   const photo = labelPhotoCitation(entry, timeZone) ?? correctionCitation(entry, timeZone);
   if (photo) return photo;
-  return entry.officialSource ? `source: ${entry.officialSource.url}` : "estimate";
+  if (!entry.officialSource) return "estimate";
+  // Only https links are shown; an older source with any other kind of link keeps its place but not its link.
+  const link = safeUrl(entry.officialSource.url);
+  return link ? `source: ${link}` : "source: Official Source (link not shown)";
 }
 
 export function dayTotalLine(total: Nutrition, pastDay?: PastDay): string {
@@ -346,7 +350,9 @@ function answerSource(entry: FoodEntry, timeZone: string): string {
   if (photo) return `📎 Source: ${photo}`;
   const correction = correctionCitation(entry, timeZone);
   if (correction) return `📎 Source: ${correction}`;
-  return entry.officialSource ? `📎 Source: ${entry.officialSource.url}` : "🤔 Estimate, no Official Source found";
+  if (!entry.officialSource) return "🤔 Estimate, no Official Source found";
+  const link = safeUrl(entry.officialSource.url);
+  return link ? `📎 Source: ${link}` : "📎 Source: Official Source (link not shown)";
 }
 
 /** Whole grams, or one decimal for small amounts such as 0.4 g. */

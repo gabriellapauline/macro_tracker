@@ -1,5 +1,6 @@
 import { formatCsv, parseCsv } from "./csv.ts";
-import { caloriesFromMacros, type Nutrition } from "./nutrition.ts";
+import { caloriesFromMacros, MAX_CALORIES, MAX_MACRO_GRAMS, type Nutrition } from "./nutrition.ts";
+import { sanitizeName, stripFormula } from "./sanitize.ts";
 
 /**
  * Parsers for the CSV exports the bot can import. Formats are recognised by
@@ -62,11 +63,8 @@ function readDay(text: string | undefined): string | null {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day ? day : null;
 }
 
-/** No Food Entry has more of anything than this; larger cells are typos or unit mix-ups. */
-const MAX_VALUE = 100_000;
-
-/** undefined: blank cell; NaN: unreadable or negative. */
-function readNumber(text: string | undefined): number | undefined {
+/** undefined: blank cell; NaN: unreadable, negative or beyond `max` (the plausibility caps: larger cells are typos, unit mix-ups or hostile). */
+function readNumber(text: string | undefined, max: number): number | undefined {
   const t = (text ?? "").trim();
   if (t === "") return undefined;
   // A comma is a thousands separator only in "1,234"; "12,5" is a decimal comma we don't read.
@@ -74,7 +72,7 @@ function readNumber(text: string | undefined): number | undefined {
   const plain = t.replace(/,/g, "");
   if (!/^(\d+\.?\d*|\.\d+)$/.test(plain)) return Number.NaN;
   const value = Number(plain);
-  return value <= MAX_VALUE ? value : Number.NaN;
+  return value <= max ? value : Number.NaN;
 }
 
 type Layout = {
@@ -105,12 +103,17 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
       if (row.some((x) => x.trim() !== "")) skippedRows++;
       continue;
     }
-    const [p, c, f, kcal] = [layout.protein, layout.carbohydrate, layout.fat, layout.calories].map((i) =>
-      readNumber(cell(row, i)),
-    );
+    const readFacts = (i: { protein: number; carbohydrate: number; fat: number; calories: number }) =>
+      [
+        readNumber(cell(row, i.protein), MAX_MACRO_GRAMS),
+        readNumber(cell(row, i.carbohydrate), MAX_MACRO_GRAMS),
+        readNumber(cell(row, i.fat), MAX_MACRO_GRAMS),
+        readNumber(cell(row, i.calories), MAX_CALORIES),
+      ] as const;
+    const [p, c, f, kcal] = readFacts(layout);
     if (layout.target) {
       const t = layout.target;
-      const [tp, tc, tf, tk] = [t.protein, t.carbohydrate, t.fat, t.calories].map((i) => readNumber(cell(row, i)));
+      const [tp, tc, tf, tk] = readFacts(t);
       const bad = [tp, tc, tf, tk].some((v) => v !== undefined && Number.isNaN(v));
       const partial = [tp, tc, tf].some((v) => v !== undefined) && [tp, tc, tf].some((v) => v === undefined);
       if (bad || partial) {
@@ -133,7 +136,8 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
     if (rowSkipped) skippedRows++;
     const macros = { protein: p ?? 0, carbohydrate: c ?? 0, fat: f ?? 0 };
     const nutrition = { ...macros, calories: kcal ?? caloriesFromMacros(macros) };
-    const name = (cell(row, layout.name) ?? "").trim();
+    // Text from a file is untrusted: a spreadsheet must not read it as a formula, and it is one short line.
+    const name = sanitizeName(stripFormula(cell(row, layout.name) ?? ""));
 
     if (layout.name < 0 || name.toLowerCase() === DAILY_TOTAL_NAME.toLowerCase()) {
       const sum = totals.get(day) ?? { protein: 0, carbohydrate: 0, fat: 0, calories: 0 };
@@ -145,9 +149,10 @@ function readRows(rows: string[][], layout: Layout): Omit<ParsedImport, "format"
       });
       continue;
     }
-    const amount = (cell(row, layout.quantity) ?? "").trim();
-    const unit = (cell(row, layout.unit) ?? "").trim();
-    const quantity = amount === "" ? "1 serving" : unit && /^[\d.,]+$/.test(amount) ? `${amount} ${unit}` : amount;
+    const amount = sanitizeName(cell(row, layout.quantity) ?? "");
+    const unit = sanitizeName(cell(row, layout.unit) ?? "");
+    const joined = stripFormula(unit && /^[\d.,]+$/.test(amount) ? `${amount} ${unit}` : amount);
+    const quantity = joined === "" ? "1 serving" : sanitizeName(joined);
     foodEntries.push({ day, name: name || "Unnamed food", quantity, ...nutrition });
   }
   for (const [day, total] of totals) {
