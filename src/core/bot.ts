@@ -11,7 +11,7 @@ import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { untrustedModel } from "./untrusted-model.ts";
 import { gateByInvite } from "./invites.ts";
-import { createModelLimit, usageLimitsFrom } from "./model-limit.ts";
+import { createModelLimit, type UsageLimits, usageLimitsFrom } from "./model-limit.ts";
 import type { Prices } from "./model-pricing.ts";
 import { handleUsageCommand } from "./usage-commands.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
@@ -127,12 +127,12 @@ export function createBotCore(deps: {
         const gated = await gateByInvite({ db: deps.db, ownerTelegramId: deps.ownerTelegramId }, incoming, now);
         if (gated) return gated;
       }
-      // /usage and the owner's /limits: no model call, so they work even at a User's own limit.
-      const usage = await handleUsageCommand({ db: deps.db, ownerTelegramId: deps.ownerTelegramId, limits: usageLimits }, incoming, now);
-      if (usage) return usage;
       // Every model call a flow makes for this User counts against their daily limit.
       return modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
-        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal),
+        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal, {
+          ownerTelegramId: deps.ownerTelegramId,
+          limits: usageLimits,
+        }),
       );
     },
   };
@@ -143,6 +143,7 @@ async function route(
   incoming: Incoming,
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
+  usage: { ownerTelegramId?: number; limits: UsageLimits },
 ): Promise<Reply[]> {
   if (incoming.kind === "button" && isLabelButton(incoming.data)) {
     return skipLabelName(deps, { userId: incoming.from.id, now });
@@ -192,6 +193,9 @@ async function route(
   if (chosen) return chosen;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;
+  // /usage and the owner's /limits make no model call. Here, after the continuations above, they cancel a pending Edit like any command.
+  const usageReplies = await handleUsageCommand({ db: deps.db, ...usage }, incoming, now);
+  if (usageReplies) return usageReplies;
   const timeZoneQuery = timeZoneCommand(text);
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });

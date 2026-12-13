@@ -12,6 +12,8 @@ import { escapeHtml } from "./view-replies.ts";
 const USAGE_COMMAND = /^\/usage(?:@\w+)?\s*$/i;
 const LIMITS_COMMAND = /^\/limits(?:@\w+)?(?:\s+(.*))?$/is;
 
+const MAX_TABLE_ROWS = 30;
+
 const LIMITS_HELP =
   "🚫 Say what to set:\n• /limits <user> calls <n>\n• /limits <user> usd <amount>\n• /limits <user> default\n• /limits lists them";
 
@@ -158,7 +160,9 @@ function nameOf(user: { telegram_id: string; first_name: string | null; username
 }
 
 /** A `<pre>` table of every User's Day. Names are untrusted text, so they are cut short and escaped. */
-function formatTable(rows: Row[]): string {
+function formatTable(all: Row[]): string {
+  // Telegram caps a message at 4096 characters: the busiest Users first, and a count of the rest.
+  const rows = all.slice(0, MAX_TABLE_ROWS);
   const NAME = 12;
   // By code points, so a name with emoji is never cut in the middle of one.
   const cut = (name: string) => {
@@ -175,7 +179,8 @@ function formatTable(rows: Row[]): string {
   // Padded before escaping, so the columns line up whatever the name holds.
   const line = (name: string, c: string, s: string, d: string) =>
     `${escapeHtml(pad(cut(name)))} ${c.padStart(calls)} ${s.padStart(searches)} ${d.padStart(spend)}`;
-  return [line("User", "calls", "🔎", "$"), ...rows.map((row) => line(row.name, row.calls, row.searches, row.spend))].join("\n");
+  const more = all.length > rows.length ? [`… and ${all.length - rows.length} more`] : [];
+  return [line("User", "calls", "🔎", "$"), ...rows.map((row) => line(row.name, row.calls, row.searches, row.spend)), ...more].join("\n");
 }
 
 type Candidate = { telegram_id: string; first_name: string | null; username: string | null };

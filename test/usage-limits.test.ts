@@ -442,6 +442,33 @@ describe("the owner's /limits", () => {
   });
 });
 
+describe("/usage as a command", () => {
+  it("cancels a pending Edit like any other command, so the next message is a new Meal", async () => {
+    const { bot } = await usageBot();
+    const [meal] = await send(bot, ALICE, "a big mac");
+    await bot.handle({ kind: "button", chat: { type: "private" }, from: { id: ALICE }, data: meal!.buttons![0]![0]!.data }, now);
+
+    await send(bot, ALICE, "/usage");
+    const next = await send(bot, ALICE, "a whopper");
+
+    expect(next[0]!.text).toContain("Logged:");
+    expect(next[0]!.text).toContain("Whopper");
+  });
+
+  it("caps the owner's table so the reply stays under Telegram's limit", async () => {
+    const { bot, db } = await usageBot();
+    for (let id = 1000; id < 1040; id++) {
+      await db.query(`INSERT INTO users (telegram_id, first_name, admitted_at) VALUES ($1, 'U', now())`, [id]);
+      await db.query(`INSERT INTO model_usage (user_id, day, calls) VALUES ($1, '2026-12-04', 1)`, [id]);
+    }
+
+    const [reply] = await send(bot, OWNER, "/usage");
+
+    expect(reply!.text).toContain("… and 10 more");
+    expect(reply!.text.length).toBeLessThan(4096);
+  });
+});
+
 describe("/usage", () => {
   it("shows a User their own Day", async () => {
     const { bot } = await usageBot();

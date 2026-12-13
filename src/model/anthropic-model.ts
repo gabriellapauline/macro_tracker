@@ -91,6 +91,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           budgetUsedUp = true;
           break;
         }
+        // An abort that came before the request was sent ran no search.
+        const abortedBefore = signal?.aborted === true;
         let response: Anthropic.Message;
         try {
           response = await client.messages.create({
@@ -109,7 +111,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           reportUsage(response.usage);
         } catch (error) {
           // Cut off by the timeout, the request may have run its searches without a response to say so: count them as run.
-          if (signal?.aborted) reportModelUsage({ provider: "anthropic", model: MODEL, webSearches: MAX_SEARCHES_PER_REQUEST });
+          if (signal?.aborted && !abortedBefore) reportModelUsage({ provider: "anthropic", model: MODEL, webSearches: MAX_SEARCHES_PER_REQUEST });
           throw error;
         } finally {
           await permit.release();
