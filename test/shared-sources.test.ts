@@ -270,6 +270,20 @@ describe("reporting a shared source", () => {
     expect(rows.length).toBeGreaterThan(0);
   });
 
+  it("does not let a removed source come back when the same facts are found again", async () => {
+    const search = searchAnswering(facts());
+    const { bot } = await setup({ search });
+    const alices = await logBigMac(bot, ALICE);
+    await bot.handle(buttonTap(ALICE, reportTap(alices)), hoursLater(1));
+    await bot.handle(privateText(OWNER, "/sources remove 1"), hoursLater(2));
+
+    const bobs = await logBigMac(bot, BOB, hoursLater(3));
+    const carols = await logBigMac(bot, CAROL, hoursLater(4));
+
+    expect(bobs.text).toContain("(estimate)");
+    expect(carols.text).toContain("(estimate)");
+  });
+
   it("keeps a kept source from being reported again, and tells the reporter", async () => {
     const { bot } = await setup({ labels: { "": label() } });
     await bot.handle(privatePhoto(ALICE, photo), NOW);

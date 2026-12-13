@@ -1,7 +1,7 @@
 import type { Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
-import { findUnconfirmedSources, type OfficialSource, saveOfficialSource, shareSources, type StoredKind } from "./knowledge-store.ts";
+import { findRemovedSources, findUnconfirmedSources, type OfficialSource, saveOfficialSource, shareSources, type StoredKind } from "./knowledge-store.ts";
 import { claimOwnerNotice, releaseOwnerNotice } from "./model-usage-store.ts";
 import { caloriesFromMacros } from "./nutrition.ts";
 import { formatDay } from "./replies.ts";
@@ -32,6 +32,9 @@ export async function contributeSource(
   source: Omit<Contribution, "contributedBy" | "shared">,
   contributor: { userId: number; credible: boolean },
 ): Promise<OfficialSource | null> {
+  // Facts the owner already removed don't come back as a new source.
+  const removed = await findRemovedSources(db, source.foodName, CONTRIBUTED_KINDS);
+  if (removed.some((other) => agree(other, source))) return null;
   const waiting = contributor.credible
     ? []
     : (await findUnconfirmedSources(db, source.foodName, CONTRIBUTED_KINDS, contributor.userId)).filter((other) => agree(other, source));
