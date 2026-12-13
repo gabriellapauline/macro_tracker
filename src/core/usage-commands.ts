@@ -129,7 +129,7 @@ async function everyonesDay(db: Queryable, defaults: UsageLimits, now: Date): Pr
   }>(
     `SELECT u.telegram_id, u.first_name, u.username, u.time_zone, u.calls_limit, u.anthropic_limit_micros, mu.day::text AS day, mu.calls
      FROM model_usage mu JOIN users u ON u.telegram_id = mu.user_id
-     WHERE mu.day BETWEEN $1::date AND $2::date ORDER BY mu.calls DESC, u.telegram_id`,
+     WHERE mu.day BETWEEN $1::date AND $2::date AND mu.calls > 0 ORDER BY mu.calls DESC, u.telegram_id`,
     [from, to],
   );
   const current = rows.filter((row) => row.day === dayOf(now, row.time_zone ?? DEFAULT_TIME_ZONE));
@@ -160,7 +160,12 @@ function nameOf(user: { telegram_id: string; first_name: string | null; username
 /** A `<pre>` table of every User's Day. Names are untrusted text, so they are cut short and escaped. */
 function formatTable(rows: Row[]): string {
   const NAME = 12;
-  const cut = (name: string) => (name.length > NAME ? `${name.slice(0, NAME - 1)}…` : name);
+  // By code points, so a name with emoji is never cut in the middle of one.
+  const cut = (name: string) => {
+    const chars = Array.from(name);
+    return chars.length > NAME ? `${chars.slice(0, NAME - 1).join("")}…` : name;
+  };
+  const pad = (name: string) => name + " ".repeat(Math.max(0, NAME - Array.from(name).length));
   const width = (pick: (row: Row) => string, heading: string) => Math.max(heading.length, ...rows.map((row) => pick(row).length));
   const [calls, searches, spend] = [
     width((r) => r.calls, "calls"),
@@ -169,7 +174,7 @@ function formatTable(rows: Row[]): string {
   ];
   // Padded before escaping, so the columns line up whatever the name holds.
   const line = (name: string, c: string, s: string, d: string) =>
-    `${escapeHtml(cut(name).padEnd(NAME))} ${c.padStart(calls)} ${s.padStart(searches)} ${d.padStart(spend)}`;
+    `${escapeHtml(pad(cut(name)))} ${c.padStart(calls)} ${s.padStart(searches)} ${d.padStart(spend)}`;
   return [line("User", "calls", "🔎", "$"), ...rows.map((row) => line(row.name, row.calls, row.searches, row.spend))].join("\n");
 }
 
