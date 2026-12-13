@@ -234,7 +234,8 @@ describe("a User's daily Anthropic budget", () => {
     const replies = await send(bot, ALICE, "all three");
 
     expect(requests.create).toBe(2);
-    expect(replies.at(-1)).toEqual({ text: SEARCH_BUDGET_NOTE });
+    // The third wasn't refused for spending: nothing is announced, and tomorrow's notice isn't used up
+    expect(replies).toHaveLength(1);
     expect(replies[0]!.text).toContain("Logged:");
   });
 

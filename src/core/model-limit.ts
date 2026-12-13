@@ -347,21 +347,23 @@ class CallRecorder {
         userSpendMicros(shared.db, { userId: call.userId, day: call.day }),
         totalSpendMicros(shared.db, call.utcDay),
       ]);
-      const refuse = (scope: "user" | "total") => {
-        // A request that continues a lookup already under way isn't a skipped search: the lookup goes on with what it has.
-        if (!request.continuation) {
-          this.skippedSearch = true;
-          this.message.skipped ??= { scope, userId: call.userId, day: call.day };
-        }
+      // `real` is a refusal on money already spent. One caused only by searches in flight (a Meal's lookups run
+      // together) is temporary, so it skips the search but isn't announced: the budget isn't used up.
+      const refuse = (scope: "user" | "total", real: boolean) => {
+        if (request.continuation) return; // a lookup already under way goes on with what it has
+        this.skippedSearch = true;
+        if (real) this.message.skipped ??= { scope, userId: call.userId, day: call.day };
       };
       if (userSpent + others.user + worst > call.usdLimitMicros) {
-        refuse("user");
+        refuse("user", userSpent + worst > call.usdLimitMicros);
         await release();
         return null;
       }
       if (totalSpent + others.total + worst > shared.limits.usdPerDayTotalMicros) {
-        refuse("total");
+        const real = totalSpent + worst > shared.limits.usdPerDayTotalMicros;
+        refuse("total", real);
         await release();
+        if (!real) return null;
         await tellOwnerOnce(shared, call.utcDay, {
           kind: "anthropic_usd_total",
           text: anthropicBudgetReachedNotice(shared.limits.usdPerDayTotalMicros),

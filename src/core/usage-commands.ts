@@ -226,6 +226,7 @@ async function handleLimits(deps: { db: Db; limits: UsageLimits }, args: string)
   if (tokens.length >= 2 && /^default$/i.test(last)) {
     set = { kind: "default" };
     query = tokens.slice(0, -1).join(" ");
+    if (/^(calls|usd)$/i.test(tokens.at(-2)!)) return { text: LIMITS_HELP };
   } else if (tokens.length >= 3 && /^(calls|usd)$/i.test(tokens.at(-2)!)) {
     query = tokens.slice(0, -2).join(" ");
     if (/^calls$/i.test(tokens.at(-2)!)) {
@@ -272,7 +273,7 @@ async function listLimits(db: Queryable, defaults: UsageLimits): Promise<Reply> 
     `SELECT telegram_id, first_name, username, calls_limit, anthropic_limit_micros FROM users
      WHERE calls_limit IS NOT NULL OR anthropic_limit_micros IS NOT NULL ORDER BY telegram_id`,
   );
-  const lines = rows.map((row) => {
+  const lines = rows.slice(0, MAX_TABLE_ROWS).map((row) => {
     const parts = [
       row.calls_limit === null ? null : `🤖 ${row.calls_limit}`,
       row.anthropic_limit_micros === null ? null : `💵 ${formatUsd(Number(row.anthropic_limit_micros))}`,
@@ -289,7 +290,9 @@ async function listLimits(db: Queryable, defaults: UsageLimits): Promise<Reply> 
       `• 🤖 calls ${defaults.callsPerDayTotal} (MODEL_CALLS_PER_DAY_TOTAL)`,
       `• 💵 ${formatUsd(defaults.usdPerDayTotalMicros)} of Anthropic (ANTHROPIC_USD_PER_DAY_TOTAL)`,
       "",
-      lines.length === 0 ? "No overrides." : `✏️ Overrides\n${lines.join("\n")}`,
+      lines.length === 0
+        ? "No overrides."
+        : `✏️ Overrides\n${[...lines, ...(rows.length > lines.length ? [`… and ${rows.length - lines.length} more`] : [])].join("\n")}`,
       "",
       "Set with /limits &lt;user&gt; calls &lt;n&gt;, /limits &lt;user&gt; usd &lt;amount&gt; or /limits &lt;user&gt; default",
     ].join("\n"),
