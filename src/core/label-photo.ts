@@ -4,11 +4,12 @@ import { nameWords } from "./food-names.ts";
 import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
 import { isPlausible, logFoodEntries } from "./log-food-entries.ts";
 import { ModelLimitReached } from "./model-limit.ts";
-import { type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
+import type { OfficialSource } from "./knowledge-store.ts";
+import { contributeSource, reportButtons } from "./shared-sources.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros, MAX_MACRO_GRAMS, type Macros } from "./nutrition.ts";
-import { foodNames } from "./official-sources.ts";
+import { foodNames, isCredible, onlyYou } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import { editButton, withDayTotal } from "./edit-food-entry.ts";
 import { clearPendingEdit, findFoodEntry, replaceFoodEntry, type StoredFoodEntry } from "./edit-store.ts";
@@ -109,7 +110,7 @@ async function readLabel(model: ModelPort, input: { image: MealImage; text: stri
  * message is handled as usual.
  */
 export async function continueLabel(
-  deps: { db: Db },
+  deps: { db: Db; model: ModelPort },
   message: { userId: number; text: string; now: Date },
 ): Promise<Reply[] | null> {
   const { db } = deps;
@@ -187,14 +188,17 @@ export async function skipLabelName(deps: { db: Db }, request: { userId: number;
 
 /** Stores the label under `name` as a shared Official Source and logs a Food Entry backed by it. */
 async function logLabel(
-  deps: { db: Db },
+  deps: { db: Db; model: ModelPort },
   label: { userId: number; reading: LabelReading; name: string; daysAgo: number; now: Date; correcting?: StoredFoodEntry },
 ): Promise<Reply[]> {
   const { db } = deps;
   const { reading, name } = label;
   const facts = normalizeLabel(reading);
   const names = reading.brand && reading.product ? foodNames(reading.brand, reading.product) : { foodName: name, product: name };
-  const source = await saveOfficialSource(db, {
+  // Shared with every User only if its Calories are credible against the model's Estimate for this Food,
+  // or a second User's label agrees (shared-sources.ts); until then it is this User's alone.
+  const credible = await isCredibleLabel(deps.model, name, facts);
+  const source = await contributeSource(db, {
     kind: "label_photo",
     ...names,
     serving: facts.serving,
@@ -206,12 +210,12 @@ async function logLabel(
     calories: facts.calories,
     url: null,
     retrievedAt: label.now,
-  });
+  }, { userId: label.userId, credible });
   // Only a name with no words to match on gets here; the label then applies to this Food Entry only.
   const entry: FoodEntry = source
     ? {
         ...labelEntry(reading, source.foodName),
-        officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt },
+        officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt, ...onlyYou(source) },
       }
     : { ...labelEntry(reading, name), labelPhotoAt: label.now };
   if (label.correcting) return fixFoodEntry(deps, { userId: label.userId, now: label.now }, label.correcting, entry);
@@ -259,7 +263,30 @@ async function fixFoodEntry(
   if (!(await replaceFoodEntry(deps.db, request.userId, tapped.id, fixed))) return [{ text: FOOD_ENTRY_NOT_FOUND }];
   const { timeZone } = await ensureUser(deps.db, request.userId);
   const [reply] = await withDayTotal(deps.db, request, tapped.day, labelFixed(foodEntryLine(fixed, timeZone), fixed.officialSource !== undefined));
-  return [{ ...reply!, buttons: [[editButton({ id: tapped.id, name: fixed.name })]] }];
+  return [{ ...reply!, buttons: [[editButton({ id: tapped.id, name: fixed.name }), ...reportButtons(fixed.officialSource)]] }];
+}
+
+/**
+ * Whether the label's Calories are credible against the model's own Estimate for the Food (the tolerance of
+ * `isCredible`), compared per serving, or per 100 g when the label has no serving size and the Estimate a weight.
+ * A failed or unusable Estimate is not credible: the label then waits for a second User.
+ */
+async function isCredibleLabel(model: ModelPort, name: string, facts: LabelFacts): Promise<boolean> {
+  let reading;
+  try {
+    reading = await model.splitMeal({ text: name });
+  } catch (error) {
+    console.error(`Estimating ${name} to check its label failed`, error);
+    return false;
+  }
+  const estimate = reading.kind === "meal" ? reading.foodEntries[0] : undefined;
+  if (!estimate) return false;
+  const total = estimate.calories ?? caloriesFromMacros(estimate);
+  const servings = typeof estimate.servings === "number" && Number.isFinite(estimate.servings) && estimate.servings > 0 ? estimate.servings : 1;
+  const calories = facts.calories ?? caloriesFromMacros(facts);
+  if (facts.basis === "serving") return isCredible(calories, total / servings);
+  const grams = estimate.grams;
+  return typeof grams === "number" && Number.isFinite(grams) && grams > 0 && isCredible(calories, (total / grams) * 100);
 }
 
 /** A label's Nutrition Facts as they are stored: per serving whenever the serving's weight is known. */

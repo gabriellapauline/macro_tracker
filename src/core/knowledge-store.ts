@@ -38,6 +38,12 @@ export type OfficialSource = Macros & {
   nearMatch: boolean;
   /** A government database's common portion of the Food, e.g. 1 large = 50 g (the weight of one); null when it has none. */
   portion: { grams: number; label: string } | null;
+  /** The User whose label photo or web search added it; null for a government database and for sources from before this was recorded. */
+  contributedBy: number | null;
+  /** Whether other Users may use it. A source that isn't shared is used only by its contributor (docs/security.md). */
+  shared: boolean;
+  /** The owner's review: 'reported' sources wait for it; 'removed' ones are used by no one. */
+  review: "none" | "reported" | "kept" | "removed";
 };
 
 export type StoredKind = Exclude<SourceKind, "correction">;
@@ -64,9 +70,12 @@ type Row = {
   near_match: boolean;
   portion_grams: string | null;
   portion_label: string | null;
+  contributed_by: string | null;
+  shared: boolean;
+  review: OfficialSource["review"];
 };
 
-const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at, entry_name, near_match, portion_grams, portion_label`;
+const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at, entry_name, near_match, portion_grams, portion_label, contributed_by, shared, review`;
 
 /**
  * The stored Official Source for the Food called `name`,
@@ -83,9 +92,51 @@ export async function findOfficialSource(
    * government database facts per 100 g, so a caller wants one or the other.
    */
   kinds: readonly StoredKind[] = ["brand"],
+  /**
+   * The User looking. Sources that aren't shared are for their contributor alone, so
+   * without a viewer only shared ones match. A removed source never matches.
+   */
+  viewer?: number,
 ): Promise<OfficialSource | null> {
+  const matches = await matchingSources(db, name, kinds, `s.review <> 'removed' AND (s.shared OR s.contributed_by = $5::bigint)`, viewer ?? null);
+  // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
+  return preferredSource(matches.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
+}
+
+/**
+ * Sources for the Food `name` that wait for a second User to agree: not shared, not reported or removed,
+ * and contributed by someone other than `contributor`.
+ */
+export async function findUnconfirmedSources(
+  db: Queryable,
+  name: string,
+  kinds: readonly StoredKind[],
+  contributor: number,
+): Promise<OfficialSource[]> {
+  return matchingSources(db, name, kinds, `NOT s.shared AND s.review = 'none' AND s.contributed_by <> $5::bigint`, contributor);
+}
+
+/** Makes sources shared, e.g. once a second User's contribution agrees with them. */
+export async function shareSources(db: Queryable, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db.query(`UPDATE official_sources SET shared = true WHERE id = ANY($1::bigint[]) AND review = 'none'`, [[...ids]]);
+}
+
+/**
+ * The stored sources for the Food called `name`, newest first, matched against its full name or its name
+ * without the brand ("Big Mac" for "McDonald's Big Mac"), tolerating typos but not a different word (see
+ * food-names.ts). Postgres finds the most similar names with as many words by trigram similarity; each is
+ * then checked word by word. `condition` filters the rows; its $5 is `who`.
+ */
+async function matchingSources(
+  db: Queryable,
+  name: string,
+  kinds: readonly StoredKind[],
+  condition: string,
+  who: number | null,
+): Promise<OfficialSource[]> {
   const words = nameWords(name);
-  if (words.length === 0) return null;
+  if (words.length === 0) return [];
   const { rows } = await db.query<Row>(
     `WITH scored AS (
        SELECT s.*,
@@ -94,21 +145,19 @@ export async function findOfficialSource(
                 CASE WHEN cardinality(string_to_array(s.product_key, ' ')) = $2 THEN similarity(s.product_key, $1) ELSE 0 END
               ) AS score
          FROM official_sources s
-        WHERE s.kind = ANY($4::text[]) AND (s.name_key % $1 OR s.product_key % $1)
+        WHERE s.kind = ANY($4::text[]) AND (s.name_key % $1 OR s.product_key % $1) AND ${condition}
      )
      SELECT ${COLUMNS} FROM scored
       WHERE score > 0
       ORDER BY score DESC, retrieved_at DESC, id DESC
       LIMIT $3`,
-    [words.join(" "), words.length, CANDIDATES, [...kinds]],
+    [words.join(" "), words.length, CANDIDATES, [...kinds], who],
   );
-  // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
   // Newest id first, so of two sources equal in every way the later stored wins.
-  const matches = rows
+  return rows
     .filter((row) => isSameName(name, row))
     .map(fromRow)
     .sort((a, b) => Number(b.id) - Number(a.id));
-  return preferredSource(matches.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
 }
 
 /**
@@ -134,16 +183,16 @@ export async function saveOfficialSource(
    * `kind` is "brand" unless given: a label photo is stored as "label_photo", a government database's
    * facts as "hpb" or "usda". `basis` is "serving" and `servingSize` null unless given.
    */
-  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion"> &
-    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion">>,
+  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion" | "contributedBy" | "shared" | "review"> &
+    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion" | "contributedBy" | "shared">>,
 ): Promise<OfficialSource | null> {
   const nameKey = nameWords(source.foodName).join(" ");
   if (nameKey === "") return null;
   const { rows } = await db.query<Row>(
     `INSERT INTO official_sources
        (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at,
-        basis, serving_size, serving_unit, entry_name, near_match, portion_grams, portion_label)
-     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16, $17, $18, $19)
+        basis, serving_size, serving_unit, entry_name, near_match, portion_grams, portion_label, contributed_by, shared)
+     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16, $17, $18, $19, $20, $21)
      RETURNING ${COLUMNS}`,
     [
       source.foodName,
@@ -165,6 +214,8 @@ export async function saveOfficialSource(
       source.nearMatch ?? false,
       source.portion?.grams ?? null,
       source.portion?.label ?? null,
+      source.contributedBy ?? null,
+      source.shared ?? true,
     ],
   );
   return fromRow(rows[0]!);
@@ -188,5 +239,8 @@ function fromRow(row: Row): OfficialSource {
     entryName: row.entry_name,
     nearMatch: row.near_match,
     portion: row.portion_grams === null ? null : { grams: Number(row.portion_grams), label: row.portion_label ?? "" },
+    contributedBy: row.contributed_by === null ? null : Number(row.contributed_by),
+    shared: row.shared,
+    review: row.review,
   };
 }

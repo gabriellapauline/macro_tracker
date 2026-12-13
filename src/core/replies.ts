@@ -64,7 +64,14 @@ function labelPhotoCitation(entry: FoodEntry, timeZone: string): string | null {
   const photoDate = entry.officialSource?.kind === "label_photo" ? entry.officialSource.retrievedAt : entry.labelPhotoAt;
   if (!photoDate) return null;
   const serving = entry.servingSize ? ` · 1 serving = ${entry.servingSize.amount} ${entry.servingSize.unit}` : "";
-  return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}`;
+  return `🏷️ label photo, ${formatDay(dayOf(photoDate, timeZone))}${serving}${onlyYouNote(entry)}`;
+}
+
+/** " · 🔒 only you, until confirmed" for a source that only its contributor may use, else "". */
+function onlyYouNote(entry: FoodEntry): string {
+  const state = entry.officialSource?.onlyYou;
+  if (!state) return "";
+  return state === "reported" ? " · 🔒 only you, until the owner reviews it" : " · 🔒 only you, until confirmed";
 }
 
 /** ➕ A forgotten Food added to the Meal by an Edit: its Macros, Calories and where they come from. */
@@ -79,7 +86,7 @@ function provenance(entry: FoodEntry, timeZone: string): string {
   if (!entry.officialSource) return "estimate";
   // Only https links are shown; an older source with any other kind of link keeps its place but not its link.
   const link = safeUrl(entry.officialSource.url);
-  return link ? `source: ${link}` : "source: Official Source (link not shown)";
+  return `${link ? `source: ${link}` : "source: Official Source (link not shown)"}${onlyYouNote(entry)}`;
 }
 
 export function dayTotalLine(total: Nutrition, pastDay?: PastDay): string {
@@ -352,7 +359,7 @@ function answerSource(entry: FoodEntry, timeZone: string): string {
   if (correction) return `📎 Source: ${correction}`;
   if (!entry.officialSource) return "🤔 Estimate, no Official Source found";
   const link = safeUrl(entry.officialSource.url);
-  return link ? `📎 Source: ${link}` : "📎 Source: Official Source (link not shown)";
+  return `${link ? `📎 Source: ${link}` : "📎 Source: Official Source (link not shown)"}${onlyYouNote(entry)}`;
 }
 
 /** Whole grams, or one decimal for small amounts such as 0.4 g. */

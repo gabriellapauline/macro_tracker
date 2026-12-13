@@ -11,6 +11,7 @@ import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { untrustedModel } from "./untrusted-model.ts";
 import { gateByInvite } from "./invites.ts";
+import { isReportButton, ownerSources, reportSource } from "./shared-sources.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
@@ -117,6 +118,14 @@ export function createBotCore(deps: {
       if (deps.ownerTelegramId !== undefined) {
         const gated = await gateByInvite({ db: deps.db, ownerTelegramId: deps.ownerTelegramId }, incoming, now);
         if (gated) return gated;
+      }
+      // Shared Official Sources (#56): a User's report, and the owner's review. Neither calls a model.
+      if (incoming.kind === "button" && isReportButton(incoming.data)) {
+        return reportSource({ db: deps.db, notifyOwner: deps.notifyOwner }, { userId: incoming.from.id, data: incoming.data, now });
+      }
+      if (incoming.kind === "text" && incoming.from.id === deps.ownerTelegramId) {
+        const sources = await ownerSources(deps.db, incoming.text);
+        if (sources) return [sources];
       }
       // Every model call a flow makes for this User counts against their daily limit.
       return modelLimit.run({ userId: incoming.from.id, now }, (counted) =>

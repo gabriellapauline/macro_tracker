@@ -56,25 +56,23 @@ describe("the sanitizer", () => {
 });
 
 describe("Official Source search results are untrusted", () => {
-  it("keeps a Big Mac an Estimate when the search says 0 kcal", async () => {
+  it("uses a 0 kcal Big Mac for the User who searched only, and says so", async () => {
     const search = fakeOfficialFacts({ "McDonald's Big Mac": facts({ protein: 0, carbohydrate: 0, fat: 0, calories: 0 }) });
     const bot = await createTestBot({ "a big mac": [bigMac()] }, { officialFacts: search });
 
     const [reply] = await bot.handle(privateText(1, "a big mac"), now);
 
-    expect(reply!.text).toContain("McDonald's Big Mac (1 burger): 26p 45c 28f · 563 kcal (estimate)");
-    expect(reply!.text).not.toContain("source:");
+    expect(reply!.text).toContain("0 kcal (source: https://www.mcdonalds.com.sg/nutrition/big-mac · 🔒 only you, until confirmed)");
   });
 
-  it("does not store the rejected facts for other Users", async () => {
+  it("doesn't reuse the rejected facts for another User, whose own search runs", async () => {
     const search = fakeOfficialFacts({ "McDonald's Big Mac": facts({ calories: 5, protein: 0, carbohydrate: 1, fat: 0 }) });
     const bot = await createTestBot({ "a big mac": [bigMac()] }, { officialFacts: search });
     await bot.handle(privateText(1, "a big mac"), now);
 
-    const [other] = await bot.handle(privateText(2, "a big mac"), now);
+    await bot.handle(privateText(2, "a big mac"), now);
 
     expect(search.searches).toHaveLength(2);
-    expect(other!.text).toContain("(estimate)");
   });
 
   it("refuses Macros beyond the plausibility caps", async () => {

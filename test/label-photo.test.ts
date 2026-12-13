@@ -33,9 +33,18 @@ const barEstimate = (name: string) => ({
   servings: 1,
 });
 
+/** What the model estimates for the Foods the labels below are named after: close enough that a label is credible. */
+const labelEstimates = {
+  ...Object.fromEntries(
+    ["Quest Chocolate Chip Cookie Dough Protein Bar", "Quest Protein Bar", "Quest protein bar"].map((name) => [name, [barEstimate(name)]]),
+  ),
+  "Oat Crunch Bar": [{ ...barEstimate("Oat Crunch Bar"), calories: 300, grams: 100 }],
+  "Pure Juice": [{ ...barEstimate("Pure Juice"), calories: 800 }],
+};
+
 describe("label photos", () => {
   it("stores a readable label with a known name as a shared Official Source and cites the photo and its date", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": questBar });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": questBar });
     const bot = await createTestBot({}, model);
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
@@ -48,7 +57,7 @@ describe("label photos", () => {
           "",
           "Day total: 21p 22c 8f · 200 kcal",
         ].join("\n"),
-        buttons: [[{ text: "Edit Quest Chocolate Chip Cookie Dough Protein Bar", data: "edit:1" }]],
+        buttons: [[{ text: "Edit Quest Chocolate Chip Cookie Dough Protein Bar", data: "edit:1" }, { text: "🚩 wrong", data: "rs:1" }]],
       },
     ]);
     expect(model.labelReads).toEqual([{ text: "", image: photo }]);
@@ -57,7 +66,7 @@ describe("label photos", () => {
   it("reuses the stored label for any User, without a search, still citing the photo's date", async () => {
     const search = fakeOfficialFacts({});
     const model = scriptedModel(
-      { "a quest bar": [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] },
+      { ...labelEstimates, "a quest bar": [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] },
       {},
       search,
       { "": questBar },
@@ -75,7 +84,7 @@ describe("label photos", () => {
   });
 
   it("uses the caption as a hint and the User's time zone for the date", async () => {
-    const model = scriptedModel({}, {}, undefined, { "my bar": questBar });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "my bar": questBar });
     const bot = await createTestBot({}, model);
     await bot.handle(privateText(111, "/timezone Los Angeles"), now);
 
@@ -86,7 +95,7 @@ describe("label photos", () => {
   });
 
   it("asks for the name when the label doesn't show it, then stores the label under that name", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
 
     const asked = await bot.handle(privatePhoto(111, photo), now);
@@ -112,14 +121,14 @@ describe("label photos", () => {
         "Day total: 21p 22c 8f · 200 kcal",
       ].join("\n"),
     );
-    expect(replies[0]!.buttons).toEqual([[{ text: "Edit Quest protein bar", data: "edit:1" }]]);
-    // The name was the answer, not a Meal to log.
-    expect(model.calls).toEqual([]);
+    expect(replies[0]!.buttons).toEqual([[{ text: "Edit Quest protein bar", data: "edit:1" }, { text: "🚩 wrong", data: "rs:1" }]]);
+    // The name was the answer, not a Meal to log; the only model call checked the label against the Food's Estimate.
+    expect(model.calls).toEqual([{ text: "Quest protein bar" }]);
   });
 
   it("stores the label under the name the User gave, for other Users' Food Entries", async () => {
     const search = fakeOfficialFacts({});
-    const model = scriptedModel({ "quest protein bar": [barEstimate("Quest Protein Bar")] }, {}, search, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates, "quest protein bar": [barEstimate("Quest Protein Bar")] }, {}, search, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
     await bot.handle(privateText(111, "Quest Protein Bar"), now);
@@ -132,7 +141,7 @@ describe("label photos", () => {
 
   it("applies a label the User won't name to that Food Entry only, and doesn't store it", async () => {
     const search = fakeOfficialFacts({ "Mystery Bar": null });
-    const model = scriptedModel({ "mystery bar": [barEstimate("Mystery Bar")] }, {}, search, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates, "mystery bar": [barEstimate("Mystery Bar")] }, {}, search, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
 
@@ -154,7 +163,7 @@ describe("label photos", () => {
   });
 
   it("also takes a typed refusal to name the product", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
 
@@ -164,7 +173,7 @@ describe("label photos", () => {
   });
 
   it("logs the label once even if the skip button is tapped twice", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
 
@@ -176,7 +185,7 @@ describe("label photos", () => {
 
   it("drops a label waiting for a name when the User sends a command or the wait has expired", async () => {
     const eggs = [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 1, fat: 10, calories: 140 }];
-    const model = scriptedModel({ "2 eggs": eggs }, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates, "2 eggs": eggs }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
     await bot.handle(privateText(111, "/timezone Singapore"), now);
@@ -192,7 +201,7 @@ describe("label photos", () => {
 
   it("treats a message starting with a quantity as a new Meal, not as the product's name", async () => {
     const eggs = [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 1, fat: 10, calories: 140 }];
-    const model = scriptedModel({ "2 eggs and toast": eggs }, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates, "2 eggs and toast": eggs }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
 
@@ -203,7 +212,7 @@ describe("label photos", () => {
   });
 
   it("takes a name that starts with a number, like 5 Hour Energy", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
 
@@ -215,7 +224,7 @@ describe("label photos", () => {
 
   it("treats a label with nothing on it as a food photo", async () => {
     const blank = { ...questBar, protein: 0, carbohydrate: 0, fat: 0, calories: null };
-    const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] }, {}, undefined, { "": blank });
+    const model = scriptedModel({ ...labelEstimates, "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] }, {}, undefined, { "": blank });
     const bot = await createTestBot({}, model);
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
@@ -225,7 +234,7 @@ describe("label photos", () => {
 
   it("logs a zero-calorie label like Coke Zero as a label", async () => {
     const zero = { ...questBar, brand: "Coca-Cola", product: "Zero Sugar", serving: "1 can (330 ml)", protein: 0, carbohydrate: 0, fat: 0, calories: 0 };
-    const model = scriptedModel({}, {}, undefined, { "": zero });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": zero });
     const bot = await createTestBot({}, model);
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
@@ -247,7 +256,7 @@ describe("label photos", () => {
   });
 
   it("logs a food photo as before when the photo isn't a label", async () => {
-    const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
+    const model = scriptedModel({ ...labelEstimates, "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
     const bot = await createTestBot({}, model);
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
@@ -256,7 +265,7 @@ describe("label photos", () => {
   });
 
   it("still logs a food photo when reading it as a label fails", async () => {
-    const model = scriptedModel({ "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
+    const model = scriptedModel({ ...labelEstimates, "": [{ name: "Egg", quantity: "1", protein: 6, carbohydrate: 0, fat: 5, calories: 70 }] });
     model.readLabel = async () => {
       throw new Error("malformed output");
     };
@@ -269,7 +278,7 @@ describe("label photos", () => {
 
   it("drops a label waiting for a name when the User sends another photo", async () => {
     const eggs = [{ name: "Egg", quantity: "2", protein: 12, carbohydrate: 1, fat: 10, calories: 140 }];
-    const model = scriptedModel({ "2 eggs": eggs }, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates, "2 eggs": eggs }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
     await bot.handle(privatePhoto(111, photo, "2 eggs"), now); // food, not a label
@@ -281,7 +290,7 @@ describe("label photos", () => {
   });
 
   it("ignores the skip button of a question that has expired", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": unnamed });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": unnamed });
     const bot = await createTestBot({}, model);
     await bot.handle(privatePhoto(111, photo), now);
 
@@ -291,7 +300,7 @@ describe("label photos", () => {
   });
 
   it("refuses a label with impossible numbers", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": { ...questBar, protein: -3 } });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": { ...questBar, protein: -3 } });
     const bot = await createTestBot({}, model);
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
@@ -300,7 +309,7 @@ describe("label photos", () => {
   });
 
   it("works out Calories as 4/4/9 when the label gives none", async () => {
-    const model = scriptedModel({}, {}, undefined, { "": { ...questBar, calories: null } });
+    const model = scriptedModel({ ...labelEstimates }, {}, undefined, { "": { ...questBar, calories: null } });
     const bot = await createTestBot({}, model);
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
@@ -325,7 +334,7 @@ describe("label photos", () => {
     const noSize: LabelReading = { ...per100, servingSize: null };
 
     it("logs a per 100 g label with a serving size as one serving, and shows the serving", async () => {
-      const bot = await createTestBot({}, scriptedModel({}, {}, undefined, { "": per100 }));
+      const bot = await createTestBot({}, scriptedModel({ ...labelEstimates }, {}, undefined, { "": per100 }));
 
       const replies = await bot.handle(privatePhoto(111, photo), now);
 
@@ -334,7 +343,7 @@ describe("label photos", () => {
 
     it("scales '2 bars' for another User by servings of the label's serving size, never by 100 g", async () => {
       const search = fakeOfficialFacts({});
-      const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, search, { "": per100 });
+      const model = scriptedModel({ ...labelEstimates, "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, search, { "": per100 });
       const bot = await createTestBot({}, model);
       await bot.handle(privatePhoto(111, photo), now);
 
@@ -344,7 +353,7 @@ describe("label photos", () => {
     });
 
     it("scales an explicit weight by the serving size", async () => {
-      const model = scriptedModel({ "60g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "60 g", grams: 60 }] }, {}, fakeOfficialFacts({}), { "": per100 });
+      const model = scriptedModel({ ...labelEstimates, "60g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "60 g", grams: 60 }] }, {}, fakeOfficialFacts({}), { "": per100 });
       const bot = await createTestBot({}, model);
       await bot.handle(privatePhoto(111, photo), now);
 
@@ -354,7 +363,7 @@ describe("label photos", () => {
     });
 
     it("keeps '2 bars' an Estimate that says why when the per 100 g label has no serving size", async () => {
-      const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, fakeOfficialFacts({}), { "": noSize });
+      const model = scriptedModel({ ...labelEstimates, "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, fakeOfficialFacts({}), { "": noSize });
       const bot = await createTestBot({}, model);
       const own = await bot.handle(privatePhoto(111, photo), now);
       expect(own[0]!.text).toContain("• Oat Crunch Bar (100 g): 10p 50c 20f · 400 kcal (🏷️ label photo, Fri 4 Dec, 🏷️ no serving size on the label, so I logged 100 g. Tap Edit to change the amount)");
@@ -367,7 +376,7 @@ describe("label photos", () => {
     it("doesn't divide a weight in grams by a serving size in ml, and counts servings instead", async () => {
       const juice: LabelReading = { ...per100, brand: "Pure", product: "Juice", serving: "100 ml", servingSize: 250, servingUnit: "ml" };
       const model = scriptedModel(
-        { "300g pure juice": [{ ...barEstimate("Pure Juice"), quantity: "1 bottle", grams: 300, servings: 1 }] },
+        { ...labelEstimates, "300g pure juice": [{ ...barEstimate("Pure Juice"), quantity: "1 bottle", grams: 300, servings: 1 }] },
         {},
         fakeOfficialFacts({}),
         { "": juice },
@@ -384,7 +393,7 @@ describe("label photos", () => {
       const search = fakeOfficialFacts({
         "Oat Crunch Bar": { brand: "Oat", product: "Crunch Bar", serving: "1 bar (40 g)", protein: 5, carbohydrate: 20, fat: 8, calories: 170, url: "https://oat.example/crunch" },
       });
-      const model = scriptedModel({ "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, search, { "": noSize });
+      const model = scriptedModel({ ...labelEstimates, "2 oat crunch bars": [{ ...barEstimate("Oat Crunch Bar"), quantity: "2 bars", servings: 2 }] }, {}, search, { "": noSize });
       const bot = await createTestBot({}, model);
       await bot.handle(privatePhoto(111, photo), now);
 
@@ -395,7 +404,7 @@ describe("label photos", () => {
     });
 
     it("treats a question typed while a label waits for a name as a new message, not a name", async () => {
-      const model = scriptedModel({ "how much protein is in tofu?": { question: [barEstimate("Tofu")] } }, {}, undefined, { "": unnamed });
+      const model = scriptedModel({ ...labelEstimates, "how much protein is in tofu?": { question: [barEstimate("Tofu")] } }, {}, undefined, { "": unnamed });
       const bot = await createTestBot({}, model);
       await bot.handle(privatePhoto(111, photo), now);
 
@@ -405,7 +414,7 @@ describe("label photos", () => {
     });
 
     it("scales an explicit weight by 100 g when the per 100 g label has no serving size", async () => {
-      const model = scriptedModel({ "80g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "80 g", grams: 80 }] }, {}, fakeOfficialFacts({}), { "": noSize });
+      const model = scriptedModel({ ...labelEstimates, "80g oat crunch bar": [{ ...barEstimate("Oat Crunch Bar"), quantity: "80 g", grams: 80 }] }, {}, fakeOfficialFacts({}), { "": noSize });
       const bot = await createTestBot({}, model);
       await bot.handle(privatePhoto(111, photo), now);
 
@@ -443,7 +452,7 @@ describe("label photos", () => {
           url: "https://quest.example/cookie-dough",
         },
       });
-      const model = scriptedModel({ "quest bar": [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] }, {}, search, { "": questBar });
+      const model = scriptedModel({ ...labelEstimates, "quest bar": [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] }, {}, search, { "": questBar });
       const bot = await createTestBot({}, model);
       await bot.handle(privatePhoto(111, photo), new Date("2026-01-04T05:00:00Z"));
       const fresh = await bot.handle(privateText(222, "quest bar"), now);
@@ -454,7 +463,7 @@ describe("label photos", () => {
 
     it("cites a label photo in an answer to a question, and when the answer is logged later", async () => {
       const model = scriptedModel(
-        { "protein in a quest bar?": { question: [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] } },
+        { ...labelEstimates, "protein in a quest bar?": { question: [barEstimate("Quest Chocolate Chip Cookie Dough Protein Bar")] } },
         {},
         fakeOfficialFacts({}),
         { "": questBar },
