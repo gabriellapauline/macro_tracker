@@ -111,7 +111,7 @@ export type EditChange =
    * estimated for the tapped Food Entry's quantity; a new quantity is a portion change.
    */
   | { kind: "food"; foods: FoodEntryEstimate[] }
-  /** The Macros and Calories after a change to how the Food was made, with the correction's wording. */
+  /** The signed change to the Macros and Calories from a change to how the Food was made (e.g. +15 g fat, +135 kcal), with the correction's wording. Added to the numbers the Food Entry ends up with. */
   | ({ kind: "preparation"; wording: string } & Nutrition)
   | { kind: "note"; text: string }
   | ({ kind: "delete" } & EditTarget)
