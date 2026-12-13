@@ -89,15 +89,20 @@ export async function reportSource(
   if (review === undefined) return [{ text: "🤷 I can't find that source on your log." }];
   if (review === "removed") return [{ text: "✅ The owner already removed that source, so no one uses it." }];
   if (review === "kept") return [{ text: "🧑‍⚖️ The owner reviewed that source and kept it.\n• Tap Edit on the Food Entry to correct your own numbers" }];
-  await db.query(
+  // The state is checked again here, so an owner's decision made meanwhile is never overwritten.
+  const updated = await db.query<{ contributed_by: string | null }>(
     `UPDATE official_sources
         SET shared = false, review = 'reported',
             reported_by = COALESCE(reported_by, $2), reported_at = COALESCE(reported_at, $3)
-      WHERE id = $1::bigint`,
+      WHERE id = $1::bigint AND review IN ('none', 'reported')
+      RETURNING contributed_by`,
     [id, report.userId, report.now],
   );
+  if (updated.rows.length === 0) return [{ text: "🧑‍⚖️ The owner just reviewed that source, so nothing changed." }];
   await tellOwner(deps, dayOf(report.now, "UTC"));
-  return [{ text: "🚩 Thanks, reported.\n• It stops being shared now\n• Only the User who added it keeps using it, until the owner reviews it" }];
+  // A source from before contributors were recorded has no one to keep using it.
+  const who = updated.rows[0]!.contributed_by === null ? "No one uses it" : "Only the User who added it keeps using it";
+  return [{ text: `🚩 Thanks, reported.\n• It stops being shared now\n• ${who}, until the owner reviews it` }];
 }
 
 async function tellOwner(deps: { db: Queryable; notifyOwner?: (text: string) => Promise<void> }, day: string): Promise<void> {
@@ -118,6 +123,9 @@ async function tellOwner(deps: { db: Queryable; notifyOwner?: (text: string) => 
 }
 
 // The owner's /sources
+
+/** At most this many reported sources are listed at once. */
+const LIST_LIMIT = 15;
 
 const SOURCES_COMMAND = /^\/sources(?:@\w+)?(?:\s+(.*))?$/is;
 
@@ -158,16 +166,19 @@ async function listReported(db: Queryable): Promise<Reply> {
             u.first_name, u.username, s.reported_by
        FROM official_sources s LEFT JOIN users u ON u.telegram_id = s.contributed_by
       WHERE s.review = 'reported'
-      ORDER BY s.reported_at, s.id`,
+      ORDER BY s.reported_at, s.id
+      LIMIT ${LIST_LIMIT + 1}`,
   );
   if (rows.length === 0) return { text: "✅ No reported sources.", html: true };
-  const lines = rows.map((row) => {
+  // A reply must fit in one Telegram message, so only the oldest are listed.
+  const more = rows.length > LIST_LIMIT;
+  const lines = rows.slice(0, LIST_LIMIT).map((row) => {
     const calories = Math.round(row.calories === null ? caloriesFromMacros({ protein: Number(row.protein), carbohydrate: Number(row.carbohydrate), fat: Number(row.fat) }) : Number(row.calories));
     const via = row.kind === "label_photo" ? "🏷️ label photo" : "🔎 web search";
     return `• #${row.id} · ${escapeHtml(row.food_name)} · ${calories} kcal · ${via} by ${contributor(row)} on ${formatDay(dayOf(new Date(row.retrieved_at), "UTC")).replace(/^\w+ /, "")}${row.reported_by ? ` · reported by ${row.reported_by}` : ""}`;
   });
   return {
-    text: [`🚩 ${rows.length} reported:`, ...lines, "• /sources keep &lt;id&gt; shares one again", "• /sources remove &lt;id&gt; stops anyone using it"].join("\n"),
+    text: [`🚩 ${more ? `${LIST_LIMIT}+` : rows.length} reported${more ? ", oldest first" : ""}:`, ...lines, "• /sources keep &lt;id&gt; shares one again", "• /sources remove &lt;id&gt; stops anyone using it"].join("\n"),
     html: true,
   };
 }

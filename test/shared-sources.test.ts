@@ -293,6 +293,34 @@ describe("reporting a shared source", () => {
     expect(ownerNotices).toEqual(["🚩 A shared Official Source was reported.\n• /sources reported lists them"]);
   });
 
+  it("tells the reporter honestly when a source from before contributors were recorded is reported", async () => {
+    const { bot, db } = await setup({ labels: { "": label() } });
+    await bot.handle(privatePhoto(ALICE, photo), NOW);
+    await db.query(`UPDATE official_sources SET contributed_by = NULL`);
+    const bobsMeal = await logBigMac(bot, BOB, hoursLater(1));
+
+    const [reply] = await bot.handle(buttonTap(BOB, reportTap(bobsMeal)), hoursLater(2));
+
+    expect(reply!.text).toContain("No one uses it, until the owner reviews it");
+  });
+
+  it("lists at most 15 reported sources at once", async () => {
+    const { bot, db } = await setup({ labels: { "": label() } });
+    await bot.handle(privatePhoto(ALICE, photo), NOW);
+    for (let i = 0; i < 20; i++) {
+      await db.query(
+        `INSERT INTO official_sources (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, retrieved_at, review, shared)
+         VALUES ('label_photo', $1, $1, $2, $2, '1', 1, 1, 1, $3, 'reported', false)`,
+        [`Bar ${i}`, `bar ${i}`, NOW],
+      );
+    }
+
+    const [list] = await bot.handle(privateText(OWNER, "/sources reported"), hoursLater(1));
+
+    expect(list!.text).toContain("🚩 15+ reported, oldest first:");
+    expect(list!.text.match(/• #/g)).toHaveLength(15);
+  });
+
   it("has owner commands only the owner can use", async () => {
     const { bot } = await setup({ labels: { "": label() } });
     await bot.handle(privatePhoto(ALICE, photo), NOW);
