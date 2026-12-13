@@ -186,7 +186,7 @@ export async function skipLabelName(deps: { db: Db }, request: { userId: number;
   }))!;
 }
 
-/** Stores the label under `name` as a shared Official Source and logs a Food Entry backed by it. */
+/** Stores the label under `name` as an Official Source (shared once credible or confirmed, see shared-sources.ts) and logs a Food Entry backed by it. */
 async function logLabel(
   deps: { db: Db; model: ModelPort },
   label: { userId: number; reading: LabelReading; name: string; daysAgo: number; now: Date; correcting?: StoredFoodEntry },
@@ -211,7 +211,7 @@ async function logLabel(
     url: null,
     retrievedAt: label.now,
   }, { userId: label.userId, credible });
-  // Only a name with no words to match on gets here; the label then applies to this Food Entry only.
+  // No source when the name has no words to match on, or the owner removed this label's facts; the label then applies to this Food Entry only.
   const entry: FoodEntry = source
     ? {
         ...labelEntry(reading, source.foodName),

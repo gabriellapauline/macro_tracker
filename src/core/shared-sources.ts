@@ -35,9 +35,8 @@ export async function contributeSource(
   // Facts the owner already removed don't come back as a new source.
   const removed = await findRemovedSources(db, source.foodName, CONTRIBUTED_KINDS);
   if (removed.some((other) => agree(other, source))) return null;
-  const waiting = contributor.credible
-    ? []
-    : (await findUnconfirmedSources(db, source.foodName, CONTRIBUTED_KINDS, contributor.userId)).filter((other) => agree(other, source));
+  // Sources waiting for a second User that this one agrees with are confirmed by it, credible or not.
+  const waiting = (await findUnconfirmedSources(db, source.foodName, CONTRIBUTED_KINDS, contributor.userId)).filter((other) => agree(other, source));
   const saved = await saveOfficialSource(db, { ...source, contributedBy: contributor.userId, shared: contributor.credible || waiting.length > 0 });
   // Saved first, so a failed save never shares a source nothing confirmed.
   if (saved && waiting.length > 0) await shareSources(db, waiting.map((other) => other.id));
