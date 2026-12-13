@@ -155,7 +155,8 @@ async function claimCall(
 
 async function tellOwnerOnce(db: Db, day: string, total: TotalCap): Promise<void> {
   const notice = { day, kind: "model_calls_total" };
-  if (!total.notifyOwner) return;
+  // A cap of 0 is the owner turning the model off, which they know.
+  if (!total.notifyOwner || total.limit === 0) return;
   try {
     if (!(await claimOwnerNotice(db, notice))) return;
   } catch (error) {

@@ -283,7 +283,7 @@ describe("the global daily model-call cap", () => {
   });
 
   it("tries again to tell the owner when sending the notice failed", async () => {
-    const failing = await inviteBot({ modelCallsPerDayTotal: 0, failOwnerNotices: true });
+    const failing = await inviteBot({ modelCallsPerDayTotal: 1, failOwnerNotices: true });
     await failing.bot.handle(privateText(OWNER, "egg"), NOW);
     await failing.bot.handle(privateText(OWNER, "egg"), NOW);
     const { rows } = await failing.db.query("SELECT 1 FROM owner_notices");
@@ -301,6 +301,9 @@ describe("the global daily model-call cap", () => {
     const { bot, ownerNotices } = await inviteBot({ modelCallsPerDayTotal: 0 });
     const replies = await bot.handle(privateText(OWNER, "/target 160p 250c 70f"), NOW);
     expect(replies[0]!.text).toContain("Target");
+    expect(ownerNotices).toEqual([]);
+    // A cap of 0 is the owner turning the model off, so refusing a call isn't news to them.
+    await bot.handle(privateText(OWNER, "egg"), NOW);
     expect(ownerNotices).toEqual([]);
   });
 });
