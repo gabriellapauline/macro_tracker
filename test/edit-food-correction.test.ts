@@ -296,7 +296,7 @@ describe("a Food Correction", () => {
     expect(view).toContain("Tofu");
     expect(view).not.toContain("Paneer curry");
     expect(view).toContain("  12p 3c 22f · 255 kcal");
-    expect(view).toContain("🍳 Tofu + fried in oil");
+    expect(view).toContain("🍳 fried in oil · Tofu");
   });
 
   it("applies the change the same however the reading orders the two", async () => {
