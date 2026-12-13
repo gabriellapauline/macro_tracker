@@ -281,7 +281,7 @@ async function listLimits(db: Queryable, defaults: UsageLimits): Promise<Reply> 
       "",
       lines.length === 0 ? "No overrides." : `✏️ Overrides\n${lines.join("\n")}`,
       "",
-      "Set with /limits <user> calls <n>, /limits <user> usd <amount> or /limits <user> default",
+      "Set with /limits &lt;user&gt; calls &lt;n&gt;, /limits &lt;user&gt; usd &lt;amount&gt; or /limits &lt;user&gt; default",
     ].join("\n"),
     html: true,
   };

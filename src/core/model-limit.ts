@@ -302,7 +302,7 @@ class CallRecorder {
     if (this.responses === 0 && this.skippedSearch) {
       // A search the budget skipped wasn't a model call: it costs the User none of their calls.
       const { userId, day, utcDay } = this.call;
-      await refundModelCall(this.shared.db, { userId, day, utcDay }).catch((error: unknown) => {
+      await this.shared.db.transaction((tx) => refundModelCall(tx, { userId, day, utcDay })).catch((error: unknown) => {
         console.error("Couldn't give back a skipped search's call", error);
       });
       return;
@@ -322,46 +322,59 @@ class CallRecorder {
     await Promise.all(this.writes);
   }
 
-  private async beginPaidSearch(request: { model: string; maxSearches: number }): Promise<PaidSearchPermit | null> {
+  private async beginPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null> {
     const { shared, call } = this;
     const worst = searchWorstCaseMicros(request, shared.prices);
-    const [userSpent, totalSpent] = await Promise.all([
-      userSpendMicros(shared.db, { userId: call.userId, day: call.day }),
-      totalSpendMicros(shared.db, call.utcDay),
-    ]);
-    // No await from here to the reservation, so two searches can't both pass on the same remaining budget.
-    const userReserved = shared.reserved.users.get(call.userId) ?? 0;
-    if (userSpent + userReserved + worst > call.usdLimitMicros) {
-      this.skippedSearch = true;
-      this.message.skipped ??= { scope: "user", userId: call.userId, day: call.day };
-      return null;
-    }
-    if (totalSpent + shared.reserved.total + worst > shared.limits.usdPerDayTotalMicros) {
-      this.skippedSearch = true;
-      this.message.skipped ??= { scope: "total", userId: call.userId, day: call.day };
-      await tellOwnerOnce(shared, call.utcDay, {
-        kind: "anthropic_usd_total",
-        text: anthropicBudgetReachedNotice(shared.limits.usdPerDayTotalMicros),
-        // A budget of 0 is the owner turning paid searches off, which they know.
-        off: shared.limits.usdPerDayTotalMicros === 0,
-      });
-      return null;
-    }
-    shared.reserved.users.set(call.userId, userReserved + worst);
+    // Reserved before the spend is read, with no await between reading the others' reservations and adding ours, so
+    // searches starting together see each other. A search that finishes meanwhile is then in the spend or still reserved
+    // when the reservations were read, so it is counted at least once (at worst twice, which only errs on the safe side).
+    const others = { user: shared.reserved.users.get(call.userId) ?? 0, total: shared.reserved.total };
+    shared.reserved.users.set(call.userId, others.user + worst);
     shared.reserved.total += worst;
     let released = false;
-    return {
-      release: async () => {
-        if (released) return;
-        released = true;
-        // The request's cost must be in the database before its reservation goes, or the budget would look bigger for a moment.
-        await Promise.all(this.writes);
-        const left = (shared.reserved.users.get(call.userId) ?? 0) - worst;
-        if (left > 0) shared.reserved.users.set(call.userId, left);
-        else shared.reserved.users.delete(call.userId);
-        shared.reserved.total -= worst;
-      },
+    const release = async () => {
+      if (released) return;
+      released = true;
+      // The request's cost must be in the database before its reservation goes, or the budget would look bigger for a moment.
+      await Promise.all(this.writes);
+      const left = (shared.reserved.users.get(call.userId) ?? 0) - worst;
+      if (left > 0) shared.reserved.users.set(call.userId, left);
+      else shared.reserved.users.delete(call.userId);
+      shared.reserved.total -= worst;
     };
+    try {
+      const [userSpent, totalSpent] = await Promise.all([
+        userSpendMicros(shared.db, { userId: call.userId, day: call.day }),
+        totalSpendMicros(shared.db, call.utcDay),
+      ]);
+      const refuse = (scope: "user" | "total") => {
+        // A request that continues a lookup already under way isn't a skipped search: the lookup goes on with what it has.
+        if (!request.continuation) {
+          this.skippedSearch = true;
+          this.message.skipped ??= { scope, userId: call.userId, day: call.day };
+        }
+      };
+      if (userSpent + others.user + worst > call.usdLimitMicros) {
+        refuse("user");
+        await release();
+        return null;
+      }
+      if (totalSpent + others.total + worst > shared.limits.usdPerDayTotalMicros) {
+        refuse("total");
+        await release();
+        await tellOwnerOnce(shared, call.utcDay, {
+          kind: "anthropic_usd_total",
+          text: anthropicBudgetReachedNotice(shared.limits.usdPerDayTotalMicros),
+          // A budget of 0 is the owner turning paid searches off, which they know.
+          off: shared.limits.usdPerDayTotalMicros === 0,
+        });
+        return null;
+      }
+    } catch (error) {
+      await release();
+      throw error;
+    }
+    return { release };
   }
 }
 

@@ -86,7 +86,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       const cited: { text: string; urls: string[] }[] = [];
       for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
         // Asked for before every request, so a search budget used up mid-lookup stops the next one.
-        const permit = await beginPaidSearch({ model: MODEL, maxSearches: MAX_SEARCHES_PER_REQUEST });
+        const permit = await beginPaidSearch({ model: MODEL, maxSearches: MAX_SEARCHES_PER_REQUEST, continuation: turn > 0 });
         if (!permit) {
           budgetUsedUp = true;
           break;
@@ -107,6 +107,10 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
             ],
           }, { signal });
           reportUsage(response.usage);
+        } catch (error) {
+          // Cut off by the timeout, the request may have run its searches without a response to say so: count them as run.
+          if (signal?.aborted) reportModelUsage({ provider: "anthropic", model: MODEL, webSearches: MAX_SEARCHES_PER_REQUEST });
+          throw error;
         } finally {
           await permit.release();
         }

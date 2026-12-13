@@ -278,7 +278,7 @@ export type FakeAnthropicUsage = Partial<Anthropic.Usage> & { web_search_request
  */
 export function fakeAnthropicClient(
   facts: OfficialFacts[],
-  usage: { search?: FakeAnthropicUsage; read?: FakeAnthropicUsage } = {},
+  usage: { search?: FakeAnthropicUsage; read?: FakeAnthropicUsage; pauseFirst?: boolean; hang?: boolean } = {},
 ) {
   const requests = { create: 0, parse: 0 };
   const toUsage = (u: FakeAnthropicUsage) => ({
@@ -294,8 +294,10 @@ export function fakeAnthropicClient(
   const promptOf = (params: { messages: { content: unknown }[] }) => JSON.stringify(params.messages[0]?.content);
   const client = {
     messages: {
-      async create(params: { messages: { content: unknown }[] }) {
+      async create(params: { messages: { content: unknown }[] }, options?: { signal?: AbortSignal }) {
         requests.create++;
+        // A search cut off by the timeout: the request never answers.
+        if (usage.hang) await new Promise((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
         const found = named(promptOf(params));
         return {
           content: found
@@ -304,7 +306,8 @@ export function fakeAnthropicClient(
                 { type: "text", text: `${found.brand} ${found.product}: ${found.calories} kcal`, citations: [{ type: "web_search_result_location", url: found.url }] },
               ]
             : [],
-          stop_reason: "end_turn",
+          // Paused once, as the API does mid-search: the lookup carries on with a second request.
+          stop_reason: usage.pauseFirst && requests.create === 1 ? "pause_turn" : "end_turn",
           usage: searchUsage,
         };
       },

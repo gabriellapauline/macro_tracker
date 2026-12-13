@@ -8,7 +8,7 @@ export type PaidSearchPermit = { release(): Promise<void> };
 export type ModelCallContext = {
   record(usage: ModelUsage): void;
   /** Null when the User's or everyone's Anthropic budget can't cover the request's worst case. */
-  beginPaidSearch(request: { model: string; maxSearches: number }): Promise<PaidSearchPermit | null>;
+  beginPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null>;
 };
 
 /**
@@ -28,7 +28,12 @@ export function reportModelUsage(usage: ModelUsage): void {
  * Asks for permission before a paid search request. Null means the budget
  * can't cover it, and the search must be skipped. Always `release` the permit.
  */
-export async function beginPaidSearch(request: { model: string; maxSearches: number }): Promise<PaidSearchPermit | null> {
+export async function beginPaidSearch(request: {
+  model: string;
+  maxSearches: number;
+  /** True for a request that carries on a lookup already under way, which isn't a skipped search when refused. */
+  continuation?: boolean;
+}): Promise<PaidSearchPermit | null> {
   const context = modelCallContext.getStore();
   return context ? context.beginPaidSearch(request) : { release: async () => {} };
 }

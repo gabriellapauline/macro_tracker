@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoodEntryEstimate, OfficialFacts } from "../src/core/model-port.ts";
+import { createModelLimit } from "../src/core/model-limit.ts";
 import { costMicros, searchWorstCaseMicros } from "../src/core/model-pricing.ts";
 import { formatUsd } from "../src/core/replies.ts";
 import { runConfigFromEnv } from "../src/run-config.ts";
@@ -73,6 +74,11 @@ const NAMES: Record<number, string> = { [OWNER]: "Owner", [ALICE]: "Alice", [BOB
 /** Sent with the sender's Telegram first name, which the bot keeps up to date. */
 const send = async (bot: Awaited<ReturnType<typeof usageBot>>["bot"], userId: number, text: string, at = now) =>
   bot.handle(withProfile(privateText(userId, text), { firstName: NAMES[userId] }), at);
+
+/** Telegram rejects an HTML reply with a tag it doesn't know: here only <pre> may appear, as `<` otherwise must be escaped. */
+function isValidTelegramHtml(text: string): boolean {
+  return !/<(?!\/?pre>)/.test(text);
+}
 
 const SEARCH_BUDGET_NOTE = "🔎 Search budget used up today, so this is an Estimate";
 
@@ -311,12 +317,48 @@ describe("the global Anthropic budget", () => {
   });
 });
 
+describe("a lookup running over several requests", () => {
+  it("carries on with what it found when the budget can't cover another request, and doesn't call it a skipped search", async () => {
+    // The first request costs $0.03075, so a second one's worst case ($0.05) is over $0.08; its search is used
+    const anthropic = fakeAnthropicClient(FACTS, { pauseFirst: true });
+    const { bot } = await createRecordingTestBot(SCRIPT, {
+      model: modelWithAnthropicSearch(SCRIPT, anthropic.client),
+      anthropicUsdPerUserPerDay: 0.08,
+    });
+
+    const replies = await bot.handle(privateText(ALICE, "a big mac"), now);
+
+    expect(anthropic.requests).toEqual({ create: 1, parse: 1 });
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.text).toContain("(source: https://example.com/big-mac)");
+  });
+
+  it("counts a search cut off by the timeout as run, though no response said so", async () => {
+    const anthropic = fakeAnthropicClient(FACTS, { hang: true });
+    const { db } = await createRecordingTestBot(SCRIPT, {});
+    const model = modelWithAnthropicSearch(SCRIPT, anthropic.client);
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(new Error("timed out")), 10);
+
+    // The bot's own timeout is 45 s; this runs the same provider call with a short one, inside the bot's counted port
+    const limited = createModelLimit({ db, model });
+    await limited.run({ userId: ALICE, now }, async ({ model: counted }) => {
+      await counted.findOfficialFacts({ name: "Big Mac", signal: abort.signal }).catch(() => null);
+      return [];
+    });
+
+    const { rows } = await db.query<{ web_searches: number; cost_micros: number }>(`SELECT web_searches, cost_micros::int AS cost_micros FROM model_calls`);
+    expect(rows).toEqual([{ web_searches: 3, cost_micros: 30000 }]);
+  });
+});
+
 describe("the owner's /limits", () => {
   it("lists the defaults and any overrides", async () => {
     const { bot } = await usageBot();
 
     const before = await send(bot, OWNER, "/limits");
     expect(before[0]!.html).toBe(true);
+    expect(isValidTelegramHtml(before[0]!.text)).toBe(true);
     expect(before[0]!.text).toContain("• 🤖 calls 50 (MODEL_CALLS_PER_DAY)");
     expect(before[0]!.text).toContain("• 💵 $0.10 of Anthropic (ANTHROPIC_USD_PER_USER_PER_DAY)");
     expect(before[0]!.text).toContain("• 🤖 calls 500 (MODEL_CALLS_PER_DAY_TOTAL)");
@@ -441,6 +483,7 @@ describe("/usage", () => {
     const [reply] = await send(bot, OWNER, "/usage");
 
     expect(reply!.html).toBe(true);
+    expect(isValidTelegramHtml(reply!.text)).toBe(true);
     expect(reply!.text).toBe(
       [
         "📊 Your day so far",
