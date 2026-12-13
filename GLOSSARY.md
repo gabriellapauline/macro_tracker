@@ -10,6 +10,8 @@ A Telegram chatbot that turns what people eat (described in text or photos) into
 A Telegram user who talks to the bot in a private chat. Each User has their own log, Targets and Corrections.
 _Avoid_: Account, chat, member
 
+The bot also keeps the Telegram first name and @username of a User it admitted, so the Owner can tell Users apart. They are untrusted text, refreshed when they change (docs/security.md).
+
 **Owner**:
 The one Telegram user who runs the bot, set by `OWNER_TELEGRAM_ID`. The Owner can always use it, and is the only one who can invite others and manage them. Also a User of the bot like any other.
 _Avoid_: Admin, operator

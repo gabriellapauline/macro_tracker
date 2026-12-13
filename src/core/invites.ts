@@ -1,7 +1,9 @@
 import { createHash, randomInt } from "node:crypto";
 import type { Db, Queryable } from "../db/db.ts";
-import type { Incoming, Reply } from "./bot.ts";
+import type { Incoming, Reply, Sender } from "./bot.ts";
 import { dayOf } from "./days.ts";
+import { sanitizeName } from "./sanitize.ts";
+import { listUsers, revokeUser } from "./user-admin.ts";
 import { INVITE_ONLY, INVITE_REFUSED, inviteCreated, WELCOME } from "./replies.ts";
 
 /** How long an invite code works after the owner asks for it. */
@@ -44,6 +46,8 @@ function codeIn(text: string): string | null {
 }
 
 const INVITE_COMMAND = /^\/invite(?:@\w+)?$/i;
+const USERS_COMMAND = /^\/users(?:@\w+)?$/i;
+const REVOKE_COMMAND = /^\/revoke(?:@\w+)?(?:\s+(.*))?$/is;
 
 /**
  * Decides whether a message may go on to the rest of the bot, before anything
@@ -64,21 +68,42 @@ export async function gateByInvite(
   const text = incoming.kind === "text" ? incoming.text : undefined;
 
   if (userId === ownerTelegramId) {
-    if (text !== undefined && INVITE_COMMAND.test(text.trim())) return [{ text: await createInvite(db, now) }];
+    if (text === undefined) return null;
+    if (INVITE_COMMAND.test(text.trim())) return [{ text: await createInvite(db, now) }];
+    if (USERS_COMMAND.test(text.trim())) return [await listUsers(db)];
+    const revoke = REVOKE_COMMAND.exec(text.trim());
+    if (revoke) return [await revokeUser(db, { ownerTelegramId, who: revoke[1] ?? "" })];
     return null;
   }
-  if (await isAdmitted(db, userId)) return null;
+  if (await isAdmitted(db, incoming.from)) return null;
 
   const code = text === undefined ? null : codeIn(text);
   const { messages, codeAttempts } = await touchUninvited(db, userId, now, code !== null);
   if (code === null) return messages === 1 ? [{ text: INVITE_ONLY }] : [];
   if (codeAttempts > MAX_CODE_ATTEMPTS) return [];
-  return [{ text: (await redeemInvite(db, userId, code, now)) ? WELCOME : INVITE_REFUSED }];
+  return [{ text: (await redeemInvite(db, incoming.from, code, now)) ? WELCOME : INVITE_REFUSED }];
 }
 
-async function isAdmitted(db: Queryable, userId: number): Promise<boolean> {
-  const { rows } = await db.query(`SELECT 1 FROM users WHERE telegram_id = $1 AND admitted_at IS NOT NULL`, [userId]);
-  return rows.length > 0;
+/** Telegram's name and @username as stored: first name sanitized, username only if it is a valid one. */
+function profileOf(from: Sender): { firstName: string | null; username: string | null } {
+  const firstName = sanitizeName(from.firstName ?? "");
+  const username = from.username ?? "";
+  return { firstName: firstName || null, username: /^[A-Za-z0-9_]{1,32}$/.test(username) ? username : null };
+}
+
+/** Whether the User is admitted. If so, their name and @username are brought up to date. */
+async function isAdmitted(db: Queryable, from: Sender): Promise<boolean> {
+  const { rows } = await db.query<{ first_name: string | null; username: string | null }>(
+    `SELECT first_name, username FROM users WHERE telegram_id = $1 AND admitted_at IS NOT NULL`,
+    [from.id],
+  );
+  const stored = rows[0];
+  if (!stored) return false;
+  const { firstName, username } = profileOf(from);
+  if (stored.first_name !== firstName || stored.username !== username) {
+    await db.query(`UPDATE users SET first_name = $2, username = $3 WHERE telegram_id = $1`, [from.id, firstName, username]);
+  }
+  return true;
 }
 
 /** Makes a code and stores its hash; the code itself is only ever in the returned reply. */
@@ -94,21 +119,23 @@ async function createInvite(db: Queryable, now: Date): Promise<string> {
 }
 
 /** Uses the code up and admits the User in one transaction. False if it is unknown, used or expired. */
-async function redeemInvite(db: Db, userId: number, code: string, now: Date): Promise<boolean> {
+async function redeemInvite(db: Db, from: Sender, code: string, now: Date): Promise<boolean> {
   return db.transaction(async (tx) => {
     const { rows } = await tx.query(
       `UPDATE invite_codes SET used_by = $2, used_at = $3
         WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $3
        RETURNING 1`,
-      [hashCode(code), userId, now],
+      [hashCode(code), from.id, now],
     );
     if (rows.length === 0) return false;
+    const { firstName, username } = profileOf(from);
     await tx.query(
-      `INSERT INTO users (telegram_id, admitted_at) VALUES ($1, $2)
-       ON CONFLICT (telegram_id) DO UPDATE SET admitted_at = EXCLUDED.admitted_at`,
-      [userId, now],
+      `INSERT INTO users (telegram_id, admitted_at, first_name, username, invite_hint) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (telegram_id) DO UPDATE SET admitted_at = EXCLUDED.admitted_at,
+         first_name = EXCLUDED.first_name, username = EXCLUDED.username, invite_hint = EXCLUDED.invite_hint`,
+      [from.id, now, firstName, username, code.slice(0, 4)],
     );
-    await tx.query(`DELETE FROM uninvited_contacts WHERE telegram_id = $1`, [userId]);
+    await tx.query(`DELETE FROM uninvited_contacts WHERE telegram_id = $1`, [from.id]);
     return true;
   });
 }

@@ -1,6 +1,6 @@
 import { type Api, Bot, type Context } from "grammy";
 import type { PhotoSize } from "grammy/types";
-import type { BotCore, Reply } from "../core/bot.ts";
+import type { BotCore, Reply, Sender } from "../core/bot.ts";
 import type { MealImage } from "../core/model-port.ts";
 import { MENU_BUTTONS } from "../core/view-replies.ts";
 
@@ -16,7 +16,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
       {
         kind: "text",
         chat: { type: ctx.chat.type },
-        from: { id: ctx.from.id },
+        from: senderOf(ctx.from),
         messageId: ctx.message.message_id,
         text: ctx.message.text,
       },
@@ -35,7 +35,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     // Buttons on inline-mode messages have no chat; the bot never sends those.
     if (!ctx.chat) return;
     const replies = await core.handle(
-      { kind: "button", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, data: ctx.callbackQuery.data },
+      { kind: "button", chat: { type: ctx.chat.type }, from: senderOf(ctx.from), data: ctx.callbackQuery.data },
       // A tap carries no timestamp of its own.
       new Date(),
     );
@@ -49,7 +49,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
     // Venues and forwarded pins carry a location too; the bot core decides what counts.
     const shared = message.venue ? "venue" : message.forward_origin ? "forwarded" : message.location.live_period ? "live" : "once";
     const replies = await core.handle(
-      { kind: "location", chat: { type: ctx.chat.type }, from: { id: ctx.from.id }, latitude, longitude, shared },
+      { kind: "location", chat: { type: ctx.chat.type }, from: senderOf(ctx.from), latitude, longitude, shared },
       new Date(message.date * 1000),
     );
     for (const reply of replies) await send(ctx, reply);
@@ -62,7 +62,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
       {
         kind: "photo",
         chat: { type: ctx.chat.type },
-        from: { id: ctx.from.id },
+        from: senderOf(ctx.from),
         loadImage: () => downloadPhoto(ctx.api, token, size),
         ...(ctx.message.caption === undefined ? {} : { caption: ctx.message.caption }),
         ...(ctx.message.media_group_id === undefined ? {} : { albumId: ctx.message.media_group_id }),
@@ -79,7 +79,7 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
       {
         kind: "document",
         chat: { type: ctx.chat.type },
-        from: { id: ctx.from.id },
+        from: senderOf(ctx.from),
         fileName: document.file_name ?? "",
         ...(document.mime_type === undefined ? {} : { mimeType: document.mime_type }),
         ...(document.file_size === undefined ? {} : { size: document.file_size }),
@@ -96,6 +96,15 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
   });
 
   return bot;
+}
+
+/** Who sent it, with the name and @username Telegram gives (either may be missing). */
+function senderOf(from: { id: number; first_name?: string; username?: string }): Sender {
+  return {
+    id: from.id,
+    ...(from.first_name ? { firstName: from.first_name } : {}),
+    ...(from.username ? { username: from.username } : {}),
+  };
 }
 
 /** The persistent reply keyboard. Telegram keeps showing it until it is replaced. */

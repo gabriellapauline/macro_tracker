@@ -244,3 +244,8 @@ export function privateDocument(
     loadFile: async () => data,
   };
 }
+
+/** `incoming` as sent by someone with this Telegram first name and @username. */
+export function withProfile<T extends Incoming>(incoming: T, profile: { firstName?: string; username?: string }): T {
+  return { ...incoming, from: { id: incoming.from.id, ...profile } };
+}

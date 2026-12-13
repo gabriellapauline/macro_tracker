@@ -1,6 +1,11 @@
 -- Invite-only access. A User is admitted once admitted_at is set (the owner needs no row).
 -- Everyone who already has a row when this ships keeps working.
 ALTER TABLE users ADD COLUMN admitted_at timestamptz;
+-- Who the owner is looking at in /users: Telegram's first name and @username (untrusted text, sanitized
+-- before it is stored), and the first 4 characters of the code that admitted them (null if admitted before invites).
+ALTER TABLE users ADD COLUMN first_name text;
+ALTER TABLE users ADD COLUMN username text;
+ALTER TABLE users ADD COLUMN invite_hint text;
 UPDATE users SET admitted_at = now();
 
 -- One-time invite codes. Only the SHA-256 of a code is kept, so a database leak gives out no usable code.

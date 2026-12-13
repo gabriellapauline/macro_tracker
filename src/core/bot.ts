@@ -18,13 +18,16 @@ import { isTargetRequest, setTarget } from "./set-target.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
 import { menuCommand, showDayFromButton, showView, viewRequest } from "./views.ts";
 
+/** Who sent a message. The name and @username are Telegram's, so untrusted text (docs/security.md). */
+export type Sender = { id: number; firstName?: string; username?: string };
+
 type Chat = { type: "private" | "group" | "supergroup" | "channel" };
 
 export type Incoming =
   | {
       kind: "text";
       chat: Chat;
-      from: { id: number };
+      from: Sender;
       /** Telegram's id for the message, unique within its chat. */
       messageId: number;
       text: string;
@@ -33,7 +36,7 @@ export type Incoming =
       /** A photo of food, with its optional caption. */
       kind: "photo";
       chat: Chat;
-      from: { id: number };
+      from: Sender;
       /**
        * Downloads the photo. Called only once the bot core knows it needs it,
        * so skipped photos (e.g. the rest of an album) are never downloaded.
@@ -48,16 +51,16 @@ export type Incoming =
       /** A file sent to the bot, e.g. a CSV export to import. */
       kind: "document";
       chat: Chat;
-      from: { id: number };
+      from: Sender;
     } & ImportDocument)
   /** A tap on an inline button; `data` is the button's callback data. */
-  | { kind: "button"; chat: Chat; from: { id: number }; data: string };
+  | { kind: "button"; chat: Chat; from: Sender; data: string };
 
 /** A one-time location share, used to set the User's time zone. */
 export type LocationShare = {
   kind: "location";
   chat: Chat;
-  from: { id: number };
+  from: Sender;
   latitude: number;
   longitude: number;
   /** Only a one-time share says where the User is; a live location, venue or forwarded pin may not. */
