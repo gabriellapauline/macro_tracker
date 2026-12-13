@@ -120,6 +120,7 @@ describe("/revoke", () => {
     expect((await owner("/revoke nobody")).text).toContain("No admitted User");
     expect((await owner(`/revoke ${OWNER}`)).text).toContain("owner");
     expect((await owner("/revoke")).text).toContain("/revoke");
+    expect((await owner(`/revoke ${"9".repeat(25)}`)).text).toContain("No admitted User");
     expect((await owner("egg")).text).toContain("Logged:");
   });
 

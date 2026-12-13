@@ -90,8 +90,14 @@ describe("runConfigFromEnv", () => {
     expect(runConfigFromEnv({ ...production, OWNER_TELEGRAM_ID: "42" }).ownerTelegramId).toBe(42);
   });
 
+  it("accepts a 16-digit OWNER_TELEGRAM_ID", () => {
+    expect(runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, OWNER_TELEGRAM_ID: "4503599627370495" }).ownerTelegramId).toBe(
+      4503599627370495,
+    );
+  });
+
   it("rejects an OWNER_TELEGRAM_ID that isn't a Telegram user ID", () => {
-    for (const value of ["@me", "-100123", "12.5", "0", "1e3", "12345678901234567"]) {
+    for (const value of ["@me", "-100123", "12.5", "0", "1e3", "12345678901234567", "9007199254740993"]) {
       expect(() => runConfigFromEnv({ TELEGRAM_BOT_TOKEN: token, OWNER_TELEGRAM_ID: value })).toThrow(/OWNER_TELEGRAM_ID/);
     }
   });

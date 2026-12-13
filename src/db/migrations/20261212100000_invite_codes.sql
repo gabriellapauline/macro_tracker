@@ -38,3 +38,6 @@ CREATE TABLE owner_notices (
   kind text NOT NULL,
   PRIMARY KEY (day, kind)
 );
+
+-- Pruning old windows runs on every stranger's message, so it must not scan the table.
+CREATE INDEX uninvited_contacts_window_start ON uninvited_contacts (window_start);

@@ -80,7 +80,7 @@ function ownerTelegramId(value: string | undefined, deployed: boolean): number |
     if (deployed) throw new Error("Set OWNER_TELEGRAM_ID: a deployed bot is invite-only, and only the owner can invite");
     return undefined;
   }
-  if (!/^[1-9]\d{0,14}$/.test(value)) {
+  if (!(/^[1-9]\d{0,15}$/.test(value) && Number.isSafeInteger(Number(value)))) {
     throw new Error(`OWNER_TELEGRAM_ID must be a Telegram user ID (digits only), got: ${value}`);
   }
   return Number(value);

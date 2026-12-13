@@ -44,6 +44,8 @@ export async function revokeUser(db: Queryable, input: { ownerTelegramId: number
   if (!query) return { text: "🚫 Say who to revoke: /revoke <id, @username or first name>. /users lists everyone." };
   if (query === String(input.ownerTelegramId)) return { text: "🚫 You're the owner, so you can't be revoked." };
 
+  // A digit string longer than a Telegram id can't be an id (and would overflow bigint).
+  if (/^\d{17,}$/.test(query)) return { text: "🤷 No admitted User matches that. /users lists everyone." };
   const { rows } = await db.query<Member>(
     /^\d+$/.test(query)
       ? `${MEMBERS} AND telegram_id = $1::bigint`
