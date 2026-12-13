@@ -11,12 +11,13 @@ import {
   toOfficialFacts,
   withCitations,
 } from "./official-facts.ts";
+import { DEFAULT_ANTHROPIC_MODEL } from "../core/model-pricing.ts";
 import { beginPaidSearch, reportModelUsage } from "../core/model-usage-report.ts";
 import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
 import { EditOutput, editPrompt, READ_EDIT_SYSTEM, toEditReading } from "./read-edit.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
-const MODEL = "claude-haiku-5-5";
+const MODEL = DEFAULT_ANTHROPIC_MODEL;
 
 /** Most web searches one search request may run. */
 const MAX_SEARCHES_PER_REQUEST = 3;

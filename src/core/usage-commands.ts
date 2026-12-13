@@ -205,7 +205,7 @@ async function findUser(db: Queryable, query: string): Promise<Candidate | { err
   }
   if (rows.length === 0) return { error: "🤷 No User matches that. /users lists everyone." };
   if (rows.length > 1) {
-    return { error: ["🤔 More than one User is called that. Use the id:", ...rows.map((c) => `• ${whoText(c)}`)].join("\n") };
+    return { error: ["🤔 More than one User is called that. Use the id:", ...rows.slice(0, MAX_TABLE_ROWS).map((c) => `• ${whoText(c)}`)].join("\n") };
   }
   return rows[0]!;
 }
@@ -226,7 +226,7 @@ async function handleLimits(deps: { db: Db; limits: UsageLimits }, args: string)
   if (tokens.length >= 2 && /^default$/i.test(last)) {
     set = { kind: "default" };
     query = tokens.slice(0, -1).join(" ");
-    if (/^(calls|usd)$/i.test(tokens.at(-2)!)) return { text: LIMITS_HELP };
+    if (tokens.length >= 3 && /^(calls|usd)$/i.test(tokens.at(-2)!)) return { text: LIMITS_HELP };
   } else if (tokens.length >= 3 && /^(calls|usd)$/i.test(tokens.at(-2)!)) {
     query = tokens.slice(0, -2).join(" ");
     if (/^calls$/i.test(tokens.at(-2)!)) {
