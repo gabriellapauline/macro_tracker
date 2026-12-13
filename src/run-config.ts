@@ -21,6 +21,10 @@ export interface RunConfig {
   transport: Transport;
   /** Model calls each User may make per Day; unset means the bot core's default. */
   modelCallsPerDay: number | undefined;
+  /** Model calls all Users together may make per Day; unset means the bot core's default. */
+  modelCallsPerDayTotal: number | undefined;
+  /** The owner's Telegram ID. Unset (local development only) means the bot is open to everyone. */
+  ownerTelegramId: number | undefined;
 }
 
 /** Telegram's rule for setWebhook's secret_token. */
@@ -57,14 +61,36 @@ export function runConfigFromEnv(env: Record<string, string | undefined>): RunCo
     throw new Error("Set DATABASE_URL: a deployed bot needs Postgres, not a local PGlite file");
   }
 
-  return { telegramBotToken, databaseUrl, transport, modelCallsPerDay: modelCallsPerDay(get("MODEL_CALLS_PER_DAY")) };
+  return {
+    telegramBotToken,
+    databaseUrl,
+    transport,
+    modelCallsPerDay: wholeNumberSetting("MODEL_CALLS_PER_DAY", get("MODEL_CALLS_PER_DAY")),
+    modelCallsPerDayTotal: wholeNumberSetting("MODEL_CALLS_PER_DAY_TOTAL", get("MODEL_CALLS_PER_DAY_TOTAL")),
+    ownerTelegramId: ownerTelegramId(get("OWNER_TELEGRAM_ID"), transport.kind === "webhook" || get("NODE_ENV") === "production"),
+  };
 }
 
-/** MODEL_CALLS_PER_DAY caps each User's model calls per Day (resets at their midnight). */
-function modelCallsPerDay(value: string | undefined): number | undefined {
+/**
+ * OWNER_TELEGRAM_ID is who may invite others. Without one the bot would be open
+ * to anyone who finds it, so a deployed bot refuses to start without it.
+ */
+function ownerTelegramId(value: string | undefined, deployed: boolean): number | undefined {
+  if (value === undefined) {
+    if (deployed) throw new Error("Set OWNER_TELEGRAM_ID: a deployed bot is invite-only, and only the owner can invite");
+    return undefined;
+  }
+  if (!(/^[1-9]\d{0,15}$/.test(value) && Number.isSafeInteger(Number(value)))) {
+    throw new Error(`OWNER_TELEGRAM_ID must be a Telegram user ID (digits only), got: ${value}`);
+  }
+  return Number(value);
+}
+
+/** A per-Day call cap: MODEL_CALLS_PER_DAY for each User (resets at their midnight), or the _TOTAL one for all Users (UTC midnight). */
+function wholeNumberSetting(name: string, value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (!/^\d+$/.test(value) || Number(value) > 2_147_483_647) {
-    throw new Error(`MODEL_CALLS_PER_DAY must be a whole number of 0 or more, got: ${value}`);
+    throw new Error(`${name} must be a whole number of 0 or more, got: ${value}`);
   }
   return Number(value);
 }

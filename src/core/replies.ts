@@ -359,3 +359,26 @@ function answerSource(entry: FoodEntry, timeZone: string): string {
 function grams(amount: number): number {
   return Number(amount.toFixed(amount < 10 ? 1 : 0));
 }
+
+// Invite-only access
+
+export const INVITE_ONLY = "🔒 This bot is invite-only. Ask the owner for an invite code.";
+export const INVITE_REFUSED =
+  "🎟️ That invite code didn't work.\n• It may be mistyped, already used or expired\n• Ask the owner for a new one";
+export const WELCOME = `🎉 You're in!\n• ${COMMAND_HINT}`;
+
+/** The owner's new invite code, and the Day (UTC) until which it works. */
+export function inviteCreated(code: string, lastDay: string, validDays: number): string {
+  return `🎟️ ${code}\n• Valid for ${validDays} days, until ${formatDay(lastDay)}\n• Works once, for one person\n• They send it to me, or /start ${code}`;
+}
+
+/** Every User's model calls are stopped because the day's total is used up. */
+export function globalModelLimitReached(limit: number): string {
+  if (limit === 0) return "AI requests are turned off, so I couldn't handle that message.";
+  return "🚦 The bot has used all of today's AI requests across everyone, so I couldn't handle that message.\n• They reset at midnight UTC";
+}
+
+/** Sent to the owner, once a Day, when the global cap is reached. */
+export function globalCapReachedNotice(limit: number): string {
+  return `🚦 The global cap of ${limit} AI requests is used up for today.\n• Every User is stopped until midnight UTC\n• Raise MODEL_CALLS_PER_DAY_TOTAL to allow more`;
+}

@@ -10,6 +10,7 @@ import { logMeal } from "./log-meal.ts";
 import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { untrustedModel } from "./untrusted-model.ts";
+import { gateByInvite } from "./invites.ts";
 import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
@@ -17,13 +18,16 @@ import { isTargetRequest, setTarget } from "./set-target.ts";
 import { setTimeZoneByLocation, setTimeZoneByName, timeZoneCommand } from "./set-time-zone.ts";
 import { menuCommand, showDayFromButton, showView, viewRequest } from "./views.ts";
 
+/** Who sent a message. The name and @username are Telegram's, so untrusted text (docs/security.md). */
+export type Sender = { id: number; firstName?: string; username?: string };
+
 type Chat = { type: "private" | "group" | "supergroup" | "channel" };
 
 export type Incoming =
   | {
       kind: "text";
       chat: Chat;
-      from: { id: number };
+      from: Sender;
       /** Telegram's id for the message, unique within its chat. */
       messageId: number;
       text: string;
@@ -32,7 +36,7 @@ export type Incoming =
       /** A photo of food, with its optional caption. */
       kind: "photo";
       chat: Chat;
-      from: { id: number };
+      from: Sender;
       /**
        * Downloads the photo. Called only once the bot core knows it needs it,
        * so skipped photos (e.g. the rest of an album) are never downloaded.
@@ -47,16 +51,16 @@ export type Incoming =
       /** A file sent to the bot, e.g. a CSV export to import. */
       kind: "document";
       chat: Chat;
-      from: { id: number };
+      from: Sender;
     } & ImportDocument)
   /** A tap on an inline button; `data` is the button's callback data. */
-  | { kind: "button"; chat: Chat; from: { id: number }; data: string };
+  | { kind: "button"; chat: Chat; from: Sender; data: string };
 
 /** A one-time location share, used to set the User's time zone. */
 export type LocationShare = {
   kind: "location";
   chat: Chat;
-  from: { id: number };
+  from: Sender;
   latitude: number;
   longitude: number;
   /** Only a one-time share says where the User is; a live location, venue or forwarded pin may not. */
@@ -91,17 +95,34 @@ export function createBotCore(deps: {
   modelCallsPerDay?: number;
   /** HPB and USDA lookups for generic Foods; without it they stay Estimates. */
   governmentDatabase?: GovernmentDatabasePort;
+  /** Model-port calls all Users together may make per UTC Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY_TOTAL. */
+  modelCallsPerDayTotal?: number;
+  /**
+   * The owner's Telegram ID. Set, the bot is invite-only: only the owner and Users
+   * they invited may use it. Unset, everyone may (local development only).
+   */
+  ownerTelegramId?: number;
+  /** Sends the owner a message of the bot's own, e.g. that the global cap was reached. */
+  notifyOwner?: (text: string) => Promise<void>;
 }): BotCore {
   // Everything the model returns is untrusted text (docs/security.md).
   const modelLimit = createModelLimit({ ...deps, model: untrustedModel(deps.model) });
   // Remembers albums across messages; each message's model calls go through that message's counted port.
   const logPhotoMeal = createPhotoMealLogger();
   return {
-    handle: (incoming, now) =>
+    async handle(incoming, now) {
+      // Groups and channels are ignored: the bot is for private chats only.
+      if (incoming.chat.type !== "private") return [];
+      // Before anything costly: an uninvited User never reaches a model call, a photo download or a lookup.
+      if (deps.ownerTelegramId !== undefined) {
+        const gated = await gateByInvite({ db: deps.db, ownerTelegramId: deps.ownerTelegramId }, incoming, now);
+        if (gated) return gated;
+      }
       // Every model call a flow makes for this User counts against their daily limit.
-      modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
+      return modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
         route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal),
-      ),
+      );
+    },
   };
 }
 
@@ -111,7 +132,6 @@ async function route(
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
-  if (incoming.chat.type !== "private") return [];
   if (incoming.kind === "button" && isLabelButton(incoming.data)) {
     return skipLabelName(deps, { userId: incoming.from.id, now });
   }

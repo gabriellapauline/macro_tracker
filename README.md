@@ -10,7 +10,17 @@ A Telegram bot that turns what you eat, described in text or photos, into macros
 
 Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
 
-Each User may make 50 model calls per Day, reset at midnight in their time zone. Set `MODEL_CALLS_PER_DAY` to change it (0 turns the model off).
+Each User may make 50 model calls per Day, reset at midnight in their time zone. Set `MODEL_CALLS_PER_DAY` to change it (0 turns the model off). `MODEL_CALLS_PER_DAY_TOTAL` caps all Users together per Day (UTC, default 500); when it is reached everyone gets the limit reply and the owner is told once that Day.
+
+## Invite-only access
+
+The bot is invite-only. Set `OWNER_TELEGRAM_ID` to your Telegram user ID (message @userinfobot to find it); it is required with `NODE_ENV=production` or `WEBHOOK_URL`, so a deployed bot is never open to everyone. Locally, leave it unset and anyone can use the bot.
+
+- The owner can always use the bot. `/invite` gives the owner a one-time code like `JX7K-29QF`, valid for 7 days.
+- A friend sends `/start <code>` or just the code (with its hyphen). It admits them once, then it is used up.
+- `/users` lists who has joined (name, @username, id, join Day and the start of their code). `/revoke <id, @username or first name>` removes someone's access: their data is kept, they aren't told, and they can only rejoin with a new code. If a first name matches several Users, use the id.
+- Anyone else gets one invite-only reply an hour and nothing more: no model calls, no Official Source lookups. Codes are stored as hashes, and a stranger is limited to 5 code guesses an hour.
+- Users who already had data when invites shipped are admitted by the migration.
 
 ## Test
 
