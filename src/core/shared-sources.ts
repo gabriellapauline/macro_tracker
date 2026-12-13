@@ -19,6 +19,7 @@ const CONTRIBUTED_KINDS: readonly StoredKind[] = ["brand", "label_photo"];
 /** Two contributions agree when their Calories are within this share of each other, plus the slack. */
 const AGREEMENT_TOLERANCE = 0.2;
 const AGREEMENT_SLACK_KCAL = 10;
+const AGREEMENT_SLACK_GRAMS = 2;
 
 type Contribution = Parameters<typeof saveOfficialSource>[1];
 
@@ -31,17 +32,13 @@ export async function contributeSource(
   source: Omit<Contribution, "contributedBy" | "shared">,
   contributor: { userId: number; credible: boolean },
 ): Promise<OfficialSource | null> {
-  let shared = contributor.credible;
-  if (!shared) {
-    const waiting = (await findUnconfirmedSources(db, source.foodName, CONTRIBUTED_KINDS, contributor.userId)).filter((other) =>
-      agree(other, source),
-    );
-    if (waiting.length > 0) {
-      await shareSources(db, waiting.map((other) => other.id));
-      shared = true;
-    }
-  }
-  return saveOfficialSource(db, { ...source, contributedBy: contributor.userId, shared });
+  const waiting = contributor.credible
+    ? []
+    : (await findUnconfirmedSources(db, source.foodName, CONTRIBUTED_KINDS, contributor.userId)).filter((other) => agree(other, source));
+  const saved = await saveOfficialSource(db, { ...source, contributedBy: contributor.userId, shared: contributor.credible || waiting.length > 0 });
+  // Saved first, so a failed save never shares a source nothing confirmed.
+  if (saved && waiting.length > 0) await shareSources(db, waiting.map((other) => other.id));
+  return saved;
 }
 
 type Facts = Pick<OfficialSource, "calories" | "protein" | "carbohydrate" | "fat"> & { basis?: OfficialSource["basis"] };
@@ -51,7 +48,14 @@ function agree(a: Facts, b: Facts): boolean {
   if ((a.basis ?? "serving") !== (b.basis ?? "serving")) return false;
   const x = a.calories ?? caloriesFromMacros(a);
   const y = b.calories ?? caloriesFromMacros(b);
-  return Math.abs(x - y) <= AGREEMENT_TOLERANCE * Math.max(x, y) + AGREEMENT_SLACK_KCAL;
+  const close = (p: number, q: number, slack: number) => Math.abs(p - q) <= AGREEMENT_TOLERANCE * Math.max(p, q) + slack;
+  // Calories alone could be matched by wildly different Macros.
+  return (
+    close(x, y, AGREEMENT_SLACK_KCAL) &&
+    close(a.protein, b.protein, AGREEMENT_SLACK_GRAMS) &&
+    close(a.carbohydrate, b.carbohydrate, AGREEMENT_SLACK_GRAMS) &&
+    close(a.fat, b.fat, AGREEMENT_SLACK_GRAMS)
+  );
 }
 
 // Reporting
@@ -81,7 +85,7 @@ export async function reportSource(
   // Only a User who logged a Food Entry with the source can report it.
   const { rows } = await db.query<{ review: OfficialSource["review"] }>(
     `SELECT s.review FROM official_sources s
-      WHERE s.id = $1::bigint
+      WHERE s.id = $1::bigint AND s.kind IN ('brand', 'label_photo')
         AND EXISTS (SELECT 1 FROM food_entries e JOIN meals m ON m.id = e.meal_id WHERE e.official_source_id = s.id AND m.user_id = $2)`,
     [id, report.userId],
   );

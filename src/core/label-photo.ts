@@ -276,7 +276,8 @@ async function isCredibleLabel(model: ModelPort, name: string, facts: LabelFacts
   try {
     reading = await model.splitMeal({ text: name });
   } catch (error) {
-    console.error(`Estimating ${name} to check its label failed`, error);
+    // At the limit too: the label was already read (and a named one taken from its wait), so it is kept for this User, unshared.
+    if (!(error instanceof ModelLimitReached)) console.error(`Estimating ${name} to check its label failed`, error);
     return false;
   }
   const estimate = reading.kind === "meal" ? reading.foodEntries[0] : undefined;

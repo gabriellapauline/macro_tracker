@@ -157,6 +157,18 @@ describe("a credible label photo", () => {
   });
 });
 
+describe("a label photo at the model-call limit", () => {
+  it("keeps the label for its contributor only, rather than losing it, when the Estimate check can't be made", async () => {
+    const model = scriptedModel({ "McDonald's Big Mac": [bigMac] }, {}, searchAnswering(null), { "": label() });
+    const { bot, db } = await createRecordingTestBot({}, { model, modelCallsPerDay: 1 });
+
+    const [reply] = await bot.handle(privatePhoto(ALICE, photo), NOW);
+
+    expect(reply!.text).toContain("only you, until confirmed");
+    expect((await db.query("SELECT shared FROM official_sources")).rows).toEqual([{ shared: false }]);
+  });
+});
+
 describe("a web search result", () => {
   it("far from the Estimate is used for the User who searched only", async () => {
     const search = searchAnswering(hostileFacts, null);
