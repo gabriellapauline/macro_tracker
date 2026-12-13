@@ -79,6 +79,12 @@ describe("/users", () => {
     expect(reply.text).not.toContain("Alice");
   });
 
+  it("doesn't list the owner, even when the migration admitted their row", async () => {
+    const { owner, db } = await setup();
+    await db.query("INSERT INTO users (telegram_id, admitted_at) VALUES ($1, now())", [OWNER]);
+    expect((await owner("/users")).text).toContain("No one");
+  });
+
   it("lists a User admitted before invites without a code", async () => {
     const { owner, db } = await setup();
     await db.query("INSERT INTO users (telegram_id, admitted_at) VALUES (555, now())");

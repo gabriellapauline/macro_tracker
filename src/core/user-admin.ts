@@ -14,7 +14,9 @@ type Member = {
   invite_hint: string | null;
 };
 
-const MEMBERS = `SELECT telegram_id, first_name, username, admitted_at, invite_hint FROM users WHERE admitted_at IS NOT NULL`;
+/** Admitted Users other than the owner, who is always in and may have a row from before invites. $1 is the owner's id. */
+const MEMBERS = `SELECT telegram_id, first_name, username, admitted_at, invite_hint FROM users
+  WHERE admitted_at IS NOT NULL AND telegram_id <> $1::bigint`;
 
 /** "Alice (@alice)": names are Telegram's, so escaped for the HTML replies they appear in. */
 function who(member: Member): string {
@@ -23,8 +25,8 @@ function who(member: Member): string {
 }
 
 /** The owner's `/users`: everyone admitted, one per line, oldest first. */
-export async function listUsers(db: Queryable): Promise<Reply> {
-  const { rows } = await db.query<Member>(`${MEMBERS} ORDER BY admitted_at, telegram_id`);
+export async function listUsers(db: Queryable, ownerTelegramId: number): Promise<Reply> {
+  const { rows } = await db.query<Member>(`${MEMBERS} ORDER BY admitted_at, telegram_id`, [ownerTelegramId]);
   if (rows.length === 0) return { text: "👥 No one has joined yet.\n• Send /invite to get a code for a friend", html: true };
   const lines = rows.map(
     (member) =>
@@ -50,11 +52,11 @@ export async function revokeUser(db: Queryable, input: { ownerTelegramId: number
   if (/^\d{17,}$/.test(query)) return { text: "🤷 No admitted User matches that. /users lists everyone." };
   const { rows } = await db.query<Member>(
     /^\d+$/.test(query)
-      ? `${MEMBERS} AND telegram_id = $1::bigint`
+      ? `${MEMBERS} AND telegram_id = $2::bigint`
       : query.startsWith("@")
-        ? `${MEMBERS} AND lower(username) = lower(substr($1::text, 2))`
-        : `${MEMBERS} AND lower(first_name) = lower($1) ORDER BY admitted_at, telegram_id`,
-    [query],
+        ? `${MEMBERS} AND lower(username) = lower(substr($2::text, 2))`
+        : `${MEMBERS} AND lower(first_name) = lower($2) ORDER BY admitted_at, telegram_id`,
+    [input.ownerTelegramId, query],
   );
   if (rows.length === 0) return { text: "🤷 No admitted User matches that. /users lists everyone." };
   if (rows.length > 1) {

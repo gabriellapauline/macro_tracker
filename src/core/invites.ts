@@ -70,7 +70,7 @@ export async function gateByInvite(
   if (userId === ownerTelegramId) {
     if (text === undefined) return null;
     if (INVITE_COMMAND.test(text.trim())) return [{ text: await createInvite(db, now) }];
-    if (USERS_COMMAND.test(text.trim())) return [await listUsers(db)];
+    if (USERS_COMMAND.test(text.trim())) return [await listUsers(db, ownerTelegramId)];
     const revoke = REVOKE_COMMAND.exec(text.trim());
     if (revoke) return [await revokeUser(db, { ownerTelegramId, who: revoke[1] ?? "" })];
     return null;

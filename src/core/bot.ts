@@ -111,6 +111,7 @@ export function createBotCore(deps: {
   const logPhotoMeal = createPhotoMealLogger();
   return {
     async handle(incoming, now) {
+      // Groups and channels are ignored: the bot is for private chats only.
       if (incoming.chat.type !== "private") return [];
       // Before anything costly: an uninvited User never reaches a model call, a photo download or a lookup.
       if (deps.ownerTelegramId !== undefined) {
@@ -131,7 +132,6 @@ async function route(
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
 ): Promise<Reply[]> {
-  if (incoming.chat.type !== "private") return [];
   if (incoming.kind === "button" && isLabelButton(incoming.data)) {
     return skipLabelName(deps, { userId: incoming.from.id, now });
   }
