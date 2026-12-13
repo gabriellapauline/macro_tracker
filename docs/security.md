@@ -56,5 +56,5 @@ These belong to other tickets and are written down here so the threat model is i
 ## Known limits
 
 - The sanitizer makes text safe to store and show; it can't make a model obey. A hostile page can still talk the model into numbers that merely look plausible. The caps, the Calories checks, the Estimate comparison and (once built) the shared-source protections bound what that costs.
-- An invited friend can pass their code on only by giving it away before they use it: a code works once, so the owner decides who joins. A friend who joined can still use their own daily calls, up to the global cap, until revoked.
+- Whoever holds an unused code can join with it, so the owner should send codes privately, to people they trust.
 - Names already stored before this was added are not rewritten. They are escaped when shown in HTML replies, and non-HTML replies send text with no parse mode.
