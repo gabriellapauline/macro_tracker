@@ -94,6 +94,13 @@ describe("/invite", () => {
     expect(reply!.text).toContain("Sat 19 Dec");
   });
 
+  it("still works when the owner adds words, rather than going to the model", async () => {
+    const { bot, modelCalls } = await inviteBot();
+    const [reply] = await bot.handle(privateText(OWNER, "/invite for my friend"), NOW);
+    expect(reply!.text).toMatch(CODE);
+    expect(modelCalls).toEqual([]);
+  });
+
   it("is for the owner only: an invited friend is treated as with any unknown command, a stranger is turned away", async () => {
     const { bot, newCode } = await inviteBot();
     await bot.handle(privateText(FRIEND, `/start ${await newCode()}`), NOW);
@@ -263,6 +270,14 @@ describe("the global daily model-call cap", () => {
     expect(nextDay[0]!.text).toContain("Logged:");
     expect(modelCalls).toHaveLength(2);
     expect(ownerNotices).toHaveLength(2);
+  });
+
+  it("tries again to tell the owner when sending the notice failed", async () => {
+    const failing = await inviteBot({ modelCallsPerDayTotal: 0, failOwnerNotices: true });
+    await failing.bot.handle(privateText(OWNER, "egg"), NOW);
+    await failing.bot.handle(privateText(OWNER, "egg"), NOW);
+    const { rows } = await failing.db.query("SELECT 1 FROM owner_notices");
+    expect(rows).toEqual([]);
   });
 
   it("is checked even when invites are off", async () => {

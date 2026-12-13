@@ -45,8 +45,8 @@ function codeIn(text: string): string | null {
   return normalizeCode(start ? (start[1] ?? "") : text.trim());
 }
 
-const INVITE_COMMAND = /^\/invite(?:@\w+)?$/i;
-const USERS_COMMAND = /^\/users(?:@\w+)?$/i;
+const INVITE_COMMAND = /^\/invite(?:@\w+)?(?:\s.*)?$/is;
+const USERS_COMMAND = /^\/users(?:@\w+)?(?:\s.*)?$/is;
 const REVOKE_COMMAND = /^\/revoke(?:@\w+)?(?:\s+(.*))?$/is;
 
 /**

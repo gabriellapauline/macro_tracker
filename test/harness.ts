@@ -150,6 +150,8 @@ export async function createRecordingTestBot(
     modelCallsPerDayTotal?: number;
     /** Turns invite-only on, with this Telegram ID as the owner. Unset, everyone may use the bot. */
     ownerTelegramId?: number;
+    /** Makes every message to the owner fail, as when Telegram is down. */
+    failOwnerNotices?: boolean;
     governmentDatabase?: GovernmentDatabasePort;
   } = {},
 ) {
@@ -166,7 +168,10 @@ export async function createRecordingTestBot(
       modelCallsPerDay: options.modelCallsPerDay,
       modelCallsPerDayTotal: options.modelCallsPerDayTotal,
       ownerTelegramId: options.ownerTelegramId,
-      notifyOwner: async (text) => void ownerNotices.push(text),
+      notifyOwner: async (text) => {
+        if (options.failOwnerNotices) throw new Error("Telegram is down");
+        ownerNotices.push(text);
+      },
       governmentDatabase: options.governmentDatabase,
     }), modelCalls, ownerNotices, db };
 }

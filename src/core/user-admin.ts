@@ -1,5 +1,6 @@
 import type { Queryable } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
+import { sanitizeName } from "./sanitize.ts";
 import { dayOf } from "./days.ts";
 import { escapeHtml } from "./view-replies.ts";
 import { formatDay } from "./replies.ts";
@@ -40,7 +41,8 @@ export async function listUsers(db: Queryable): Promise<Reply> {
  * Users revokes no one.
  */
 export async function revokeUser(db: Queryable, input: { ownerTelegramId: number; who: string }): Promise<Reply> {
-  const query = input.who.trim();
+  // Names are stored sanitized, so the name is looked up the way /users shows it.
+  const query = input.who.startsWith("@") || /^\d+$/.test(input.who.trim()) ? input.who.trim() : sanitizeName(input.who);
   if (!query) return { text: "🚫 Say who to revoke: /revoke <id, @username or first name>. /users lists everyone." };
   if (query === String(input.ownerTelegramId)) return { text: "🚫 You're the owner, so you can't be revoked." };
 

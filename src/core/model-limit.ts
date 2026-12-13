@@ -2,7 +2,7 @@ import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import type { ModelPort } from "./model-port.ts";
-import { claimModelCall, claimOwnerNotice, claimTotalModelCall } from "./model-usage-store.ts";
+import { claimModelCall, claimOwnerNotice, claimTotalModelCall, releaseOwnerNotice } from "./model-usage-store.ts";
 import { globalCapReachedNotice, globalModelLimitReached, modelLimitReached } from "./replies.ts";
 import { ensureUser, type User } from "./users.ts";
 
@@ -154,11 +154,19 @@ async function claimCall(
 }
 
 async function tellOwnerOnce(db: Db, day: string, total: TotalCap): Promise<void> {
+  const notice = { day, kind: "model_calls_total" };
+  if (!total.notifyOwner) return;
   try {
-    if (total.notifyOwner && (await claimOwnerNotice(db, { day, kind: "model_calls_total" }))) {
-      await total.notifyOwner(globalCapReachedNotice(total.limit));
-    }
+    if (!(await claimOwnerNotice(db, notice))) return;
+  } catch (error) {
+    console.error("Couldn't record the global cap notice", error);
+    return;
+  }
+  try {
+    await total.notifyOwner(globalCapReachedNotice(total.limit));
   } catch (error) {
     console.error("Couldn't tell the owner the global cap was reached", error);
+    // Not told, so the next refused call that Day tries again.
+    await releaseOwnerNotice(db, notice).catch(() => {});
   }
 }

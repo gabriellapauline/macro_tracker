@@ -51,3 +51,8 @@ export async function claimOwnerNotice(db: Queryable, notice: { day: string; kin
   );
   return rows.length > 0;
 }
+
+/** Gives back a notice claimed by `claimOwnerNotice` that couldn't be sent, so the next attempt that Day tries again. */
+export async function releaseOwnerNotice(db: Queryable, notice: { day: string; kind: string }): Promise<void> {
+  await db.query(`DELETE FROM owner_notices WHERE day = $1 AND kind = $2`, [notice.day, notice.kind]);
+}

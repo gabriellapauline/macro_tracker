@@ -101,6 +101,13 @@ describe("/revoke", () => {
     }
   });
 
+  it("finds a first name the way /users shows it, even one the sanitizer changed", async () => {
+    const { join, owner } = await setup();
+    await join(FRIEND, { firstName: "  Alice\n  B  " });
+
+    expect((await owner("/revoke Alice\n  B")).text).toContain("Revoked");
+  });
+
   it("asks for the id when a first name matches several Users, and revokes no one", async () => {
     const { join, say, owner } = await setup();
     await join(FRIEND, ALICE);
