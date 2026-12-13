@@ -19,6 +19,9 @@ describe("runConfigFromEnv", () => {
       transport: { kind: "polling" },
       modelCallsPerDay: undefined,
       modelCallsPerDayTotal: undefined,
+      anthropicUsdPerUserPerDay: undefined,
+      anthropicUsdPerDayTotal: undefined,
+      prices: {},
       ownerTelegramId: undefined,
     });
   });
@@ -43,6 +46,9 @@ describe("runConfigFromEnv", () => {
       },
       modelCallsPerDay: undefined,
       modelCallsPerDayTotal: undefined,
+      anthropicUsdPerUserPerDay: undefined,
+      anthropicUsdPerDayTotal: undefined,
+      prices: {},
       ownerTelegramId: 42,
     });
   });

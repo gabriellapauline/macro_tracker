@@ -1,3 +1,5 @@
+import { type Prices, priceOverridesFromEnv, usdSetting } from "./core/model-pricing.ts";
+
 /** Where Telegram sends updates in webhook mode, under the public WEBHOOK_URL. */
 export const WEBHOOK_PATH = "/telegram";
 
@@ -23,6 +25,12 @@ export interface RunConfig {
   modelCallsPerDay: number | undefined;
   /** Model calls all Users together may make per Day; unset means the bot core's default. */
   modelCallsPerDayTotal: number | undefined;
+  /** What one User's Anthropic calls may cost per Day, in US dollars; unset means the bot core's default. */
+  anthropicUsdPerUserPerDay: number | undefined;
+  /** What all Users' Anthropic calls may cost per UTC Day, in US dollars; unset means the bot core's default. */
+  anthropicUsdPerDayTotal: number | undefined;
+  /** Anthropic price overrides from env; empty means the built-in list prices. */
+  prices: Partial<Prices>;
   /** The owner's Telegram ID. Unset (local development only) means the bot is open to everyone. */
   ownerTelegramId: number | undefined;
 }
@@ -67,6 +75,15 @@ export function runConfigFromEnv(env: Record<string, string | undefined>): RunCo
     transport,
     modelCallsPerDay: wholeNumberSetting("MODEL_CALLS_PER_DAY", get("MODEL_CALLS_PER_DAY")),
     modelCallsPerDayTotal: wholeNumberSetting("MODEL_CALLS_PER_DAY_TOTAL", get("MODEL_CALLS_PER_DAY_TOTAL")),
+    anthropicUsdPerUserPerDay: usdSetting("ANTHROPIC_USD_PER_USER_PER_DAY", get("ANTHROPIC_USD_PER_USER_PER_DAY")),
+    anthropicUsdPerDayTotal: usdSetting("ANTHROPIC_USD_PER_DAY_TOTAL", get("ANTHROPIC_USD_PER_DAY_TOTAL")),
+    prices: priceOverridesFromEnv({
+      ANTHROPIC_INPUT_USD_PER_MTOK: get("ANTHROPIC_INPUT_USD_PER_MTOK"),
+      ANTHROPIC_OUTPUT_USD_PER_MTOK: get("ANTHROPIC_OUTPUT_USD_PER_MTOK"),
+      ANTHROPIC_LONG_INPUT_USD_PER_MTOK: get("ANTHROPIC_LONG_INPUT_USD_PER_MTOK"),
+      ANTHROPIC_LONG_OUTPUT_USD_PER_MTOK: get("ANTHROPIC_LONG_OUTPUT_USD_PER_MTOK"),
+      ANTHROPIC_WEB_SEARCH_USD_PER_1000: get("ANTHROPIC_WEB_SEARCH_USD_PER_1000"),
+    }),
     ownerTelegramId: ownerTelegramId(get("OWNER_TELEGRAM_ID"), transport.kind === "webhook" || get("NODE_ENV") === "production"),
   };
 }

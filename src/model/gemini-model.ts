@@ -1,6 +1,7 @@
 import { type ContentListUnion, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { LabelReading, MealReading, EditReading, ModelPort, OfficialFacts } from "../core/model-port.ts";
+import { reportModelUsage } from "../core/model-usage-report.ts";
 import {
   findOfficialFactsPrompt,
   OfficialFactsAnswer,
@@ -32,6 +33,18 @@ const editOutputJsonSchema = z.toJSONSchema(EditOutput);
 
 export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
   const ai = new GoogleGenAI({ apiKey });
+  /** Every request reports its tokens; Gemini's free tier costs nothing, but the bot counts and records the call. */
+  const generate = async (params: Parameters<typeof ai.models.generateContent>[0]) => {
+    const response = await ai.models.generateContent(params);
+    const usage = response.usageMetadata;
+    reportModelUsage({
+      provider: "gemini",
+      model: params.model,
+      inputTokens: usage?.promptTokenCount ?? 0,
+      outputTokens: usage?.candidatesTokenCount ?? 0,
+    });
+    return response;
+  };
   return {
     async splitMeal({ text, image }): Promise<MealReading> {
       const contents: ContentListUnion = image
@@ -41,7 +54,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
             ...(text ? [{ text }] : []),
           ]
         : text;
-      const response = await ai.models.generateContent({
+      const response = await generate({
         model: MODEL,
         contents,
         config: {
@@ -63,7 +76,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
      * model's URL is checked against them.
      */
     async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
-      const search = await ai.models.generateContent({
+      const search = await generate({
         model: searchModel,
         contents: findOfficialFactsPrompt(name),
         config: { tools: [{ googleSearch: {} }], abortSignal: signal },
@@ -100,7 +113,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       }));
       const notes = withCitations(text, claims);
 
-      const read = await ai.models.generateContent({
+      const read = await generate({
         model: MODEL,
         contents: researchNotesPrompt(name, notes, searchedPages),
         config: {
@@ -120,7 +133,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
     },
 
     async readLabel({ image, text }): Promise<LabelReading | null> {
-      const response = await ai.models.generateContent({
+      const response = await generate({
         model: MODEL,
         contents: [
           { inlineData: { mimeType: image.mimeType, data: Buffer.from(image.data).toString("base64") } },
@@ -143,7 +156,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
     },
 
     async readEdit(input): Promise<EditReading> {
-      const response = await ai.models.generateContent({
+      const response = await generate({
         model: MODEL,
         contents: editPrompt(input),
         config: {

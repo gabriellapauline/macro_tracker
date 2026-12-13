@@ -12,6 +12,16 @@ Without `DATABASE_URL`, data is kept in a local PGlite database under `.data/`.
 
 Each User may make 50 model calls per Day, reset at midnight in their time zone. Set `MODEL_CALLS_PER_DAY` to change it (0 turns the model off). `MODEL_CALLS_PER_DAY_TOTAL` caps all Users together per Day (UTC, default 500); when it is reached everyone gets the limit reply and the owner is told once that Day.
 
+### Usage limits and cost
+
+Only Anthropic costs money: Official Source web searches (`SEARCH_PROVIDER=anthropic`) and `MODEL_PROVIDER=anthropic`. Every model call is recorded with its User, Day, provider, kind (meal, edit, label, search) and cost, worked out from the usage the response reports (input, output and cache tokens, and web search requests). Gemini's free tier costs $0 but still counts as a call.
+
+- `ANTHROPIC_USD_PER_USER_PER_DAY` (default `0.10`): the most one User's Anthropic calls may cost per Day, reset at their midnight. Before a search the bot checks the User's remaining budget covers its worst case (3 searches at $0.01 plus a $0.02 token allowance, $0.05 in all). If not, the search is skipped, the Meal is still logged with Estimates, and the User is told once that Day.
+- `ANTHROPIC_USD_PER_DAY_TOTAL` (default `2.00`): the same for all Users together per UTC Day. When it is reached, searches stop for everyone and the owner is told once.
+- Prices are `claude-haiku-5-5`'s list prices, and can be overridden with `ANTHROPIC_INPUT_USD_PER_MTOK`, `ANTHROPIC_OUTPUT_USD_PER_MTOK`, `ANTHROPIC_LONG_INPUT_USD_PER_MTOK`, `ANTHROPIC_LONG_OUTPUT_USD_PER_MTOK` (prompts over 100K tokens) and `ANTHROPIC_WEB_SEARCH_USD_PER_1000`. Cache writes cost 1.25x the input price and cache reads 0.1x.
+- `/usage` shows a User their own Day, like `🤖 calls 12 / 50 · 🔎 searches 3 · 💵 $0.031 / $0.10`. The owner's `/usage` also shows every User's Day and today's total against the global limits.
+- The owner's `/limits` lists the defaults and any overrides. `/limits <user> calls <n>` and `/limits <user> usd <amount>` set one User's own limits (`<user>` is an id, @username or first name), and `/limits <user> default` clears them.
+
 ## Invite-only access
 
 The bot is invite-only. Set `OWNER_TELEGRAM_ID` to your Telegram user ID (message @userinfobot to find it); it is required with `NODE_ENV=production` or `WEBHOOK_URL`, so a deployed bot is never open to everyone. Locally, leave it unset and anyone can use the bot.
