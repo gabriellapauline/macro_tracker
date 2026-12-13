@@ -48,16 +48,19 @@ export async function revokeUser(db: Queryable, input: { ownerTelegramId: number
   if (!query) return { text: "🚫 Say who to revoke: /revoke <id, @username or first name>. /users lists everyone." };
   if (query === String(input.ownerTelegramId)) return { text: "🚫 You're the owner, so you can't be revoked." };
 
-  // A digit string longer than a Telegram id can't be an id (and would overflow bigint).
-  if (/^\d{17,}$/.test(query)) return { text: "🤷 No admitted User matches that. /users lists everyone." };
-  const { rows } = await db.query<Member>(
-    /^\d+$/.test(query)
-      ? `${MEMBERS} AND telegram_id = $2::bigint`
-      : query.startsWith("@")
-        ? `${MEMBERS} AND lower(username) = lower(substr($2::text, 2))`
-        : `${MEMBERS} AND lower(first_name) = lower($2) ORDER BY admitted_at, telegram_id`,
-    [input.ownerTelegramId, query],
-  );
+  const find = async (sql: string, parameter: string) =>
+    (await db.query<Member>(sql, [input.ownerTelegramId, parameter])).rows;
+  const byName = () => find(`${MEMBERS} AND lower(first_name) = lower($2) ORDER BY admitted_at, telegram_id`, query);
+  let rows: Member[];
+  if (query.startsWith("@")) {
+    rows = await find(`${MEMBERS} AND lower(username) = lower(substr($2::text, 2))`, query);
+  } else if (/^\d+$/.test(query)) {
+    // An id first (a longer digit string can't be one, and would overflow bigint), else a first name such as "2024".
+    rows = query.length <= 16 ? await find(`${MEMBERS} AND telegram_id = $2::bigint`, query) : [];
+    if (rows.length === 0) rows = await byName();
+  } else {
+    rows = await byName();
+  }
   if (rows.length === 0) return { text: "🤷 No admitted User matches that. /users lists everyone." };
   if (rows.length > 1) {
     return {

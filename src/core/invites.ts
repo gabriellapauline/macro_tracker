@@ -42,7 +42,9 @@ function hashCode(normalized: string): Buffer {
 /** The code in `/start <code>`, or in a message that is nothing but a code; null for any other message. */
 function codeIn(text: string): string | null {
   const start = /^\/start(?:@\w+)?(?:\s+(.*))?$/is.exec(text.trim());
-  return normalizeCode(start ? (start[1] ?? "") : text.trim());
+  if (start) return normalizeCode(start[1] ?? "");
+  // Alone, a code must have its hyphen, so an ordinary 8-letter word isn't taken for one.
+  return /^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$/.test(text.trim()) ? normalizeCode(text) : null;
 }
 
 const INVITE_COMMAND = /^\/invite(?:@\w+)?(?:\s.*)?$/is;

@@ -142,11 +142,21 @@ describe("joining with a code", () => {
     expect(modelCalls).toHaveLength(1);
   });
 
-  it("just the code works too, in any case and without the hyphen", async () => {
+  it("just the code works too, in any case", async () => {
     const { bot, newCode } = await inviteBot();
     const code = await newCode();
 
-    const joined = await bot.handle(privateText(FRIEND, code.replace("-", "").toLowerCase()), NOW);
+    const joined = await bot.handle(privateText(FRIEND, code.toLowerCase()), NOW);
+
+    expect(joined[0]!.text).toContain("You're in");
+  });
+
+  it("/start takes the code without its hyphen, but an ordinary 8-letter word alone is no code attempt", async () => {
+    const { bot, newCode } = await inviteBot();
+    const code = await newCode();
+
+    expect((await bot.handle(privateText(STRANGER, "PASTRAMI"), NOW))[0]!.text).toBe(INVITE_ONLY);
+    const joined = await bot.handle(privateText(FRIEND, `/start ${code.replace("-", "")}`), NOW);
 
     expect(joined[0]!.text).toContain("You're in");
   });

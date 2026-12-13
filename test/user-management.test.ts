@@ -114,6 +114,13 @@ describe("/revoke", () => {
     expect((await owner("/revoke Alice\n  B")).text).toContain("Revoked");
   });
 
+  it("falls back to the first name when an all-digit argument is no id", async () => {
+    const { join, owner } = await setup();
+    await join(FRIEND, { firstName: "2024" });
+
+    expect((await owner("/revoke 2024")).text).toContain("Revoked");
+  });
+
   it("asks for the id when a first name matches several Users, and revokes no one", async () => {
     const { join, say, owner } = await setup();
     await join(FRIEND, ALICE);
