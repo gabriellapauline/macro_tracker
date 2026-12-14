@@ -40,7 +40,7 @@ _Avoid_: Nutrition info, label data
 
 **Official Source**:
 Nutrition Facts from the brand's or restaurant's own publication, a photo of the Food's packaging label, or a government food database (Singapore's or the US's).
-A label photo or web search result is **shared** with other Users only once it is credible against the Estimate, or a second User's agrees; until then, or once reported, only the User who added it uses it (docs/security.md).
+A web search result is **shared** with other Users only once it is credible against the Estimate, or a second User's agrees (a label photo is shared at once); until then, or once reported, only the User who added it uses it (docs/security.md).
 _Avoid_: Reference, citation
 
 **Estimate**:

@@ -80,92 +80,26 @@ async function setup(options: { labels?: Record<string, LabelReading>; search?: 
 const logBigMac = async (bot: Awaited<ReturnType<typeof setup>>["bot"], userId: number, at = NOW) =>
   (await bot.handle(privateText(userId, "a big mac"), at))[0]!;
 
-describe("a label photo far from the Estimate", () => {
-  it("is used for its contributor only, and says so", async () => {
-    const { bot } = await setup({ labels: { "": hostileLabel } });
-
-    const [own] = await bot.handle(privatePhoto(ALICE, photo), NOW);
-
-    expect(own!.text).toContain("McDonald's Big Mac (1 burger (219 g)): 2p 5c 2f · 50 kcal");
-    expect(own!.text).toContain("🏷️ label photo, Sun 13 Dec · 1 serving = 219 g · 🔒 only you, until confirmed");
-    // The contributor's own later Meal uses it too.
-    expect((await logBigMac(bot, ALICE, hoursLater(1))).text).toContain("50 kcal (🏷️ label photo");
-  });
-
-  it("gives another User the Estimate instead", async () => {
-    const { bot } = await setup({ labels: { "": hostileLabel } });
-    await bot.handle(privatePhoto(ALICE, photo), NOW);
-
-    const other = await logBigMac(bot, BOB, hoursLater(1));
-
-    expect(other.text).toContain("McDonald's Big Mac (1 burger): 26p 45c 28f · 563 kcal (estimate)");
-    expect(other.text).not.toContain("label photo");
-  });
-
-  it("becomes shared when a second User's label agrees with it", async () => {
-    const { bot } = await setup({ labels: { "": hostileLabel } });
-    await bot.handle(privatePhoto(ALICE, photo), NOW);
-
-    const [second] = await bot.handle(privatePhoto(BOB, photo), hoursLater(1));
-    const carol = await logBigMac(bot, CAROL, hoursLater(2));
-
-    // Bob's label is shared at once, and so is Alice's, which it confirmed.
-    expect(second!.text).not.toContain("only you");
-    expect(carol.text).toContain("2p 5c 2f · 50 kcal (🏷️ label photo");
-    expect(carol.text).not.toContain("only you");
-  });
-
-  it("is not confirmed by the same User sending it again, nor by a label that disagrees", async () => {
-    const { bot } = await setup({ labels: { "": hostileLabel, again: label({ protein: 2, carbohydrate: 5, fat: 2, calories: 55 }), other: label({ protein: 10, carbohydrate: 10, fat: 10, calories: 200 }) } });
-    await bot.handle(privatePhoto(ALICE, photo), NOW);
-
-    const [again] = await bot.handle(privatePhoto(ALICE, photo, "again"), hoursLater(1));
-    const [disagree] = await bot.handle(privatePhoto(BOB, photo, "other"), hoursLater(2));
-
-    expect(again!.text).toContain("only you");
-    // 200 kcal is credible against the 563 Estimate (within the factor of 3), so it is shared by itself.
-    expect(disagree!.text).not.toContain("only you");
-    expect((await logBigMac(bot, CAROL, hoursLater(3))).text).toContain("200 kcal (🏷️ label photo");
-  });
-});
-
-describe("a credible label photo", () => {
-  it("is shared at once, with the contributor and the date recorded", async () => {
-    const { bot, db } = await setup({ labels: { "": label() } });
+describe("a label photo", () => {
+  it("is trusted and shared at once, even when far from the Estimate, with the contributor and date recorded", async () => {
+    const { bot, db } = await setup({ labels: { "": hostileLabel } });
 
     const [own] = await bot.handle(privatePhoto(ALICE, photo), NOW);
     const other = await logBigMac(bot, BOB, hoursLater(1));
 
+    expect(own!.text).toContain("McDonald's Big Mac (1 burger (219 g)): 2p 5c 2f · 50 kcal (🏷️ label photo, Sun 13 Dec · 1 serving = 219 g)");
     expect(own!.text).not.toContain("only you");
-    expect(other.text).toContain("563 kcal (🏷️ label photo, Sun 13 Dec");
-    const { rows } = await db.query<{ contributed_by: number; retrieved_at: Date; shared: boolean }>(
-      `SELECT contributed_by, retrieved_at, shared FROM official_sources`,
-    );
+    expect(other.text).toContain("50 kcal (🏷️ label photo");
+    const { rows } = await db.query(`SELECT contributed_by, retrieved_at, shared FROM official_sources`);
     expect(rows).toEqual([{ contributed_by: ALICE, retrieved_at: NOW, shared: true }]);
   });
 
-  it("is not shared when the Estimate can't be had, until a second User agrees", async () => {
-    // The model has no answer for the Food's name, so there is nothing to check the label against.
-    const model = scriptedModel({ "a big mac": [bigMac] }, {}, searchAnswering(null), { "": label() });
-    const made = await createRecordingTestBot({}, { model });
+  it("makes no model call to check it against an Estimate", async () => {
+    const { bot, modelCalls } = await setup({ labels: { "": label() } });
 
-    const [own] = await made.bot.handle(privatePhoto(ALICE, photo), NOW);
-    const other = (await made.bot.handle(privateText(BOB, "a big mac"), hoursLater(1)))[0]!;
+    await bot.handle(privatePhoto(ALICE, photo), NOW);
 
-    expect(own!.text).toContain("only you, until confirmed");
-    expect(other.text).toContain("(estimate)");
-  });
-});
-
-describe("a label photo at the model-call limit", () => {
-  it("keeps the label for its contributor only, rather than losing it, when the Estimate check can't be made", async () => {
-    const model = scriptedModel({ "McDonald's Big Mac": [bigMac] }, {}, searchAnswering(null), { "": label() });
-    const { bot, db } = await createRecordingTestBot({}, { model, modelCallsPerDay: 1 });
-
-    const [reply] = await bot.handle(privatePhoto(ALICE, photo), NOW);
-
-    expect(reply!.text).toContain("only you, until confirmed");
-    expect((await db.query("SELECT shared FROM official_sources")).rows).toEqual([{ shared: false }]);
+    expect(modelCalls.map((call) => call.method)).toEqual(["readLabel"]);
   });
 });
 

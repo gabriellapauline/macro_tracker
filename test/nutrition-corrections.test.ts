@@ -25,8 +25,6 @@ const bar = (name: string, servings = 1) => ({
 const SCRIPT: Script = {
   "a quest bar": [bar("Quest bar")],
   "two quest bars": [bar("Quest bar", 2)],
-  // The label check estimates the Food by its name.
-  "Quest bar": [bar("Quest bar")],
   portion: [],
 };
 
@@ -367,8 +365,6 @@ describe("a newer Official Source", () => {
 describe("review fixes", () => {
   const script: Script = {
     "a quest bar": [bar("Quest bar")],
-    "Quest bar": [bar("Quest bar")],
-    Granola: [{ name: "Granola", quantity: "1 serving", protein: 4, carbohydrate: 28, fat: 8, calories: 200 }],
     "half plate rice": [{ name: "Rice", quantity: "½ plate", protein: 4, carbohydrate: 40, fat: 1, calories: 200 }],
     "a plate rice": [{ name: "Rice", quantity: "1 plate", protein: 8, carbohydrate: 80, fat: 2, calories: 400 }],
     "50 g quest bar": [{ ...bar("Quest bar"), quantity: "50 g", grams: 50, servings: undefined }],
