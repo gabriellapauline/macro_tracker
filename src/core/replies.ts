@@ -385,6 +385,25 @@ export function globalModelLimitReached(limit: number): string {
   return "🚦 The bot has used all of today's AI requests across everyone, so I couldn't handle that message.\n• They reset at midnight UTC";
 }
 
+/** US dollars for a reply, from millionths: at least 2 decimals, more only where there is something to show ($0.10, $0.031). */
+export function formatUsd(micros: number): string {
+  const trimmed = (micros / 1_000_000).toFixed(6).replace(/0+$/, "");
+  const [whole, decimals = ""] = trimmed.split(".");
+  return `$${whole}.${decimals.padEnd(2, "0")}`;
+}
+
+/** Sent to a User, once a Day, when a search was skipped because the Anthropic budget is used up. */
+export function searchBudgetUsedUp(scope: "user" | "total"): string {
+  return scope === "user"
+    ? "🔎 Search budget used up today, so this is an Estimate"
+    : "🔎 The bot's search budget is used up for today, so this is an Estimate";
+}
+
+/** Sent to the owner, once a Day, when the global Anthropic budget is reached. */
+export function anthropicBudgetReachedNotice(budgetMicros: number): string {
+  return `💵 The global Anthropic budget of ${formatUsd(budgetMicros)} is used up for today.\n• Searches stop for every User until midnight UTC\n• Meals are still logged, with Estimates\n• Raise ANTHROPIC_USD_PER_DAY_TOTAL to allow more`;
+}
+
 /** Sent to the owner, once a Day, when the global cap is reached. */
 export function globalCapReachedNotice(limit: number): string {
   return `🚦 The global cap of ${limit} AI requests is used up for today.\n• Every User is stopped until midnight UTC\n• Raise MODEL_CALLS_PER_DAY_TOTAL to allow more`;

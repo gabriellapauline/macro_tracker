@@ -11,11 +11,30 @@ import {
   toOfficialFacts,
   withCitations,
 } from "./official-facts.ts";
+import { DEFAULT_ANTHROPIC_MODEL } from "../core/model-pricing.ts";
+import { beginPaidSearch, reportModelUsage } from "../core/model-usage-report.ts";
 import { LabelAnswer, labelPrompt, READ_LABEL_SYSTEM, toLabelReading } from "./read-label.ts";
 import { EditOutput, editPrompt, READ_EDIT_SYSTEM, toEditReading } from "./read-edit.ts";
 import { MealEstimate, SPLIT_MEAL_SYSTEM, toMealReading } from "./split-meal.ts";
 
-const MODEL = "claude-haiku-5-5";
+const MODEL = DEFAULT_ANTHROPIC_MODEL;
+
+/** Most web searches one search request may run. */
+const MAX_SEARCHES_PER_REQUEST = 3;
+
+/** Tells the bot what a response used, so it can be recorded, priced and limited. */
+function reportUsage(usage: Anthropic.Usage): void {
+  reportModelUsage({
+    provider: "anthropic",
+    model: MODEL,
+    inputTokens: usage.input_tokens,
+    outputTokens: usage.output_tokens,
+    cacheCreationTokens: usage.cache_creation_input_tokens ?? 0,
+    cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+    // As the response reports them: Anthropic doesn't bill a search that failed with an error.
+    webSearches: usage.server_tool_use?.web_search_requests ?? 0,
+  });
+}
 
 /** How often a paused search turn is resumed before giving up. */
 const MAX_SEARCH_CONTINUATIONS = 3;
@@ -40,6 +59,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         messages: [{ role: "user", content }],
         output_config: { format: zodOutputFormat(MealEstimate) },
       });
+      reportUsage(response.usage);
       if (response.stop_reason === "refusal") throw new Error("The model declined to estimate this Meal");
       if (!response.parsed_output) throw new Error(`Model returned no parseable output (stop_reason: ${response.stop_reason})`);
       return toMealReading(response.parsed_output);
@@ -62,22 +82,41 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       /** Searched pages by URL, numbered in the order the search returned them. */
       const searched = new Map<string, { title?: string; citation: number }>();
       const answer: string[] = [];
+      let budgetUsedUp = false;
       /** Each passage of Claude's answer, with the URLs of the searched pages it cites. */
       const cited: { text: string; urls: string[] }[] = [];
       for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
-        const response = await client.messages.create({
-          model: MODEL,
-          max_tokens: 4096,
-          messages,
-          tools: [
-            {
-              type: "web_search_20250305",
-              name: "web_search",
-              max_uses: 3,
-              blocked_domains: THIRD_PARTY_NUTRITION_SITES,
-            },
-          ],
-        }, { signal });
+        // Asked for before every request, so a search budget used up mid-lookup stops the next one.
+        const permit = await beginPaidSearch({ model: MODEL, maxSearches: MAX_SEARCHES_PER_REQUEST, continuation: turn > 0 });
+        if (!permit) {
+          budgetUsedUp = true;
+          break;
+        }
+        // An abort that came before the request was sent ran no search.
+        const abortedBefore = signal?.aborted === true;
+        let response: Anthropic.Message;
+        try {
+          response = await client.messages.create({
+            model: MODEL,
+            max_tokens: 4096,
+            messages,
+            tools: [
+              {
+                type: "web_search_20250305",
+                name: "web_search",
+                max_uses: MAX_SEARCHES_PER_REQUEST,
+                blocked_domains: THIRD_PARTY_NUTRITION_SITES,
+              },
+            ],
+          }, { signal });
+          reportUsage(response.usage);
+        } catch (error) {
+          // Cut off by the timeout, the request may have run its searches without a response to say so: count them as run.
+          if (signal?.aborted && !abortedBefore) reportModelUsage({ provider: "anthropic", model: MODEL, webSearches: MAX_SEARCHES_PER_REQUEST });
+          throw error;
+        } finally {
+          await permit.release();
+        }
         for (const block of response.content) {
           if (block.type === "web_search_tool_result" && !Array.isArray(block.content)) {
             console.warn(`Claude's web search for ${name} failed: ${block.content.error_code}`);
@@ -99,6 +138,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         messages.push({ role: "assistant", content: response.content });
       }
       if (searched.size === 0) {
+        // Skipped, not failed: the User's or everyone's search budget didn't cover another request.
+        if (budgetUsedUp) return null;
         console.warn(`Claude answered without searching for ${name}; is web search enabled in the Claude Console?`);
         return null;
       }
@@ -124,6 +165,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         ],
         output_config: { format: zodOutputFormat(OfficialFactsAnswer) },
       }, { signal });
+      reportUsage(parsed.usage);
       if (!parsed.parsed_output) return null;
       return toOfficialFacts(parsed.parsed_output, searchedUrls);
     },
@@ -147,6 +189,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         ],
         output_config: { format: zodOutputFormat(LabelAnswer) },
       });
+      reportUsage(response.usage);
       // Not reading a label is the safe answer: the photo is then treated as food.
       if (!response.parsed_output) return null;
       return toLabelReading(response.parsed_output);
@@ -160,6 +203,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         messages: [{ role: "user", content: editPrompt(input) }],
         output_config: { format: zodOutputFormat(EditOutput) },
       });
+      reportUsage(response.usage);
       // Changing nothing is the safe answer when the model won't or can't say.
       if (!response.parsed_output) return { kind: "unclear" };
       return toEditReading(response.parsed_output);

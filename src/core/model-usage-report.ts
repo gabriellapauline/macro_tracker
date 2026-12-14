@@ -1,0 +1,39 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ModelUsage } from "./model-pricing.ts";
+
+/** Permission for one paid search request; give it back when the request is done and its usage reported. */
+export type PaidSearchPermit = { release(): Promise<void> };
+
+/** What the bot offers a model provider while it handles one call. */
+export type ModelCallContext = {
+  record(usage: ModelUsage): void;
+  /** Null when the User's or everyone's Anthropic budget can't cover the request's worst case. */
+  beginPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null>;
+};
+
+/**
+ * Set by the bot around every model-port call, so providers report what they
+ * used without the port's methods or their callers changing. Outside a bot
+ * call (a script, a provider test) there is no context: usage goes nowhere
+ * and nothing is limited.
+ */
+export const modelCallContext = new AsyncLocalStorage<ModelCallContext>();
+
+/** Tells the bot what one response used. Call it once per provider response, as soon as it arrives. */
+export function reportModelUsage(usage: ModelUsage): void {
+  modelCallContext.getStore()?.record(usage);
+}
+
+/**
+ * Asks for permission before a paid search request. Null means the budget
+ * can't cover it, and the search must be skipped. Always `release` the permit.
+ */
+export async function beginPaidSearch(request: {
+  model: string;
+  maxSearches: number;
+  /** True for a request that carries on a lookup already under way, which isn't a skipped search when refused. */
+  continuation?: boolean;
+}): Promise<PaidSearchPermit | null> {
+  const context = modelCallContext.getStore();
+  return context ? context.beginPaidSearch(request) : { release: async () => {} };
+}

@@ -72,6 +72,9 @@ const bot = createTelegramBot(
     model,
     modelCallsPerDay: config.modelCallsPerDay,
     modelCallsPerDayTotal: config.modelCallsPerDayTotal,
+    anthropicUsdPerUserPerDay: config.anthropicUsdPerUserPerDay,
+    anthropicUsdPerDayTotal: config.anthropicUsdPerDayTotal,
+    prices: config.prices,
     ownerTelegramId,
     notifyOwner: async (text) => {
       if (ownerTelegramId !== undefined) await bot.api.sendMessage(ownerTelegramId, text);

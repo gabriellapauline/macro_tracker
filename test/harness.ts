@@ -13,8 +13,12 @@ import type {
   ModelPort,
   OfficialFacts,
 } from "../src/core/model-port.ts";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { Prices } from "../src/core/model-pricing.ts";
+import { reportModelUsage } from "../src/core/model-usage-report.ts";
 import { fromPGlite } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
+import { createAnthropicModel } from "../src/model/anthropic-model.ts";
 
 /**
  * What the fake model says to a message: Food Entries (none means it isn't
@@ -58,6 +62,8 @@ export function scriptedModel(
     },
     async splitMeal(input) {
       calls.push(input);
+      // Like Gemini's free tier: tokens used, no cost.
+      reportModelUsage({ provider: "gemini", model: "fake-gemini", inputTokens: 100, outputTokens: 50 });
       const scripted = script[input.text];
       if (!scripted) throw new Error(`No scripted answer for: ${input.text}`);
       return reading(scripted);
@@ -148,6 +154,9 @@ export async function createRecordingTestBot(
     model?: ModelPort;
     modelCallsPerDay?: number;
     modelCallsPerDayTotal?: number;
+    anthropicUsdPerUserPerDay?: number;
+    anthropicUsdPerDayTotal?: number;
+    prices?: Partial<Prices>;
     /** Turns invite-only on, with this Telegram ID as the owner. Unset, everyone may use the bot. */
     ownerTelegramId?: number;
     /** Makes every message to the owner fail, as when Telegram is down. */
@@ -167,6 +176,9 @@ export async function createRecordingTestBot(
       model,
       modelCallsPerDay: options.modelCallsPerDay,
       modelCallsPerDayTotal: options.modelCallsPerDayTotal,
+      anthropicUsdPerUserPerDay: options.anthropicUsdPerUserPerDay,
+      anthropicUsdPerDayTotal: options.anthropicUsdPerDayTotal,
+      prices: options.prices,
       ownerTelegramId: options.ownerTelegramId,
       notifyOwner: async (text) => {
         if (options.failOwnerNotices) throw new Error("Telegram is down");
@@ -253,4 +265,65 @@ export function privateDocument(
 /** `incoming` as sent by someone with this Telegram first name and @username. */
 export function withProfile<T extends Incoming>(incoming: T, profile: { firstName?: string; username?: string }): T {
   return { ...incoming, from: { id: incoming.from.id, ...profile } };
+}
+
+/** What a fake Anthropic response reports using, in the API's own field names. */
+export type FakeAnthropicUsage = Partial<Anthropic.Usage> & { web_search_requests?: number };
+
+/**
+ * A fake Anthropic client for the real Anthropic model's two-step Official Source search: step 1
+ * (`messages.create`) searches and reports `usage.search` (by default 3 web search requests), step 2
+ * (`messages.parse`) reads the notes into the `facts` whose product the prompt names.
+ * `requests` counts the API requests made, so a skipped search can be seen not to have been sent.
+ */
+export function fakeAnthropicClient(
+  facts: OfficialFacts[],
+  usage: { search?: FakeAnthropicUsage; read?: FakeAnthropicUsage; pauseFirst?: boolean; hang?: boolean } = {},
+) {
+  const requests = { create: 0, parse: 0 };
+  const toUsage = (u: FakeAnthropicUsage) => ({
+    input_tokens: u.input_tokens ?? 0,
+    output_tokens: u.output_tokens ?? 0,
+    cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
+    server_tool_use: { web_search_requests: u.web_search_requests ?? 0 },
+  });
+  const searchUsage = toUsage({ input_tokens: 5000, output_tokens: 500, web_search_requests: 3, ...usage.search });
+  const readUsage = toUsage({ input_tokens: 100, output_tokens: 100, ...usage.read });
+  const named = (prompt: string) => facts.find((f) => prompt.includes(f.product)) ?? null;
+  const promptOf = (params: { messages: { content: unknown }[] }) => JSON.stringify(params.messages[0]?.content);
+  const client = {
+    messages: {
+      async create(params: { messages: { content: unknown }[] }, options?: { signal?: AbortSignal }) {
+        requests.create++;
+        // A search cut off by the timeout: the request never answers.
+        if (usage.hang) await new Promise((_, reject) => options?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+        const found = named(promptOf(params));
+        return {
+          content: found
+            ? [
+                { type: "web_search_tool_result", content: [{ url: found.url, title: found.product }] },
+                { type: "text", text: `${found.brand} ${found.product}: ${found.calories} kcal`, citations: [{ type: "web_search_result_location", url: found.url }] },
+              ]
+            : [],
+          // Paused once, as the API does mid-search: the lookup carries on with a second request.
+          stop_reason: usage.pauseFirst && requests.create === 1 ? "pause_turn" : "end_turn",
+          usage: searchUsage,
+        };
+      },
+      async parse(params: { messages: { content: unknown }[] }) {
+        requests.parse++;
+        return { parsed_output: { facts: named(promptOf(params)) }, usage: readUsage };
+      },
+    },
+  };
+  return { client: client as unknown as Anthropic, requests };
+}
+
+/**
+ * The scripted model for Meals, with Official Source searches made by the real Anthropic model
+ * on a fake client, as when SEARCH_PROVIDER=anthropic.
+ */
+export function modelWithAnthropicSearch(script: Script, client: Anthropic): ModelPort {
+  return { ...scriptedModel(script), findOfficialFacts: createAnthropicModel(client).findOfficialFacts };
 }

@@ -11,8 +11,10 @@ import { logAnswer } from "./nutrition-question.ts";
 import { createPhotoMealLogger } from "./log-photo-meal.ts";
 import { untrustedModel } from "./untrusted-model.ts";
 import { gateByInvite } from "./invites.ts";
+import { createModelLimit, type UsageLimits, usageLimitsFrom } from "./model-limit.ts";
+import type { Prices } from "./model-pricing.ts";
+import { handleUsageCommand } from "./usage-commands.ts";
 import { isReportButton, ownerSources, reportSource } from "./shared-sources.ts";
-import { createModelLimit } from "./model-limit.ts";
 import type { MealImage, ModelPort } from "./model-port.ts";
 import { COMMAND_HINT } from "./replies.ts";
 import { isTargetRequest, setTarget } from "./set-target.ts";
@@ -103,11 +105,18 @@ export function createBotCore(deps: {
    * they invited may use it. Unset, everyone may (local development only).
    */
   ownerTelegramId?: number;
+  /** What one User's Anthropic calls may cost per Day, in US dollars; defaults to DEFAULT_ANTHROPIC_USD_PER_USER_PER_DAY. */
+  anthropicUsdPerUserPerDay?: number;
+  /** What all Users' Anthropic calls may cost per UTC Day, in US dollars; defaults to DEFAULT_ANTHROPIC_USD_PER_DAY_TOTAL. */
+  anthropicUsdPerDayTotal?: number;
+  /** Overrides of Anthropic's default prices, so a price change needs no deploy. */
+  prices?: Partial<Prices>;
   /** Sends the owner a message of the bot's own, e.g. that the global cap was reached. */
   notifyOwner?: (text: string) => Promise<void>;
 }): BotCore {
   // Everything the model returns is untrusted text (docs/security.md).
   const modelLimit = createModelLimit({ ...deps, model: untrustedModel(deps.model) });
+  const usageLimits = usageLimitsFrom(deps);
   // Remembers albums across messages; each message's model calls go through that message's counted port.
   const logPhotoMeal = createPhotoMealLogger();
   return {
@@ -129,7 +138,10 @@ export function createBotCore(deps: {
       }
       // Every model call a flow makes for this User counts against their daily limit.
       return modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
-        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal),
+        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal, {
+          ownerTelegramId: deps.ownerTelegramId,
+          limits: usageLimits,
+        }),
       );
     },
   };
@@ -140,6 +152,7 @@ async function route(
   incoming: Incoming,
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,
+  usage: { ownerTelegramId?: number; limits: UsageLimits },
 ): Promise<Reply[]> {
   if (incoming.kind === "button" && isLabelButton(incoming.data)) {
     return skipLabelName(deps, { userId: incoming.from.id, now });
@@ -189,6 +202,9 @@ async function route(
   if (chosen) return chosen;
   const edited = await continueEdit(deps, { userId: incoming.from.id, messageId, text, now });
   if (edited) return edited;
+  // /usage and the owner's /limits make no model call. Here, after the continuations above, they cancel a pending Edit like any command.
+  const usageReplies = await handleUsageCommand({ db: deps.db, ...usage }, incoming, now);
+  if (usageReplies) return usageReplies;
   const timeZoneQuery = timeZoneCommand(text);
   if (timeZoneQuery !== null) {
     return setTimeZoneByName(deps.db, { userId: incoming.from.id, query: timeZoneQuery, now });
