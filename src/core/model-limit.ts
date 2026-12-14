@@ -36,7 +36,7 @@ export const DEFAULT_MODEL_CALLS_PER_DAY_TOTAL = 500;
 export const DEFAULT_ANTHROPIC_USD_PER_USER_PER_DAY = 0.1;
 
 /** What all Users' Anthropic calls together may cost per (UTC) Day, in US dollars, unless configured otherwise. */
-export const DEFAULT_ANTHROPIC_USD_PER_DAY_TOTAL = 2;
+export const DEFAULT_ANTHROPIC_USD_PER_DAY_TOTAL = 0.5;
 
 /** The daily limits every User gets unless the owner overrides them. Money is in millionths of a US dollar. */
 export type UsageLimits = {

@@ -363,7 +363,7 @@ describe("the owner's /limits", () => {
     expect(before[0]!.text).toContain("• 🤖 calls 50 (MODEL_CALLS_PER_DAY)");
     expect(before[0]!.text).toContain("• 💵 $0.10 of Anthropic (ANTHROPIC_USD_PER_USER_PER_DAY)");
     expect(before[0]!.text).toContain("• 🤖 calls 500 (MODEL_CALLS_PER_DAY_TOTAL)");
-    expect(before[0]!.text).toContain("• 💵 $2.00 of Anthropic (ANTHROPIC_USD_PER_DAY_TOTAL)");
+    expect(before[0]!.text).toContain("• 💵 $0.50 of Anthropic (ANTHROPIC_USD_PER_DAY_TOTAL)");
     expect(before[0]!.text).toContain("No overrides.");
 
     await send(bot, OWNER, "/limits alice usd 0.5");
