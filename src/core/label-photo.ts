@@ -4,11 +4,12 @@ import { nameWords } from "./food-names.ts";
 import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
 import { isPlausible, logFoodEntries } from "./log-food-entries.ts";
 import { ModelLimitReached } from "./model-limit.ts";
-import { type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
+import type { OfficialSource } from "./knowledge-store.ts";
+import { contributeSource, reportButtons } from "./shared-sources.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { LabelReading, MealImage, ModelPort } from "./model-port.ts";
 import { caloriesFromMacros, MAX_MACRO_GRAMS, type Macros } from "./nutrition.ts";
-import { foodNames } from "./official-sources.ts";
+import { foodNames, onlyYou } from "./official-sources.ts";
 import { readPastDay } from "./past-days.ts";
 import { editButton, withDayTotal } from "./edit-food-entry.ts";
 import { clearPendingEdit, findFoodEntry, replaceFoodEntry, type StoredFoodEntry } from "./edit-store.ts";
@@ -185,7 +186,7 @@ export async function skipLabelName(deps: { db: Db }, request: { userId: number;
   }))!;
 }
 
-/** Stores the label under `name` as a shared Official Source and logs a Food Entry backed by it. */
+/** Stores the label under `name` as an Official Source (shared at once, and reportable; see shared-sources.ts) and logs a Food Entry backed by it. */
 async function logLabel(
   deps: { db: Db },
   label: { userId: number; reading: LabelReading; name: string; daysAgo: number; now: Date; correcting?: StoredFoodEntry },
@@ -194,7 +195,9 @@ async function logLabel(
   const { reading, name } = label;
   const facts = normalizeLabel(reading);
   const names = reading.brand && reading.product ? foodNames(reading.brand, reading.product) : { foodName: name, product: name };
-  const source = await saveOfficialSource(db, {
+  // A label photo is trusted (it passed the plausibility and Atwater checks), so it is shared at once.
+  // It records its contributor, and can be reported (shared-sources.ts).
+  const source = await contributeSource(db, {
     kind: "label_photo",
     ...names,
     serving: facts.serving,
@@ -206,12 +209,12 @@ async function logLabel(
     calories: facts.calories,
     url: null,
     retrievedAt: label.now,
-  });
-  // Only a name with no words to match on gets here; the label then applies to this Food Entry only.
+  }, { userId: label.userId, credible: true });
+  // No source when the name has no words to match on, or the owner removed this label's facts; the label then applies to this Food Entry only.
   const entry: FoodEntry = source
     ? {
         ...labelEntry(reading, source.foodName),
-        officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt },
+        officialSource: { id: source.id, kind: "label_photo", url: null, retrievedAt: source.retrievedAt, ...onlyYou(source) },
       }
     : { ...labelEntry(reading, name), labelPhotoAt: label.now };
   if (label.correcting) return fixFoodEntry(deps, { userId: label.userId, now: label.now }, label.correcting, entry);
@@ -259,7 +262,7 @@ async function fixFoodEntry(
   if (!(await replaceFoodEntry(deps.db, request.userId, tapped.id, fixed))) return [{ text: FOOD_ENTRY_NOT_FOUND }];
   const { timeZone } = await ensureUser(deps.db, request.userId);
   const [reply] = await withDayTotal(deps.db, request, tapped.day, labelFixed(foodEntryLine(fixed, timeZone), fixed.officialSource !== undefined));
-  return [{ ...reply!, buttons: [[editButton({ id: tapped.id, name: fixed.name })]] }];
+  return [{ ...reply!, buttons: [[editButton({ id: tapped.id, name: fixed.name }), ...reportButtons(fixed.officialSource)]] }];
 }
 
 /** A label's Nutrition Facts as they are stored: per serving whenever the serving's weight is known. */

@@ -5,6 +5,7 @@ import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts"
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
+import { contributeSource } from "./shared-sources.ts";
 import { safeUrl } from "./sanitize.ts";
 import { caloriesFromMacros, type Macros, withinCaps } from "./nutrition.ts";
 import { applyNutritionCorrections } from "./nutrition-corrections.ts";
@@ -41,7 +42,7 @@ export async function resolveFoodEntries(
     if (canHaveOfficialSource(estimate) && key !== "" && !searchable.has(key)) searchable.set(key, estimate);
   }
   const names = new Map([...searchable].map(([key, estimate]) => [key, estimate.name]));
-  await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name))));
+  await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name, deps.userId))));
   // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
   const toSearch = [...names].filter(([key]) => {
     const source = sources.get(key);
@@ -52,12 +53,15 @@ export async function resolveFoodEntries(
   await Promise.all(
     toSearch.slice(0, MAX_SEARCHES_PER_MEAL).map(async ([key, name]) => {
       const facts = await search(model, name);
-      // A search result is untrusted: facts far from the model's own Estimate are refused, and never stored for every User.
-      if (!facts || !isCredibleSearch(facts, searchable.get(key)!)) return;
+      if (!facts) return;
+      // A search result is untrusted: facts far from the model's own Estimate are used for this User only,
+      // until a second User's search agrees (shared-sources.ts). Without a User there is no one to give them to.
+      const credible = isCredibleSearch(facts, searchable.get(key)!);
+      if (!credible && deps.userId === undefined) return;
       // Stored either way, since they are a brand's own facts; but a search can
       // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
       // stand in for the one eaten.
-      const source = await save(db, facts);
+      const source = await save(db, facts, { userId: deps.userId, credible });
       if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(key, source);
     }),
   );
@@ -163,10 +167,11 @@ function keyOf(name: string): string {
 }
 
 /** A failed lookup leaves the Food Entry to a search rather than failing the Meal. */
-async function lookUp(db: Db, name: string): Promise<OfficialSource | null> {
+async function lookUp(db: Db, name: string, userId?: number): Promise<OfficialSource | null> {
   try {
     // Label photos are per serving like a brand's own facts; the newest wins, then the order of ADR-0001.
-    return await findOfficialSource(db, name, ["brand", "label_photo"]);
+    // The User's own sources that aren't shared yet count for them.
+    return await findOfficialSource(db, name, ["brand", "label_photo"], userId);
   } catch (error) {
     console.error(`Looking up the Official Source for ${name} failed`, error);
     return null;
@@ -178,14 +183,17 @@ async function lookUp(db: Db, name: string): Promise<OfficialSource | null> {
  * Meal. Dated when the facts were retrieved, which after a backlog can be well
  * after the Meal's message was sent.
  */
-async function save(db: Db, facts: OfficialFacts): Promise<OfficialSource | null> {
+async function save(db: Db, facts: OfficialFacts, contributor: { userId?: number; credible: boolean }): Promise<OfficialSource | null> {
   const { brand, product, ...rest } = facts;
   const names = foodNames(brand, product);
   try {
     // Facts already stored (e.g. a related Food found again) aren't stored twice.
-    const stored = await findOfficialSource(db, names.foodName);
+    const stored = await findOfficialSource(db, names.foodName, ["brand"], contributor.userId);
     if (stored && isSameFacts(stored, facts)) return stored;
-    return await saveOfficialSource(db, { ...rest, ...names, retrievedAt: new Date() });
+    const source = { ...rest, ...names, retrievedAt: new Date() };
+    // A search made with no User behind it (no one to credit) is shared only if credible, as before.
+    if (contributor.userId === undefined) return await saveOfficialSource(db, source);
+    return await contributeSource(db, source, { userId: contributor.userId, credible: contributor.credible });
   } catch (error) {
     console.error(`Saving the Official Source for ${names.foodName} failed`, error);
     return null;
@@ -270,9 +278,15 @@ function fromOfficialSource(source: OfficialSource, estimate: FoodEntryEstimate)
     calories: (source.calories ?? caloriesFromMacros(source)) * servings,
     // A photo's assumption (e.g. how many were eaten) still applies to the servings.
     assumption: estimate.assumption ?? null,
-    officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt },
+    officialSource: { id: source.id, kind: source.kind, url: source.url, retrievedAt: source.retrievedAt, ...onlyYou(source) },
     ...(source.basis === "serving" ? { servingSize: source.servingSize } : {}),
   };
+}
+
+/** Marks a source that only its contributor uses, so the reply can say so. */
+export function onlyYou(source: Pick<OfficialSource, "shared" | "review">): { onlyYou?: "unconfirmed" | "reported" } {
+  if (source.shared) return {};
+  return { onlyYou: source.review === "reported" ? "reported" : "unconfirmed" };
 }
 
 /**
@@ -339,7 +353,7 @@ function estimateCalories(estimate: FoodEntryEstimate): number {
 }
 
 /** Within a factor of 3 of the model's own Estimate, give or take 50 kcal for foods with next to no Calories. */
-function isCredible(calories: number, estimated: number): boolean {
+export function isCredible(calories: number, estimated: number): boolean {
   return Number.isFinite(estimated) && calories <= estimated * 3 + 50 && calories >= estimated / 3 - 50;
 }
 

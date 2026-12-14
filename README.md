@@ -21,6 +21,7 @@ The bot is invite-only. Set `OWNER_TELEGRAM_ID` to your Telegram user ID (messag
 - `/users` lists who has joined (name, @username, id, join Day and the start of their code). `/revoke <id, @username or first name>` removes someone's access: their data is kept, they aren't told, and they can only rejoin with a new code. If a first name matches several Users, use the id.
 - Anyone else gets one invite-only reply an hour and nothing more: no model calls, no Official Source lookups. Codes are stored as hashes, and a stranger is limited to 5 code guesses an hour.
 - Users who already had data when invites shipped are admitted by the migration.
+- Shared Official Sources are guarded: a brand search result far from the model's Estimate is used only by the User who searched until a second User's search agrees (label photos are trusted and shared at once). The reply that logs a Food Entry backed by one has a `🚩 wrong` button; the owner reviews reports with `/sources reported`, `/sources keep <id>` and `/sources remove <id>`.
 
 ## Test
 

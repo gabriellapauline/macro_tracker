@@ -3,6 +3,7 @@ import type { Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
 import { addDays, dayOf } from "./days.ts";
 import { editButton } from "./edit-food-entry.ts";
+import { reportButtons } from "./shared-sources.ts";
 import { withinCaps } from "./nutrition.ts";
 import { tellOnce } from "./nutrition-corrections.ts";
 import { dayTotal, type FoodEntry, saveMeal, saveMealOnce } from "./meal-store.ts";
@@ -70,7 +71,7 @@ export async function logFoodEntries(
   return [
     {
       text: [`${logged}\n\n${dayTotalLine(total, pastDay)}`, ...budget].join("\n"),
-      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name })]),
+      buttons: foodEntries.map((entry, i) => [editButton({ id: ids[i]!, name: entry.name }), ...reportButtons(entry.officialSource)]),
     },
   ];
 }
