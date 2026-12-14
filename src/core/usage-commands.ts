@@ -192,7 +192,8 @@ async function findUser(db: Queryable, query: string): Promise<Candidate | { err
       `SELECT telegram_id, first_name, username FROM users WHERE ${condition} ORDER BY telegram_id`,
       [parameter],
     )).rows;
-  const byName = () => find(`lower(first_name) = lower($1)`, sanitizeName(query));
+  // A name that is nothing once cleaned names no one, not the Users stored with no name.
+  const byName = async () => (sanitizeName(query) === "" ? [] : await find(`lower(first_name) = lower($1)`, sanitizeName(query)));
   let rows: Candidate[];
   if (query.startsWith("@")) {
     rows = await find(`lower(username) = lower(substr($1::text, 2))`, query);

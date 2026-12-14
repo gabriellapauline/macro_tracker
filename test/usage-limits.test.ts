@@ -234,9 +234,20 @@ describe("a User's daily Anthropic budget", () => {
     const replies = await send(bot, ALICE, "all three");
 
     expect(requests.create).toBe(2);
-    // The third wasn't refused for spending: nothing is announced, and tomorrow's notice isn't used up
-    expect(replies).toHaveLength(1);
+    // The third waited for the others, then found $0.06 spent: a real refusal, announced
+    expect(replies.at(-1)).toEqual({ text: SEARCH_BUDGET_NOTE });
     expect(replies[0]!.text).toContain("Logged:");
+  });
+
+  it("makes a Meal's lookup wait for the others' reservations instead of skipping it, when the budget can cover it", async () => {
+    // $0.14 holds two worst cases ($0.10) at once; the third goes ahead once one is done ($0.031 spent + $0.10 reserved)
+    const { bot, requests } = await usageBot({ usd: 0.14 });
+
+    const replies = await send(bot, ALICE, "all three");
+
+    expect(requests.create).toBe(3);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.text.match(/source: /g)).toHaveLength(3);
   });
 
   it("charges a lookup's cost even when it finds no Official Source", async () => {

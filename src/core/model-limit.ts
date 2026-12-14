@@ -133,6 +133,7 @@ export function createModelLimit(deps: {
     prices: deps.prices ?? {},
     notifyOwner: deps.notifyOwner,
     reserved: { users: new Map(), total: 0 },
+    givenBack: { count: 0, waiters: [] },
   };
   return {
     async run(sender, flow) {
@@ -175,6 +176,8 @@ type Shared = {
    * searches in flight on other instances.
    */
   reserved: { users: Map<number, number>; total: number };
+  /** Reservations given back by searches that ran, and the searches waiting for the next one. */
+  givenBack: { count: number; waiters: (() => void)[] };
 };
 
 /** One message: who sent it, and the first search the budget made the bot skip. */
@@ -322,7 +325,23 @@ class CallRecorder {
     await Promise.all(this.writes);
   }
 
+  /**
+   * A search the budget could cover once the searches in flight are done (a Meal's lookups start together, and
+   * each reserves its worst case) waits for one to finish and asks again, instead of being skipped for nothing.
+   */
   private async beginPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const seen = this.shared.givenBack.count;
+      const result = await this.tryPaidSearch(request);
+      if (result !== "busy") return result;
+      // Unless one was given back while asking, wait for the next.
+      if (this.shared.givenBack.count === seen) await new Promise<void>((resolve) => this.shared.givenBack.waiters.push(resolve));
+    }
+    this.skippedSearch = true;
+    return null;
+  }
+
+  private async tryPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null | "busy"> {
     const { shared, call } = this;
     const worst = searchWorstCaseMicros(request, shared.prices);
     // Reserved before the spend is read, with no await between reading the others' reservations and adding ours, so
@@ -332,7 +351,8 @@ class CallRecorder {
     shared.reserved.users.set(call.userId, others.user + worst);
     shared.reserved.total += worst;
     let released = false;
-    const release = async () => {
+    /** Takes the reservation back. Only a search that ran tells the waiting ones, not one that was refused. */
+    const giveBack = async (ran: boolean) => {
       if (released) return;
       released = true;
       // The request's cost must be in the database before its reservation goes, or the budget would look bigger for a moment.
@@ -341,7 +361,11 @@ class CallRecorder {
       if (left > 0) shared.reserved.users.set(call.userId, left);
       else shared.reserved.users.delete(call.userId);
       shared.reserved.total -= worst;
+      if (!ran) return;
+      shared.givenBack.count++;
+      for (const wake of shared.givenBack.waiters.splice(0)) wake();
     };
+    const release = () => giveBack(true);
     try {
       const [userSpent, totalSpent] = await Promise.all([
         userSpendMicros(shared.db, { userId: call.userId, day: call.day }),
@@ -355,14 +379,23 @@ class CallRecorder {
         if (real) this.message.skipped ??= { scope, userId: call.userId, day: call.day };
       };
       if (userSpent + others.user + worst > call.usdLimitMicros) {
-        refuse("user", userSpent + worst > call.usdLimitMicros);
-        await release();
+        const real = userSpent + worst > call.usdLimitMicros;
+        if (!real && others.user > 0 && !request.continuation) {
+          await giveBack(false);
+          return "busy";
+        }
+        refuse("user", real);
+        await giveBack(false);
         return null;
       }
       if (totalSpent + others.total + worst > shared.limits.usdPerDayTotalMicros) {
         const real = totalSpent + worst > shared.limits.usdPerDayTotalMicros;
+        if (!real && others.total > 0 && !request.continuation) {
+          await giveBack(false);
+          return "busy";
+        }
         refuse("total", real);
-        await release();
+        await giveBack(false);
         if (!real) return null;
         await tellOwnerOnce(shared, call.utcDay, {
           kind: "anthropic_usd_total",
@@ -373,7 +406,7 @@ class CallRecorder {
         return null;
       }
     } catch (error) {
-      await release();
+      await giveBack(false);
       throw error;
     }
     return { release };

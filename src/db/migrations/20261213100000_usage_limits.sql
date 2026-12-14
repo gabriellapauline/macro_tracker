@@ -18,6 +18,7 @@ CREATE TABLE model_calls (
 );
 CREATE INDEX model_calls_user_day ON model_calls (user_id, day);
 CREATE INDEX model_calls_utc_day ON model_calls (utc_day);
+CREATE INDEX model_calls_day ON model_calls (day);
 
 -- The owner's per-User overrides of the daily limits; null means the default.
 ALTER TABLE users ADD COLUMN calls_limit int CHECK (calls_limit >= 0);
