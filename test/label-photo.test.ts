@@ -48,7 +48,7 @@ describe("label photos", () => {
           "",
           "Day total: 21p 22c 8f · 200 kcal",
         ].join("\n"),
-        buttons: [[{ text: "Edit Quest Chocolate Chip Cookie Dough Protein Bar", data: "edit:1" }]],
+        buttons: [[{ text: "Edit Quest Chocolate Chip Cookie Dough Protein Bar", data: "edit:1" }, { text: "🚩 wrong", data: "rs:1" }]],
       },
     ]);
     expect(model.labelReads).toEqual([{ text: "", image: photo }]);
@@ -112,7 +112,7 @@ describe("label photos", () => {
         "Day total: 21p 22c 8f · 200 kcal",
       ].join("\n"),
     );
-    expect(replies[0]!.buttons).toEqual([[{ text: "Edit Quest protein bar", data: "edit:1" }]]);
+    expect(replies[0]!.buttons).toEqual([[{ text: "Edit Quest protein bar", data: "edit:1" }, { text: "🚩 wrong", data: "rs:1" }]]);
     // The name was the answer, not a Meal to log.
     expect(model.calls).toEqual([]);
   });
