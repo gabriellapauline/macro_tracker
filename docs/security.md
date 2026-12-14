@@ -63,5 +63,6 @@ Official Sources are shared across Users, so one User's fake label or planted we
 ## Known limits
 
 - The sanitizer makes text safe to store and show; it can't make a model obey. A hostile page can still talk the model into numbers that merely look plausible. The caps, the Calories checks, the Estimate comparison and the shared-source protections bound what that costs.
+- Label photos are trusted (#56): an invited User can photograph a made-up label whose numbers add up, and it is shared at once. It records who added it, and `🚩 wrong` plus the owner's `/sources` are the clean-up. The owner can only keep or remove a source after it was reported.
 - Whoever holds an unused code can join with it, so the owner should send codes privately, to people they trust.
 - Names already stored before this was added are not rewritten. They are escaped when shown in HTML replies, and non-HTML replies send text with no parse mode.
