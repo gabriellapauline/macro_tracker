@@ -347,13 +347,21 @@ class CallRecorder {
   /** Until a reservation is given back, or a few seconds pass, so a wake-up that never comes can't hold a Meal for long. */
   private async waitForGivenBack(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let wake: (() => void) | undefined;
     await Promise.race([
-      new Promise<void>((resolve) => this.shared.givenBack.waiters.push(resolve)),
+      new Promise<void>((resolve) => {
+        wake = resolve;
+        this.shared.givenBack.waiters.push(resolve);
+      }),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, MAX_WAIT_FOR_RESERVATION_MS);
       }),
     ]);
     clearTimeout(timer);
+    // Not left behind when the wait ended by timeout.
+    const { waiters } = this.shared.givenBack;
+    const at = waiters.indexOf(wake!);
+    if (at >= 0) waiters.splice(at, 1);
   }
 
   private async tryPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null | "busy"> {
