@@ -250,6 +250,9 @@ function countingModel(shared: Shared, message: Message): ModelPort {
   });
 }
 
+/** The longest a search waits for others' reservations to be given back before asking again. */
+const MAX_WAIT_FOR_RESERVATION_MS = 5000;
+
 type CallInfo = { userId: number; day: string; utcDay: string; kind: string; usdLimitMicros: number };
 
 /**
@@ -335,10 +338,22 @@ class CallRecorder {
       const result = await this.tryPaidSearch(request);
       if (result !== "busy") return result;
       // Unless one was given back while asking, wait for the next.
-      if (this.shared.givenBack.count === seen) await new Promise<void>((resolve) => this.shared.givenBack.waiters.push(resolve));
+      if (this.shared.givenBack.count === seen) await this.waitForGivenBack();
     }
     this.skippedSearch = true;
     return null;
+  }
+
+  /** Until a reservation is given back, or a few seconds pass, so a wake-up that never comes can't hold a Meal for long. */
+  private async waitForGivenBack(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      new Promise<void>((resolve) => this.shared.givenBack.waiters.push(resolve)),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, MAX_WAIT_FOR_RESERVATION_MS);
+      }),
+    ]);
+    clearTimeout(timer);
   }
 
   private async tryPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null | "busy"> {
@@ -351,8 +366,8 @@ class CallRecorder {
     shared.reserved.users.set(call.userId, others.user + worst);
     shared.reserved.total += worst;
     let released = false;
-    /** Takes the reservation back. Only a search that ran tells the waiting ones, not one that was refused. */
-    const giveBack = async (ran: boolean) => {
+    /** Takes the reservation back, and tells the searches waiting for budget, unless it is one of them giving up its own. */
+    const giveBack = async (tellWaiting: boolean) => {
       if (released) return;
       released = true;
       // The request's cost must be in the database before its reservation goes, or the budget would look bigger for a moment.
@@ -361,7 +376,7 @@ class CallRecorder {
       if (left > 0) shared.reserved.users.set(call.userId, left);
       else shared.reserved.users.delete(call.userId);
       shared.reserved.total -= worst;
-      if (!ran) return;
+      if (!tellWaiting) return;
       shared.givenBack.count++;
       for (const wake of shared.givenBack.waiters.splice(0)) wake();
     };
@@ -385,7 +400,7 @@ class CallRecorder {
           return "busy";
         }
         refuse("user", real);
-        await giveBack(false);
+        await giveBack(true);
         return null;
       }
       if (totalSpent + others.total + worst > shared.limits.usdPerDayTotalMicros) {
@@ -395,7 +410,7 @@ class CallRecorder {
           return "busy";
         }
         refuse("total", real);
-        await giveBack(false);
+        await giveBack(true);
         if (!real) return null;
         await tellOwnerOnce(shared, call.utcDay, {
           kind: "anthropic_usd_total",
@@ -406,7 +421,7 @@ class CallRecorder {
         return null;
       }
     } catch (error) {
-      await giveBack(false);
+      await giveBack(true);
       throw error;
     }
     return { release };
