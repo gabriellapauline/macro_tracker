@@ -44,7 +44,7 @@ describe("the Meal split's grams", () => {
       expect(SPLIT_MEAL_SYSTEM).toContain('"Guzman y Gomez Guacamole"');
       expect(SPLIT_MEAL_SYSTEM).toContain("a single named menu item stays one entry");
       expect(SPLIT_MEAL_SYSTEM).toContain("never invent picks");
-      expect(SPLIT_MEAL_SYSTEM).toContain("signature item named without its parts being listed");
+      expect(SPLIT_MEAL_SYSTEM).toContain("signature item whose parts the person does not list");
     });
 
     it("spells chains canonically and keeps generic dishes generic", () => {
