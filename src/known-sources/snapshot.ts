@@ -19,7 +19,11 @@ const row = z.object({
   retrievedAt: z.iso.datetime(),
 });
 
-const snapshot = z.object({ version: z.literal(1), rows: z.array(row) });
+const snapshot = z.object({
+  version: z.literal(1),
+  // One row per name and set of facts: a repeated one would make seeding add rows on every start.
+  rows: z.array(row).refine((rows) => new Set(rows.map((r) => r.foodName)).size === rows.length, "a name is listed twice"),
+});
 
 export type SnapshotRow = z.infer<typeof row>;
 export type Snapshot = z.infer<typeof snapshot>;

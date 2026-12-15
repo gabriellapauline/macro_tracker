@@ -48,6 +48,11 @@ describe("refreshing the Known Sources snapshot", () => {
     expect(mergeSnapshot(previous, [other], now).rows.map((r) => r.brand)).toEqual(["Ya Kun"]);
   });
 
+  it("refuses when a registered brand has no rows left at all", () => {
+    const other: KnownRow = { ...parsed("Pesto", 142), brand: "Ya Kun", foodName: "Ya Kun Pesto" };
+    expect(() => mergeSnapshot(previous, [other], now, ["The Daily Cut", "Ya Kun"])).toThrow(/The Daily Cut.*0 rows/);
+  });
+
   it("accepts a first snapshot", () => {
     expect(mergeSnapshot({ version: 1, rows: [] }, [parsed("Pesto", 142)], now).rows).toHaveLength(1);
   });

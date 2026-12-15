@@ -1,4 +1,5 @@
 import { decodeEntities, titleCase } from "./names.ts";
+import { withoutRepeats } from "./repeats.ts";
 import type { KnownRow } from "./types.ts";
 
 export const DAILY_CUT_BRAND = "The Daily Cut";
@@ -21,7 +22,7 @@ export function parseDailyCut(html: string): KnownRow[] {
     const protein = attributes["data-protein"];
     const carbohydrate = attributes["data-carbs"];
     const fat = attributes["data-fat"];
-    if (!match || name === "" || [calories, protein, carbohydrate, fat].some((n) => n === undefined || !Number.isFinite(n) || n < 0)) {
+    if (!match || name === "" || /&[a-z#0-9]+;/i.test(name) || [calories, protein, carbohydrate, fat].some((n) => n === undefined || !Number.isFinite(n) || n < 0)) {
       throw new Error(`Daily Cut: unreadable ingredient "${match?.[2] ?? part.slice(0, 60)}"`);
     }
     rows.push({
@@ -39,5 +40,5 @@ export function parseDailyCut(html: string): KnownRow[] {
     });
   }
   if (rows.length === 0) throw new Error("Daily Cut: no ingredients found on the page");
-  return rows;
+  return withoutRepeats(DAILY_CUT_BRAND, rows);
 }

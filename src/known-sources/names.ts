@@ -7,7 +7,7 @@ export function titleCase(text: string): string {
     .trim();
 }
 
-const NAMED: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
+const NAMED: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", rsquo: "’", lsquo: "‘", ndash: "–", mdash: "—", eacute: "é", egrave: "è", ntilde: "ñ" };
 
 /** The few HTML entities the pages use, numeric ones included, decoded in one pass so "&amp;lt;" becomes "&lt;", not "<". */
 export function decodeEntities(text: string): string {

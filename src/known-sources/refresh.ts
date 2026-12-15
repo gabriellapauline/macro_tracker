@@ -11,12 +11,12 @@ function keyOf(row: KnownRow): string {
 /**
  * The next snapshot: the freshly parsed rows, each keeping the date it was first read when its facts are
  * unchanged (so seeding adds nothing for it) and dated `now` when it is new or its facts changed (so seeding
- * adds a newer row). Items a page no longer lists leave the snapshot; stored rows are never deleted.
+ * adds a newer row). `brands` are the registry's. Items a page no longer lists leave the snapshot; stored rows are never deleted.
  */
-export function mergeSnapshot(previous: Snapshot, fresh: KnownRow[], now: Date): Snapshot {
+export function mergeSnapshot(previous: Snapshot, fresh: KnownRow[], now: Date, brands: readonly string[] = [...new Set(fresh.map((row) => row.brand))]): Snapshot {
   const dates = new Map(previous.rows.map((row) => [keyOf(row), row.retrievedAt]));
-  // Only brands still being read are checked, so the owner can retire one from the registry.
-  for (const brand of new Set(fresh.map((row) => row.brand))) {
+  // Only brands still in the registry are checked (so the owner can retire one), even if every one of their rows was dropped.
+  for (const brand of brands) {
     const before = previous.rows.filter((row) => row.brand === brand).length;
     const after = fresh.filter((row) => row.brand === brand).length;
     if (after < before * MIN_KEPT_SHARE) throw new Error(`${brand}: the page now has ${after} rows, down from ${before}; not writing the snapshot`);

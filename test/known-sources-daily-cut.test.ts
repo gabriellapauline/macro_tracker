@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { decodeEntities } from "../src/known-sources/names.ts";
 import { parseDailyCut } from "../src/known-sources/daily-cut.ts";
 
 const html = readFileSync(new URL("./fixtures/known-sources/daily-cut.html", import.meta.url), "utf8");
@@ -51,7 +52,16 @@ describe("Daily Cut macro calculator parser", () => {
   });
 
   it("decodes an escaped ampersand once", () => {
-    const page = `<input data-cal="10" data-protein="1" data-carbs="2" data-fat="3"><div>A &amp;amp;lt; B</div>`;
-    expect(parseDailyCut(page)[0]!.product).toBe("A &amp;lt; B");
+    expect(decodeEntities("A &amp;lt; B &amp; C &#038; D")).toBe("A &lt; B & C & D");
+  });
+
+  it("refuses an ingredient listed twice with different numbers, and keeps one listed twice the same", () => {
+    const input = (cal: number) => `<input data-cal="${cal}" data-protein="1" data-carbs="2" data-fat="3"><div>PESTO</div>`;
+    expect(() => parseDailyCut(input(100) + input(120))).toThrow(/twice/);
+    expect(parseDailyCut(input(100) + input(100))).toHaveLength(1);
+  });
+
+  it("refuses a name with an entity it doesn't know, rather than storing it garbled", () => {
+    expect(() => parseDailyCut(`<input data-cal="1" data-protein="1" data-carbs="2" data-fat="3"><div>A &foo; B</div>`)).toThrow(/unreadable/i);
   });
 });

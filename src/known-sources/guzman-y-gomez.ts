@@ -1,4 +1,5 @@
 import { titleCase } from "./names.ts";
+import { withoutRepeats } from "./repeats.ts";
 import type { KnownRow, TextItem } from "./types.ts";
 
 export const GYG_BRAND = "Guzman y Gomez";
@@ -30,7 +31,7 @@ export function parseGuzmanYGomez(items: TextItem[]): KnownRow[] {
     for (const section of sectionsOf(onPage)) rows.push(...rowsOf(onPage, section, pageTitle));
   }
   if (rows.length === 0) throw new Error("Guzman y Gomez: no nutrition tables found in the PDF text");
-  return withoutRepeats(rows);
+  return withoutRepeats(GYG_BRAND, rows);
 }
 
 /** The tables of a page, top to bottom: a "SERVE SIZE" heading marks the start of each. */
@@ -129,15 +130,4 @@ function productName(label: string, name: string): string {
   const inName = new Set(words(name));
   if (label === "" || words(label).every((word) => inName.has(word))) return name;
   return `${label} ${name}`;
-}
-
-/** An item listed in two tables (the churros are under desserts and breakfast) is kept once; two different sets of facts under one name are an error. */
-function withoutRepeats(rows: KnownRow[]): KnownRow[] {
-  const byName = new Map<string, KnownRow>();
-  for (const row of rows) {
-    const earlier = byName.get(row.foodName);
-    if (!earlier) byName.set(row.foodName, row);
-    else if (JSON.stringify(earlier) !== JSON.stringify(row)) throw new Error(`Guzman y Gomez: "${row.foodName}" is listed twice with different facts`);
-  }
-  return [...byName.values()];
 }

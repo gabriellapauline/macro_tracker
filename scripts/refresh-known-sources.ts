@@ -21,9 +21,15 @@ const MAX_BYTES = 25 * 1024 * 1024;
 async function download(url: string): Promise<Uint8Array> {
   const response = await fetch(url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length > MAX_BYTES) throw new Error(`${url}: ${bytes.length} bytes is more than ${MAX_BYTES}`);
-  return bytes;
+  // Read as a stream and stopped at the cap, so an endless body can't fill memory.
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for await (const chunk of response.body ?? []) {
+    total += chunk.length;
+    if (total > MAX_BYTES) throw new Error(`${url}: more than ${MAX_BYTES} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 const warn = (message: string) => console.warn(`  ${message}`);
@@ -49,7 +55,7 @@ try {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 }
 const now = new Date();
-const next = mergeSnapshot(previous, fresh, now);
+const next = mergeSnapshot(previous, fresh, now, KNOWN_SOURCES.map((source) => source.brand));
 const added = next.rows.filter((row) => row.retrievedAt === now.toISOString()).length;
 // One row per line, so a refresh's diff shows exactly which items changed.
 writeFileSync(SNAPSHOT_URL, `{\n  "version": 1,\n  "rows": [\n${next.rows.map((row) => `    ${JSON.stringify(row)}`).join(",\n")}\n  ]\n}\n`);

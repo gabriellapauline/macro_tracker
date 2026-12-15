@@ -57,7 +57,7 @@ function nameOf(row: Pick<Facts, "foodName" | "url">): string {
   return `${row.url} ${row.foodName}`;
 }
 
-/** The newest row the store has for each name from these pages, and the rows the owner removed (which stay removed). */
+/** The newest row the store has for each name from these pages, and the rows the owner removed (which stay removed, even if the page later returns to those facts: that is the owner's decision). */
 async function storedKeys(db: Queryable, urls: string[]): Promise<{ newest: Map<string, string>; removed: Set<string> }> {
   const { rows } = await db.query<{
     food_name: string;
