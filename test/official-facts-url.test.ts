@@ -73,6 +73,8 @@ describe("telling whether two URLs are on the same site", () => {
   it("doesn't join strangers on a shared host or IP address", () => {
     expect(sameSite("https://brand.github.io/a", "https://attacker.github.io/b")).toBe(false);
     expect(sameSite("https://brand.github.io/a", "https://brand.github.io/b")).toBe(true);
+    expect(sameSite("https://yakun.com.sg./a", "https://app.yakun.com.sg/b")).toBe(true);
+    expect(sameSite("https://a.or.jp/a", "https://b.or.jp/b")).toBe(false);
     expect(sameSite("https://10.1.2.3/a", "https://203.0.2.3/b")).toBe(false);
   });
 });
