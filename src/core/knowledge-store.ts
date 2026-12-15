@@ -1,5 +1,5 @@
 import type { Queryable } from "../db/db.ts";
-import { isSameFood, matchWords, nameWords, singular, subNameMatch } from "./food-names.ts";
+import { brandSpellings, isSameFood, matchWords, nameWords, singular, subNameMatch } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
 import { preferredSource, type SourceKind } from "./source-preference.ts";
 
@@ -130,8 +130,10 @@ async function findBySubName(db: Queryable, name: string, condition: string, who
   const first = matchWords(name)[0];
   if (first === undefined) return null;
   const { rows } = await db.query<Row>(
+    // $2 and $3 are unused: `condition` expects the viewer as $5, as in matchingSources. The brand's first word must be spelled right.
     `SELECT ${COLUMNS} FROM official_sources s
       WHERE s.kind = ANY($4::text[]) AND split_part(s.name_key, ' ', 1) = $1 AND ($2::int IS NULL OR true) AND ($3::int IS NULL OR true) AND ${condition}
+      ORDER BY s.id DESC
       LIMIT 1000`,
     [first, null, null, ["brand"], who],
   );
@@ -194,8 +196,20 @@ async function matchingSources(
   condition: string,
   who: number | null,
 ): Promise<OfficialSource[]> {
-  const words = matchWords(name);
-  if (words.length === 0) return [];
+  if (matchWords(name).length === 0) return [];
+  const byId = new Map<string, Row>();
+  for (const words of brandSpellings(name)) {
+    for (const row of await rowsSimilarTo(db, words, kinds, condition, who)) byId.set(String(row.id), row);
+  }
+  // Newest id first, so of two sources equal in every way the later stored wins.
+  return [...byId.values()]
+    .filter((row) => isSameName(name, row))
+    .map(fromRow)
+    .sort((a, b) => Number(b.id) - Number(a.id));
+}
+
+/** The most similar stored names with as many words as `words`, for one spelling of the name. */
+async function rowsSimilarTo(db: Queryable, words: string[], kinds: readonly StoredKind[], condition: string, who: number | null): Promise<Row[]> {
   const { rows } = await db.query<Row>(
     `WITH scored AS (
        SELECT s.*,
@@ -212,11 +226,7 @@ async function matchingSources(
       LIMIT $3`,
     [words.join(" "), words.length, CANDIDATES, [...kinds], who],
   );
-  // Newest id first, so of two sources equal in every way the later stored wins.
-  return rows
-    .filter((row) => isSameName(name, row))
-    .map(fromRow)
-    .sort((a, b) => Number(b.id) - Number(a.id));
+  return rows;
 }
 
 /**

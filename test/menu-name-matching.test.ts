@@ -44,6 +44,12 @@ describe("brand aliases", () => {
     expect(isSameFood("The Daily Cut Onsen Egg", food("The Daily Cut Onsen Egg", "Onsen Egg"))).toBe(true);
   });
 
+  it("still finds a source stored under the alias spelling", async () => {
+    const db = await store([["GYG", "Burrito"]]);
+    expect((await findOfficialSource(db, "GYG burrito", ["brand"]))?.foodName).toBe("GYG Burrito");
+    expect((await findOfficialSource(db, "Guzman y Gomez burrito", ["brand"]))?.foodName).toBe("GYG Burrito");
+  });
+
   it("finds an exact menu name through an alias, without sub-name matching", async () => {
     const db = await store(menu());
     const found = await findOfficialSource(db, "yakun kopi", ["brand"]);

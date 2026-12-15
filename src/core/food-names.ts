@@ -32,6 +32,23 @@ export function matchWords(name: string): string[] {
   return expandBrandAlias(nameWords(name));
 }
 
+/**
+ * Every spelling of a name's start that a stored name_key may carry: as said, with the brand written out, and
+ * with each of the brand's aliases. A source stored as "GYG Burrito" must still match "Guzman y Gomez burrito".
+ */
+export function brandSpellings(name: string): string[][] {
+  const said = nameWords(name);
+  const full = expandBrandAlias(said);
+  const spellings = [full, said];
+  for (const { brand, aliases } of BRANDS) {
+    const known = brandWords(brand);
+    if (!known.every((word, i) => full[i] === word)) continue;
+    for (const alias of aliases) spellings.push([...nameWords(alias), ...full.slice(known.length)]);
+  }
+  const seen = new Set<string>();
+  return spellings.filter((words) => !seen.has(words.join(" ")) && seen.add(words.join(" ")));
+}
+
 function expandBrandAlias(words: string[]): string[] {
   for (const { brand, aliases } of BRANDS) {
     for (const alias of aliases) {
