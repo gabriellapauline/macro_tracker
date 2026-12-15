@@ -69,6 +69,15 @@ Official Sources are shared across Users, so one User's fake label or planted we
 - **Owner review:** `/sources reported` lists reported sources, `/sources keep <id>` shares one again (it can't be reported again), `/sources remove <id>` makes no one use it for new Food Entries, and a later search or label with the same facts is not stored again. Food Entries already logged with a removed source keep it. Only the owner can use `/sources`.
 - **Known gap:** two Users who both see the same hostile page agree, so the source is shared. The invite list is what keeps that rare; the owner's review and `🚩 wrong` are the clean-up.
 
+### Known Sources (#68)
+
+The owner's registry of brand pages (`src/known-sources/`) is the one place a downloaded page becomes shared Official Sources without a User or a model.
+
+- **Deterministic and untrusted-input safe:** each page is read by a parser written for it, with no model call. Pages and PDFs are downloaded only by `npm run refresh-known-sources`, which reads HTML with patterns and PDFs as extracted text (pdf.js through `unpdf`, a dev dependency, so the production image never loads a PDF), keeps them in memory, and caps their size. The bot itself makes no request: it seeds from the checked-in snapshot (`snapshot.json`), which the owner reviews as a diff before committing.
+- **Checks on every row:** names and numbers are validated when the snapshot is loaded; a row whose Calories are more than 20% (plus 10 kcal) from 4/4/9 of its Macros is left out of a refresh (the same rule as a label photo), a Ya Kun drink stated twice with different facts is left out as ambiguous and reported (for Guzman y Gomez the refresh fails instead), and a refresh that loses over half of a brand's rows writes nothing.
+- **Shared at once, no contributor:** `contributed_by` is null and `shared` true, as for owner-curated facts. They are never rewritten: a changed fact is a new, newer row, and a row the owner removed with `/sources remove` is not added again.
+- **Known gap:** like any brand source, a Known Source can be reported with `🚩 wrong` by a User whose Food Entry cites it, which stops it being shared until the owner runs `/sources keep`. The invite list bounds who can do that.
+
 ## Known limits
 
 - The sanitizer makes text safe to store and show; it can't make a model obey. A hostile page can still talk the model into numbers that merely look plausible. The caps, the Calories checks, the Estimate comparison and the shared-source protections bound what that costs.

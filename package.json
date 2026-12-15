@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --experimental-strip-types src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "refresh-known-sources": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/refresh-known-sources.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
@@ -23,6 +24,7 @@
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "typescript": "^7.0.2",
+    "unpdf": "^3.1.0",
     "vitest": "^4.1.12"
   }
 }

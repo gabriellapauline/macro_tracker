@@ -3,6 +3,7 @@ import pg from "pg";
 import { createBotCore } from "./core/bot.ts";
 import { type Db, fromPGlite, fromPool } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
+import { seedKnownSources } from "./known-sources/seed.ts";
 import { governmentDatabasesFromEnv } from "./government/government-databases.ts";
 import { modelFromEnv } from "./model/model-from-env.ts";
 import { runConfigFromEnv } from "./run-config.ts";
@@ -62,6 +63,12 @@ if (!governmentDatabase) console.warn("USDA_API_KEY is not set: generic Foods wi
 // Runs on every start, so a deploy migrates before it takes updates; the lock
 // makes two instances starting together safe.
 await migrate(db);
+// The brands' own published facts (Daily Cut, GYG, Ya Kun), from the checked-in snapshot: no network, and a
+// restart adds nothing. A failure leaves those Foods to the web search rather than stopping the bot.
+await seedKnownSources(db).then(
+  (added) => console.log(`Known Sources: ${added} new rows`),
+  (error: unknown) => console.error("Seeding the Known Sources failed", error),
+);
 
 if (config.ownerTelegramId === undefined) console.warn("OWNER_TELEGRAM_ID is not set: anyone can use the bot");
 const { ownerTelegramId } = config;
