@@ -17,7 +17,7 @@ const fetchResult = (url: string) => ({
 const searchResult = (url: string) => ({ type: "web_search_tool_result", tool_use_id: "s1", content: [{ type: "web_search_result", url, title: "Ya Kun" }] });
 
 /** A fake client whose search response holds `content`; step 2 answers `facts`. Remembers every request. */
-function fake(content: unknown[], facts: unknown, usage: object = {}) {
+function fake(content: unknown[], facts: unknown, usage: object = {}, stopReason = "end_turn") {
   const created: any[] = [];
   const parsed: any[] = [];
   const client = {
@@ -26,7 +26,7 @@ function fake(content: unknown[], facts: unknown, usage: object = {}) {
         created.push(params);
         return {
           content,
-          stop_reason: "end_turn",
+          stop_reason: stopReason,
           usage: { input_tokens: 10, output_tokens: 10, server_tool_use: { web_search_requests: 1, web_fetch_requests: 1 }, ...usage },
         };
       },
@@ -79,6 +79,20 @@ describe("Official Source search with web fetch", () => {
     const { client } = fake([searchResult(PAGE), failed], { ...FACTS, url: PAGE });
 
     expect((await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" }))?.url).toBe(PAGE);
+  });
+
+  it("doesn't resume a paused search after a fetch, which would send the fetched PDF (and pay for it) again", async () => {
+    const { client, created } = fake([searchResult(PAGE), fetchResult(PDF)], null, {}, "pause_turn");
+    await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" });
+
+    expect(created).toHaveLength(1);
+  });
+
+  it("still resumes a search that paused before fetching anything", async () => {
+    const { client, created } = fake([searchResult(PAGE)], null, {}, "pause_turn");
+    await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" });
+
+    expect(created.length).toBeGreaterThan(1);
   });
 
   it("tells the model to open the brand's own page or PDF when the snippet lacks the numbers", () => {

@@ -168,6 +168,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           }
         }
         if (response.stop_reason !== "pause_turn") break;
+        // Resuming sends the whole response back as input, fetched PDF included (100,000+ tokens, billed again).
+        if (response.content.some((block) => block.type === "web_fetch_tool_result")) break;
         messages.push({ role: "assistant", content: response.content });
       }
       if (searched.size === 0) {
