@@ -43,6 +43,10 @@ Nutrition Facts from the brand's or restaurant's own publication, a photo of the
 A web search result is **shared** with other Users only once it is credible against the Estimate, or a second User's agrees (a label photo is shared at once); until then, or once reported, only the User who added it uses it (docs/security.md).
 _Avoid_: Reference, citation
 
+**Known Source**:
+A brand whose own page the owner has registered, with a parser written for that page (no model reads the numbers): The Daily Cut, Guzman y Gomez and Ya Kun. A refresh script reads the pages into a checked-in snapshot, and the bot seeds it at startup as shared Official Sources of the brand's own publication, found before any web search. A Food a Known Source doesn't publish (Ya Kun's food) stays an Estimate.
+_Avoid_: Scraper, catalogue
+
 **Estimate**:
 Macros and Calories that no Official Source backs.
 _Avoid_: Guess, approximation

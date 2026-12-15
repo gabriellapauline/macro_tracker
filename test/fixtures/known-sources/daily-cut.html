@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+
+<html lang="en-US">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="profile" href="//gmpg.org/xfn/11" />
+<link rel="pingback" href="https://www.thedailycut.sg/xmlrpc.php" />
+<title>Macro Calculator &#8211; The Daily Cut</title>
+<link rel='dns-prefetch' href='//fonts.googleapis.com' />
+<link rel='dns-prefetch' href='//netdna.bootstrapcdn.com' />
+<link rel='dns-prefetch' href='//s.w.org' />
+<link rel="alternate" type="application/rss+xml" title="The Daily Cut &raquo; Feed" href="https://www.thedailycut.sg/feed/" />
+<link rel="alternate" type="application/rss+xml" title="The Daily Cut &raquo; Comments Feed" href="https://www.thedailycut.sg/comments/feed/" />
+		<script type="text/javascript">
+			window._wpemojiSettings = {"baseUrl":"https:\/\/s.w.org\/images\/core\/emoji\/12.0.0-1\/72x72\/","ext":".png","svgUrl":"https:\/\/s.w.org\/images\/core\/emoji\/12.0.0-1\/svg\/","svgExt":".svg","source":{"concatemoji":"https:\/\/www.thedailycut.sg\/wp-includes\/js\/wp-emoji-release.min.js?ver=5.2.21"}};
+			!function(e,a,t){var n,r,o,i=a.createElement("canvas"),p=i.getContext&&i.getContext("2d");function s(e,t){var a=String.fromCharCode;p.clearRect(0,0,i.width,i.height),p.fillText(a.apply(this,e),0,0);e=i.toDataURL();return p.clearRect(0,0,i.width,i.height),p.fillText(a.apply(this,t),0,0),e===i.toDataURL()}function c(e){var t=a.createElement("script");t.src=e,t.defer=t.type="text/javascript",a.getElementsByTagName("head")[0].appendChild(t)}for(o=Array("flag","emoji"),t.supports={everything:!0,everythingExceptFlag:!0},r=0;r<o.length;r++)t.supports[o[r]]=function(e){if(!p||!p.fillText)return!1;switch(p.textBaseline="top",p.font="600 32px Arial",e){case"flag":return s([55356,56826,55356,56819],[55356,56826,8203,55356,56819])?!1:!s([55356,57332,56128,56423,56128,56418,56128,56421,56128,56430,56128,56423,56128,56447],[55356,57332,8203,56128,56423,8203,56128,56418,8203,56128,56421,8203,56128,56430,8203,56128,56423,8203,56128,56447]);case"emoji":return!s([55357,56424,55356,57342,8205,55358,56605,8205,55357,56424,55356,57340],[55357,56424,55356,57342,8203,55358,56605,8203,55357,56424,55356,57340])}return!1}(o[r]),t.supports.everything=t.supports.everything&&t.supports[o[r]],"flag"!==o[r]&&(t.supports.everythingExceptFlag=t.supports.everythingExceptFlag&&t.supports[o[r]]);t.supports.everythingExceptFlag=t.supports.everythingExceptFlag&&!t.supports.flag,t.DOMReady=!1,t.readyCallback=function(){t.DOMReady=!0},t.supports.everything||(n=function(){t.readyCallback()},a.addEventListener?(a.addEventListener("DOMContentLoaded",n,!1),e.addEventListener("load",n,!1)):(e.attachEvent("onload",n),a.attachEvent("onreadystatechange",function(){"complete"===a.readyState&&t.readyCallback()})),(n=t.source||{}).concatemoji?c(n.concatemoji):n.wpemoji&&n.twemoji&&(c(n.twemoji),c(n.wpemoji)))}(window,document,window._wpemojiSettings);
+		</script>
+		<style type="text/css">
+img.wp-smiley,
+img.emoji {
+	display: inline !important;
+	border: none !important;
+	box-shadow: none !important;
+	height: 1em !important;
+	width: 1em !important;
+	margin: 0 .07em !important;
+	vertical-align: -0.1em !important;
+	background: none !important;
+	padding: 0 !important;
+}
+</style>
+	<link rel='stylesheet' id='wp-block-library-css'  href='https://www.thedailycut.sg/wp-includes/css/dist/block-library/style.min.css?ver=5.2.21' type='text/css' media='all' />
+<link rel='stylesheet' id='contact-form-7-css'  href='https://www.thedailycut.sg/wp-content/plugins/contact-form-7/includes/css/styles.css?ver=5.1.3' type='text/css' media='all' />
+<link rel='stylesheet' id='consulting-thinkup-google-fonts-css'  href='//fonts.googleapis.com/css?family=Raleway%3A300%2C400%2C600%2C700%7COpen+Sans%3A300%2C400%2C600%2C700&#038;subset=latin%2Clatin-ext' type='text/css' media='all' />
+<link rel='stylesheet' id='prettyPhoto-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting/lib/extentions/prettyPhoto/css/prettyPhoto.css?ver=3.1.6' type='text/css' media='all' />
+<link rel='stylesheet' id='dashicons-css'  href='https://www.thedailycut.sg/wp-includes/css/dashicons.min.css?ver=5.2.21' type='text/css' media='all' />
+<link rel='stylesheet' id='font-awesome-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting/lib/extentions/font-awesome/css/font-awesome.min.css?ver=4.7.0' type='text/css' media='all' />
+<link rel='stylesheet' id='consulting-thinkup-shortcodes-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting/styles/style-shortcodes.css?ver=1.2.9' type='text/css' media='all' />
+<link rel='stylesheet' id='consulting-thinkup-style-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting-child/style.css?ver=1.0.1517878744' type='text/css' media='all' />
+<link rel='stylesheet' id='fontawesome-css'  href='//netdna.bootstrapcdn.com/font-awesome/3.2.1/css/font-awesome.min.css?ver=1.3.9' type='text/css' media='all' />
+<!--[if IE 7]>
+<link rel='stylesheet' id='fontawesome-ie-css'  href='//netdna.bootstrapcdn.com/font-awesome/3.2.1/css/font-awesome-ie7.min.css?ver=1.3.9' type='text/css' media='all' />
+<![endif]-->
+<link rel='stylesheet' id='consulting-thinkup-responsive-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting/styles/style-responsive.css?ver=1.2.9' type='text/css' media='all' />
+<link rel='stylesheet' id='custom-style-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting-child/custom-style.css?1797353086&#038;ver=1.0.1517878744' type='text/css' media='all' />
+<link rel='stylesheet' id='media-queries-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting-child/media-queries.css?1797353086&#038;ver=1.0.1517878744' type='text/css' media='all' />
+<link rel='stylesheet' id='dev-bootstrap-css-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting-child/dev/css/bootstrap.min.css?1797353086&#038;ver=1.0.1517878744' type='text/css' media='all' />
+<link rel='stylesheet' id='dev-css-css'  href='https://www.thedailycut.sg/wp-content/themes/consulting-child/dev/css/dev.css?1797353086&#038;ver=1.0.1517878744' type='text/css' media='all' />
+<!--n2css-->		<style>
+			/* Accessible for screen readers but hidden from view */
+			.fa-hidden { position:absolute; left:-10000px; top:auto; width:1px; height:1px; overflow:hidden; }
+			.rtl .fa-hidden { left:10000px; }
+			.fa-showtext { margin-right: 5px; }
+		</style>
+		<script type='text/javascript' src='https://www.thedailycut.sg/wp-includes/js/jquery/jquery.js?ver=1.12.4-wp'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-includes/js/jquery/jquery-migrate.min.js?ver=1.4.1'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/scripts/plugins/sticky/jquery.sticky.js?ver=true'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting-child/dev/js/dev.js?1797353086&#038;ver=5.2.21'></script>
+<link rel='https://api.w.org/' href='https://www.thedailycut.sg/wp-json/' />
+<link rel="EditURI" type="application/rsd+xml" title="RSD" href="https://www.thedailycut.sg/xmlrpc.php?rsd" />
+<link rel="wlwmanifest" type="application/wlwmanifest+xml" href="https://www.thedailycut.sg/wp-includes/wlwmanifest.xml" /> 
+<meta name="generator" content="WordPress 5.2.21" />
+<link rel="canonical" href="https://www.thedailycut.sg/macro-calculator/" />
+<link rel='shortlink' href='https://www.thedailycut.sg/?p=288' />
+<link rel="alternate" type="application/json+oembed" href="https://www.thedailycut.sg/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwww.thedailycut.sg%2Fmacro-calculator%2F" />
+<link rel="alternate" type="text/xml+oembed" href="https://www.thedailycut.sg/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwww.thedailycut.sg%2Fmacro-calculator%2F&#038;format=xml" />
+		<style type="text/css">.recentcomments a{display:inline !important;padding:0 !important;margin:0 !important;}</style>
+		<link rel="icon" href="https://www.thedailycut.sg/wp-content/uploads/2019/03/TDC-Logomark-110X110px_P7625C-IG-2-150x150.jpg" sizes="32x32" />
+<link rel="icon" href="https://www.thedailycut.sg/wp-content/uploads/2019/03/TDC-Logomark-110X110px_P7625C-IG-2-300x300.jpg" sizes="192x192" />
+<link rel="apple-touch-icon-precomposed" href="https://www.thedailycut.sg/wp-content/uploads/2019/03/TDC-Logomark-110X110px_P7625C-IG-2-300x300.jpg" />
+<meta name="msapplication-TileImage" content="https://www.thedailycut.sg/wp-content/uploads/2019/03/TDC-Logomark-110X110px_P7625C-IG-2-300x300.jpg" />
+
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=AW-16850698464"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'AW-16850698464');
+</script>
+
+</head>
+
+<body class="page-template page-template-macro-calculator page-template-macro-calculator-php page page-id-288 wp-custom-logo layout-sidebar-none intro-on intro-style1 layout-responsive pre-header-style2 header-style1 header-float header-logooverflow" style="background-image: url() !important;
+	background-position: center center !important;
+    background-size: cover !important;
+    background-repeat: no-repeat !important;
+    min-height: 720px;">
+
+
+<div id='body-core' class='hfeed site'>	
+	
+
+<div id="macro-calculator">
+
+	<div id="header">
+		<div id="header-core">
+
+			<div id="logo">
+				<a href="https://www.thedailycut.sg">
+					<img src="https://www.thedailycut.sg/wp-content/themes/consulting-child/images/logomark.png" alt="The Daily Cut">
+				</a>
+			</div>
+
+		</div>
+	</div>
+	<!-- #header -->
+	
+
+	<div id="content-calc">
+
+		<div class="container">
+
+			<div class="row justify-content-center">
+				<div class="col">
+					<h1 class="text-center text-lowercase">Macro Calculator</h1>				</div>
+				<!-- /.col -->
+			</div>
+			<!-- /.row -->
+			
+
+			
+			
+
+
+
+
+	<!-- bases -->
+	<div class="row justify-content-center mb-4">
+
+		<div class="col-md-3 col-lg-2">
+			<div class="label pl-md-3 pl-lg-0">bases</div>
+		</div><!-- /.col -->
+
+		<div class="col-md-9 col-lg-10 meal-list">
+			<div class="row align-items-center mb-lg-3">
+									<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl bases" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="190.7" data-protein="3.7" data-carbs="35.2" data-fat="3.9">
+								<button class="plus fa fa-plus ctrl bases" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								BROWN RICE							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl bases" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="6.9" data-protein="0.5" data-carbs="1.4" data-fat="0.1">
+								<button class="plus fa fa-plus ctrl bases" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								ROMAINE LETTUCE							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl bases" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="127.7" data-protein="3.2" data-carbs="28.4" data-fat="1.1">
+								<button class="plus fa fa-plus ctrl bases" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								SWEET POTATOES							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl bases" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="188" data-protein="5.1" data-carbs="27.5" data-fat="6.4">
+								<button class="plus fa fa-plus ctrl bases" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								WHOLE-GRAIN PASTA							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl bases" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="197.1" data-protein="6" data-carbs="36.3" data-fat="3.1">
+								<button class="plus fa fa-plus ctrl bases" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								QUINOA							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl bases" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="7.2" data-protein="1" data-carbs="1.5" data-fat="0">
+								<button class="plus fa fa-plus ctrl bases" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CURLY KALE							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+								</div><!-- /.row -->
+		</div><!-- /.col -->
+
+	</div><!-- /.row -->
+
+
+	<!-- proteins -->
+	<div class="row justify-content-center mb-4">
+
+		<div class="col-md-3 col-lg-2">
+			<div class="label pl-md-3 pl-lg-0">proteins</div>
+		</div><!-- /.col -->
+
+		<div class="col-md-9 col-lg-10 meal-list">
+			<div class="row align-items-center mb-lg-3">
+									<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl proteins" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="235.4" data-protein="39.4" data-carbs="2.8" data-fat="7.4">
+								<button class="plus fa fa-plus ctrl proteins" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								ROAST CHICKEN BREAST							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl proteins" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="309" data-protein="37" data-carbs="5.6" data-fat="15.4">
+								<button class="plus fa fa-plus ctrl proteins" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								ROSEMARY-GARLIC CHICKEN LEG							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl proteins" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="161.6" data-protein="25.6" data-carbs="4" data-fat="4.8">
+								<button class="plus fa fa-plus ctrl proteins" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								HERB-CRUSTED DORY							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl proteins" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="240" data-protein="8" data-carbs="25" data-fat="12">
+								<button class="plus fa fa-plus ctrl proteins" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								FALAFEL							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl proteins" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="228.4" data-protein="36" data-carbs="4" data-fat="7.6">
+								<button class="plus fa fa-plus ctrl proteins" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CILANTRO LIME SHRIMP							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl proteins" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="314.4" data-protein="27.6" data-carbs="0.6" data-fat="22.4">
+								<button class="plus fa fa-plus ctrl proteins" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								BLACKENED SALMON							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+								</div><!-- /.row -->
+		</div><!-- /.col -->
+
+	</div><!-- /.row -->
+
+
+	<!-- supplements -->
+	<div class="row justify-content-center mb-4">
+
+		<div class="col-md-3 col-lg-2">
+			<div class="label pl-md-3 pl-lg-0">supplements</div>
+		</div><!-- /.col -->
+
+		<div class="col-md-9 col-lg-10 meal-list">
+			<div class="row align-items-center mb-lg-3">
+									<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="29.9" data-protein="3.5" data-carbs="3.4" data-fat="0.9">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CHARRED BROCCOLI							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="27.7" data-protein="0.8" data-carbs="4" data-fat="1.1">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								KOREAN CUCUMBER SALAD							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="19.8" data-protein="0.7" data-carbs="3.8" data-fat="0.2">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								SIMMERED DAIKON							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="78.2" data-protein="7.3" data-carbs="1.9" data-fat="4.6">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								ONSEN EGG							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="28.8" data-protein="7" data-carbs="0.2" data-fat="0">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								SCRAMBLED EGG WHITES							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="34" data-protein="1.2" data-carbs="4.6" data-fat="1.6">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								GREEN BEANS							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="50.6" data-protein="1.6" data-carbs="6.3" data-fat="2.4">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								PUMPKIN							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="41.6" data-protein="1.5" data-carbs="6.4" data-fat="1.2">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								BRAISED RED CABBAGE W/ APPLES							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="64.8" data-protein="1.7" data-carbs="11.7" data-fat="1.6">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								SWEET CORN							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="99.7" data-protein="1.2" data-carbs="22" data-fat="1.3">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								MAPLE-CHILI TARO							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="128.8" data-protein="3.2" data-carbs="9.2" data-fat="8.8">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								VEGAN MAPO TOFU							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="32.6" data-protein="0.5" data-carbs="4.1" data-fat="1.8">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								MARINATED TOMATOES							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="40.6" data-protein="2.3" data-carbs="5.4" data-fat="1.4">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CARAMELIZED MUSHROOMS							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="40.8" data-protein="2.6" data-carbs="6.9" data-fat="1">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								BRUSSELS SPROUTS							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl supplements" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="111.4" data-protein="1.5" data-carbs="3.6" data-fat="10.8">
+								<button class="plus fa fa-plus ctrl supplements" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								AVOCADO HALF							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+								</div><!-- /.row -->
+		</div><!-- /.col -->
+
+	</div><!-- /.row -->
+
+
+	<!-- toppings -->
+	<div class="row justify-content-center mb-4">
+
+		<div class="col-md-3 col-lg-2">
+			<div class="label pl-md-3 pl-lg-0">toppings</div>
+		</div><!-- /.col -->
+
+		<div class="col-md-9 col-lg-10 meal-list">
+			<div class="row align-items-center mb-lg-3">
+									<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl toppings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="21.6" data-protein="1.2" data-carbs="1.5" data-fat="1.2">
+								<button class="plus fa fa-plus ctrl toppings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								PARMESAN BREADCRUMBS							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl toppings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="16.2" data-protein="0.2" data-carbs="3.4" data-fat="0.2">
+								<button class="plus fa fa-plus ctrl toppings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CINNAMON BUTTER CHESTNUTS							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl toppings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="20.5" data-protein="0.9" data-carbs="3.1" data-fat="0.5">
+								<button class="plus fa fa-plus ctrl toppings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CRISPY CHICKPEAS							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl toppings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="2.1" data-protein="0" data-carbs="0.3" data-fat="0.1">
+								<button class="plus fa fa-plus ctrl toppings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								PICKLED JALAPEÑOS							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl toppings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="34.8" data-protein="0.4" data-carbs="1.1" data-fat="3.2">
+								<button class="plus fa fa-plus ctrl toppings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CANDIED PECANS							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl toppings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="32.2" data-protein="1" data-carbs="0.9" data-fat="2.7">
+								<button class="plus fa fa-plus ctrl toppings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								SESAME SEEDS							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+								</div><!-- /.row -->
+		</div><!-- /.col -->
+
+	</div><!-- /.row -->
+
+
+	<!-- dressings -->
+	<div class="row justify-content-center mb-4">
+
+		<div class="col-md-3 col-lg-2">
+			<div class="label pl-md-3 pl-lg-0">dressings</div>
+		</div><!-- /.col -->
+
+		<div class="col-md-9 col-lg-10 meal-list">
+			<div class="row align-items-center mb-lg-3">
+									<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl dressings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="92.5" data-protein="0" data-carbs="22.9" data-fat="0.1">
+								<button class="plus fa fa-plus ctrl dressings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								CRANBERRY COMPOTE							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl dressings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="139.8" data-protein="2.3" data-carbs="4.3" data-fat="12.6">
+								<button class="plus fa fa-plus ctrl dressings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								WHIPPED FETA W/ HONEY & SAGE							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl dressings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="176.7" data-protein="3.9" data-carbs="13.5" data-fat="11.9">
+								<button class="plus fa fa-plus ctrl dressings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								LEMON TAHINI							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+										<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl dressings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="2" data-protein="0" data-carbs="0.5" data-fat="0">
+								<button class="plus fa fa-plus ctrl dressings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								FRESH LIME							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl dressings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="122.7" data-protein="0.1" data-carbs="11.9" data-fat="8.3">
+								<button class="plus fa fa-plus ctrl dressings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								ORANGE GINGER VINAIGRETTE							</div>
+						</div>
+					</div><!-- /.col -->
+												<div class="col-md-4">
+						<div class="field row align-items-center">
+							<div class="meal col-4 col-lg-5 col-xl-4">
+								<button class="minus fa fa-minus ctrl dressings" type="button" value="-"></button>
+								<input type="text" min="0" value="0" class="input-text qty" readonly id="b1" data-cal="142.5" data-protein="0.7" data-carbs="6.8" data-fat="12.5">
+								<button class="plus fa fa-plus ctrl dressings" type="button" value="+"></button>
+							</div>
+							<div class="col-8 col-8 col-lg-7 col-xl-8 pl-0">
+								PESTO							</div>
+						</div>
+					</div><!-- /.col -->
+								</div><!-- /.row -->
+			<div class="row align-items-center mb-lg-3">
+								</div><!-- /.row -->
+		</div><!-- /.col -->
+
+	</div><!-- /.row -->
+
+
+
+			<div id="result" class="row justify-content-center text-center pb-5">
+				
+				<div class="col-6 col-md-3 col-lg-2">
+					<h4 id="calories" class="nutri">0</h4>
+					<small class="text-uppercase">calories</small>
+				</div>
+
+				<div class="col-6 col-md-3 col-lg-2">
+					<h4 id="proteins" class="nutri">0</h4>
+					<small class="text-uppercase">protein</small>
+				</div>
+
+				<div class="col-6 col-md-3 col-lg-2">
+					<h4 id="carbs" class="nutri">0</h4>
+					<small class="text-uppercase">carbs</small>
+				</div>
+
+				<div class="col-6 col-md-3 col-lg-2">
+					<h4 id="fats" class="nutri">0</h4>
+					<small class="text-uppercase">fat</small>
+				</div>
+
+			</div>
+			<!-- /.row -->
+
+		</div>
+		<!-- /.container -->
+
+	</div>
+	<!-- /#content -->
+
+	
+
+</div>
+
+
+		
+</div><!-- #body-core --><div class="form_modal" style="display: none;">	
+<div id="dialog">
+<div class="form_modal_container">
+	<h3>subscribe to our mailing list</h3>
+	<div role="form" class="wpcf7" id="wpcf7-f123-o1" lang="en-US" dir="ltr">
+<div class="screen-reader-response"></div>
+<form action="/macro-calculator/#wpcf7-f123-o1" method="post" class="wpcf7-form" novalidate="novalidate">
+<div style="display: none;">
+<input type="hidden" name="_wpcf7" value="123" />
+<input type="hidden" name="_wpcf7_version" value="5.1.3" />
+<input type="hidden" name="_wpcf7_locale" value="en_US" />
+<input type="hidden" name="_wpcf7_unit_tag" value="wpcf7-f123-o1" />
+<input type="hidden" name="_wpcf7_container_post" value="0" />
+</div>
+<div class="email-field"><span class="wpcf7-form-control-wrap email-650"><input type="email" name="email-650" value="" size="40" class="wpcf7-form-control wpcf7-text wpcf7-email wpcf7-validates-as-required wpcf7-validates-as-email form_field_email" aria-required="true" aria-invalid="false" placeholder="your email address" /></span></div>
+<div class="submit-btn"><input type="submit" value="subscribe" class="wpcf7-form-control wpcf7-submit" /></div>
+<div class="wpcf7-response-output wpcf7-display-none"></div></form></div></div>
+</div>
+</div>
+<script type='text/javascript'>
+/* <![CDATA[ */
+var wpcf7 = {"apiSettings":{"root":"https:\/\/www.thedailycut.sg\/wp-json\/contact-form-7\/v1","namespace":"contact-form-7\/v1"}};
+/* ]]> */
+</script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/plugins/contact-form-7/includes/js/scripts.js?ver=5.1.3'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-includes/js/imagesloaded.min.js?ver=3.2.0'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/extentions/prettyPhoto/js/jquery.prettyPhoto.js?ver=3.1.6'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/scripts/modernizr.js?ver=2.6.2'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/scripts/plugins/waypoints/waypoints.min.js?ver=2.0.3'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/scripts/plugins/waypoints/waypoints-sticky.min.js?ver=2.0.3'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/scripts/plugins/scrollup/jquery.scrollUp.min.js?ver=2.4.1'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/extentions/bootstrap/js/bootstrap.js?ver=2.3.2'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-content/themes/consulting/lib/scripts/main-frontend.js?ver=1.2.9'></script>
+<script type='text/javascript' src='https://www.thedailycut.sg/wp-includes/js/wp-embed.min.js?ver=5.2.21'></script>
+<!--link rel="stylesheet" href="//code.jquery.com/ui/1.12.1/themes/base/jquery-ui.css"-->
+<script src="https://code.jquery.com/ui/1.12.1/jquery-ui.js"></script>
+
+<link rel="stylesheet" href="https://www.thedailycut.sg/wp-content/themes/consulting/jquery-ui/jquery-ui.css">
+<script src="https://www.thedailycut.sg/wp-content/themes/consulting/jquery-ui/jquery-ui.js"></script>
+<!--script src="/wp-content/themes/consulting-child/src/jquery.youtubebackground.js"></script-->
+<script type="text/javascript">
+	jQuery(document).ready(function($){
+		function form_dialog() {
+			if($("body").hasClass("home")){
+			//$("#dialog").dialog();
+			}else{
+				$('.ui-dialog, .form_modal').hide();
+			}
+		}
+		
+		function change_height() {
+			screen_height = $(window).height();
+			header_height = $('header').height();
+		/*if(screen_height<720) {
+			screen_height = 720;
+		}*/
+		console.log(screen_height);
+		// $('body').css('min-height',screen_height);
+		// $('div#n2-ss-5-align > div > div > div.n2-ss-slider-1').css('height', screen_height);
+		// $('div#n2-ss-5-align > div > div > div.n2-ss-slider-1, div#n2-ss-5-align .n2-ss-slide.n2-ss-canvas, div#body-core').css('min-height', screen_height);
+		// $('#slider .rslides, #slider .rslides li, #slider .rslides img').css('height', screen_height);
+		// $('#slider .rslides, #slider .rslides li, #slider .rslides img').css('max-height', screen_height);
+		// $('#content').css('min-height',screen_height - header_height);
+		}
+		// change_height();
+		//form_dialog();
+
+		// $(window).on('resize',change_height);
+
+
+		// $('body').css('min-height', '0');
+
+		init_width = $(window).width();
+		console.log(init_width);
+
+		$(window).resize(function(){
+			resized_width = $(window).width();
+			console.log(init_width + " : " + resized_width);
+			if($("body").hasClass("home") && (init_width != resized_width)){
+			$("#dialog").dialog( "destroy" );
+				//form_dialog();
+			}
+			init_width = resized_width;
+		});
+
+
+		//slide effects
+
+		/*$(".one")
+			.css('display', 'block')
+			.animate({
+			opacity: 1.0,
+			left: '120px'
+			},1000);
+
+		window.setInterval(function(){
+		console.log('timer executed');
+		$('.sliding').css('left','-120px');
+		$('.sliding').css('opacity','0');
+		$('.sliding').css('position','relative');
+		$(".sliding").animate({opacity: 1.0,left: '0px'}, 1000);
+		},3000);*/
+
+	var transition = { 'transition' : 'all 6s ease !important' };
+	$('div.n2-ss-background-animation .n2-ss-background-image').css(transition);
+   		setInterval(function() {
+   			if ($("div.n2-ss-background-animation > div").length) {
+   			//console.log("I showed up");
+   			//$('.n2-ss-slide-backgrounds').addClass('zoom-start');
+   			/*$('.zoom-start .n2-ss-background-image').animate({
+		        'width': '100%',
+		        'height': '100%'
+		   	 },4000);*/
+   			}else{
+   				//$('.n2-ss-slide-backgrounds').removeClass('zoom-start');
+   			}
+   		},250);
+	});
+</script>
+
+</body>
+</html>
