@@ -19,15 +19,26 @@ export function nameWords(name: string): string[] {
  * Brand aliases, applied before matching: how people say a chain's name, and the name the chain's menu uses.
  * One small table, easy to extend; each alias is written as it appears after `nameWords`.
  */
-const BRANDS: readonly { brand: string; aliases: readonly string[] }[] = [
+const BRANDS: readonly { brand: string; aliases: readonly string[]; words?: Readonly<Record<string, string>> }[] = [
   { brand: "Guzman y Gomez", aliases: ["gyg"] },
-  { brand: "Ya Kun", aliases: ["yakun"] },
+  // `words`: what the brand's menu calls things, said the usual way ("Ya Kun Coffee" is "Ya Kun Kopi").
+  { brand: "Ya Kun", aliases: ["yakun"], words: { coffee: "kopi", tea: "teh" } },
   { brand: "The Daily Cut", aliases: ["daily cut", "dailycut", "the dailycut"] },
 ];
 
 /** A name as words for matching, with a brand alias at its start written as the brand's own name ("gyg burrito" becomes "guzman y gomez burrito"). */
 export function matchWords(name: string): string[] {
-  return expandBrandAlias(nameWords(name));
+  return expandWordAliases(expandBrandAlias(nameWords(name)));
+}
+
+/** The brand's own words for the rest of a name that starts with the brand ("ya kun coffee" becomes "ya kun kopi"). */
+function expandWordAliases(words: string[]): string[] {
+  for (const { brand, words: aliases } of BRANDS) {
+    const known = nameWords(brand);
+    if (!aliases || !known.every((word, i) => words[i] === word)) continue;
+    return [...known, ...words.slice(known.length).map((word) => aliases[word] ?? word)];
+  }
+  return words;
 }
 
 /**
@@ -37,7 +48,7 @@ export function matchWords(name: string): string[] {
 export function brandSpellings(name: string): string[][] {
   const said = nameWords(name);
   const full = expandBrandAlias(said);
-  const spellings = [full, said];
+  const spellings = [expandWordAliases(full), full, said];
   for (const { brand, aliases } of BRANDS) {
     const known = nameWords(brand);
     if (!known.every((word, i) => full[i] === word)) continue;

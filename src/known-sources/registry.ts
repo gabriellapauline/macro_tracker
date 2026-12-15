@@ -1,3 +1,4 @@
+import { matchWords, nameWords } from "../core/food-names.ts";
 import { DAILY_CUT_BRAND, DAILY_CUT_URL, parseDailyCut } from "./daily-cut.ts";
 import { GYG_BRAND, GYG_URL, parseGuzmanYGomez } from "./guzman-y-gomez.ts";
 import type { KnownRow, TextItem } from "./types.ts";
@@ -17,3 +18,9 @@ export const KNOWN_SOURCES: readonly KnownSource[] = [
   { brand: GYG_BRAND, url: GYG_URL, fetch: "pdf", pdfUrl: GYG_URL, parse: parseGuzmanYGomez },
   { brand: YA_KUN_BRAND, url: YA_KUN_URL, fetch: "pdf", pdfUrl: YA_KUN_PDF_URL, parse: parseYaKun },
 ];
+
+/** The Known Source whose brand a Food name starts with, as said or spelled out ("GYG chicken burrito"), else undefined. */
+export function knownSourceOf(name: string): KnownSource | undefined {
+  const words = matchWords(name);
+  return KNOWN_SOURCES.find((source) => nameWords(source.brand).every((word, i) => words[i] === word));
+}

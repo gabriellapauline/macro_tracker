@@ -1,4 +1,5 @@
 import type { Queryable } from "../db/db.ts";
+import { knownSourceOf } from "../known-sources/registry.ts";
 import { brandSpellings, isSameFood, matchWords, nameWords, singular, subNameMatch } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
 import { preferredSource, type SourceKind } from "./source-preference.ts";
@@ -100,8 +101,8 @@ export async function findOfficialSource(
   options: {
     /**
      * With no exact match, accept the one brand product whose name contains the words given ("GYG chicken
-     * burrito" for "Guzman y Gomez Burrito Mild Grilled Chicken"). Only for a chain's own (brand) menu, within
-     * the brand named, and only when no other product qualifies too.
+     * burrito" for "Guzman y Gomez Burrito Mild Grilled Chicken"). Only for a Known Source brand (its seeded
+     * rows), and only when no other product qualifies too (variants not asked for aside).
      */
     subName?: boolean;
   } = {},
@@ -111,31 +112,38 @@ export async function findOfficialSource(
   // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
   const exact = newestOf(matches);
   if (exact || !options.subName || !kinds.includes("brand")) return exact;
-  return findBySubName(db, name, visible, viewer ?? null);
+  return findBySubName(db, name);
 }
 
 function newestOf(sources: OfficialSource[]): OfficialSource | null {
   return preferredSource(sources.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
 }
 
-/** Variants that stand in for a product only when asked for by name, so "GYG chicken burrito" means the mild one. */
-const ON_REQUEST_ONLY = ["spicy"];
+/**
+ * Words that mark a variant, which stands in for a product only when the name asks for it: "GYG chicken
+ * burrito" means the plain burrito, not the mini or the Cali; "yakun kopi" the hot 8 oz one, not the iced,
+ * the 6, 12 or 22 oz or the canister. The 8 oz size is the default, so it is not listed.
+ */
+const ON_REQUEST_ONLY = ["spicy", "iced", "peng", "canister", "6", "12", "22", "mini", "cali", "little", "breakfast", "brekkie", "big"];
 
 /**
- * The one brand product (of the brand `name` starts with) whose name has all of `name`'s other words, with
- * the same visibility rules as an exact match: hidden sources neither match nor make a match ambiguous.
- * Null when none or several qualify, unless all but one are variants the name didn't ask for.
+ * The one product of a Known Source brand (the brand `name` starts with) whose name has all of `name`'s
+ * other words. Only that brand's own seeded rows count (no contributor, from the brand's registered page):
+ * "unique" only means something against the brand's complete menu, so any other brand matches exactly or
+ * not at all. Null when none or several qualify, unless all but one are variants the name didn't ask for.
+ * A removed row neither matches nor makes a match ambiguous.
  */
-async function findBySubName(db: Queryable, name: string, condition: string, who: number | null): Promise<OfficialSource | null> {
+async function findBySubName(db: Queryable, name: string): Promise<OfficialSource | null> {
+  const source = knownSourceOf(name);
   const firsts = [...new Set(brandSpellings(name).map((words) => words[0]!))];
-  if (firsts.length === 0 || matchWords(name).length === 0) return null;
+  if (!source || firsts.length === 0 || matchWords(name).length === 0) return null;
   const { rows } = await db.query<Row>(
-    // $2 and $3 are unused: `condition` expects the viewer as $5, as in matchingSources. The brand's first word must be spelled right.
     `SELECT ${COLUMNS} FROM official_sources s
-      WHERE s.kind = ANY($4::text[]) AND split_part(s.name_key, ' ', 1) = ANY($1::text[]) AND ($2::int IS NULL OR true) AND ($3::int IS NULL OR true) AND ${condition}
+      WHERE s.kind = 'brand' AND s.contributed_by IS NULL AND s.url = $1 AND s.review <> 'removed'
+        AND split_part(s.name_key, ' ', 1) = ANY($2::text[])
       ORDER BY s.id DESC
       LIMIT 1000`,
-    [firsts, null, null, ["brand"], who],
+    [source.url, firsts],
   );
   const products = new Map<string, { words: string[]; sources: OfficialSource[] }>();
   for (const row of rows) {
