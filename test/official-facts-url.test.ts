@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toOfficialFacts, withCitations } from "../src/model/official-facts.ts";
+import { sameSite, toOfficialFacts, withCitations } from "../src/model/official-facts.ts";
 
 /** The model providers share this check: an Official Source's URL must come from the search results. */
 describe("accepting an Official Source's URL", () => {
@@ -59,5 +59,20 @@ describe("withCitations", () => {
 
   it("leaves notes without citations as they are", () => {
     expect(withCitations("No facts found.", [])).toBe("No facts found.");
+  });
+});
+
+describe("telling whether two URLs are on the same site", () => {
+  it("counts a brand's subdomains, with or without a country suffix, as one site", () => {
+    expect(sameSite("https://app.yakun.com/a", "https://cdn.yakun.com/b.pdf")).toBe(true);
+    expect(sameSite("https://www.mcdonalds.com.sg/a", "https://assets.mcdonalds.com.sg/b.pdf")).toBe(true);
+    expect(sameSite("https://yakun.com/a", "https://evil.example/b")).toBe(false);
+    expect(sameSite("https://yakun.com.sg/a", "https://other.com.sg/b")).toBe(false);
+  });
+
+  it("doesn't join strangers on a shared host or IP address", () => {
+    expect(sameSite("https://brand.github.io/a", "https://attacker.github.io/b")).toBe(false);
+    expect(sameSite("https://brand.github.io/a", "https://brand.github.io/b")).toBe(true);
+    expect(sameSite("https://10.1.2.3/a", "https://203.0.2.3/b")).toBe(false);
   });
 });

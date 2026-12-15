@@ -93,9 +93,9 @@ export function researchNotesPrompt(name: string, notes: string, searchedPages: 
 }
 
 /**
- * Turns the model's answer into Official Facts, but only if its URL is one
- * the search returned or the model fetched (a URL the model wrote itself is
- * never trusted; a fetched page is checked like a searched one) and isn't a third-party nutrition site. Returns the URL as the
+ * Turns the model's answer into Official Facts, but only if its URL is one the
+ * search returned or the model fetched (a URL the model wrote itself is never
+ * trusted), and isn't a third-party nutrition site. Returns the URL as the
  * search gave it.
  */
 export function toOfficialFacts(
@@ -118,6 +118,13 @@ export function matchSearchedUrl(claimed: string, searchedUrls: Iterable<string>
 /** Second-level labels that are part of a public suffix ("com" in "yakun.com.sg"), so the site's own name is the label before them. */
 const SUFFIX_LABELS = new Set(["com", "co", "net", "org", "gov", "edu", "ac"]);
 
+/** Hosting domains where each tenant has its own subdomain, so two subdomains are two unrelated sites. */
+const SHARED_HOSTING = [
+  "github.io", "blogspot.com", "cloudfront.net", "azurewebsites.net", "amazonaws.com", "pages.dev", "vercel.app", "netlify.app",
+  "herokuapp.com", "wixsite.com", "web.app", "firebaseapp.com", "appspot.com", "notion.site", "weebly.com", "wordpress.com",
+  "squarespace.com", "sharepoint.com", "googleusercontent.com", "r2.dev", "workers.dev",
+];
+
 /** The site's own name and suffix, e.g. "yakun.com.sg" for "app.yakun.com.sg". A rough rule: the full public suffix list isn't needed to tell a brand's subdomains from a stranger's site. */
 function siteOf(raw: string): string | null {
   let host: string;
@@ -126,6 +133,8 @@ function siteOf(raw: string): string | null {
   } catch {
     return null;
   }
+  // An IP address, or a host many strangers share (their pages are not one site): only the exact host is the same site.
+  if (/^[\d.]+$/.test(host) || host.includes(":") || SHARED_HOSTING.some((suffix) => host.endsWith(`.${suffix}`))) return host;
   const labels = host.split(".");
   const keep = labels.length >= 3 && SUFFIX_LABELS.has(labels[labels.length - 2]!) ? 3 : 2;
   return labels.slice(-keep).join(".");
