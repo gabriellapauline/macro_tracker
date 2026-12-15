@@ -122,19 +122,19 @@ const SUFFIX_LABELS = new Set(["com", "co", "net", "org", "gov", "edu", "ac"]);
 const SHARED_HOSTING = [
   "github.io", "blogspot.com", "cloudfront.net", "azurewebsites.net", "amazonaws.com", "pages.dev", "vercel.app", "netlify.app",
   "herokuapp.com", "wixsite.com", "web.app", "firebaseapp.com", "appspot.com", "notion.site", "weebly.com", "wordpress.com",
-  "squarespace.com", "sharepoint.com", "googleusercontent.com", "r2.dev", "workers.dev",
+  "squarespace.com", "sharepoint.com", "googleusercontent.com", "r2.dev", "workers.dev", "or.jp", "ne.jp", "web.id",
 ];
 
 /** The site's own name and suffix, e.g. "yakun.com.sg" for "app.yakun.com.sg". A rough rule: the full public suffix list isn't needed to tell a brand's subdomains from a stranger's site. */
 function siteOf(raw: string): string | null {
   let host: string;
   try {
-    host = new URL(raw).hostname.toLowerCase();
+    host = new URL(raw).hostname.toLowerCase().replace(/\.$/, "");
   } catch {
     return null;
   }
   // An IP address, or a host many strangers share (their pages are not one site): only the exact host is the same site.
-  if (/^[\d.]+$/.test(host) || host.includes(":") || SHARED_HOSTING.some((suffix) => host.endsWith(`.${suffix}`))) return host;
+  if (/^[\d.]+$/.test(host) || host.includes(":") || !host.includes(".") || SHARED_HOSTING.some((suffix) => host.endsWith(`.${suffix}`))) return host;
   const labels = host.split(".");
   const keep = labels.length >= 3 && SUFFIX_LABELS.has(labels[labels.length - 2]!) ? 3 : 2;
   return labels.slice(-keep).join(".");
