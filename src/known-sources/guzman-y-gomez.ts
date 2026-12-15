@@ -38,7 +38,12 @@ export function parseGuzmanYGomez(items: TextItem[], warn: (message: string) => 
 function sectionsOf(onPage: TextItem[]): Section[] {
   const headers = onPage.filter((item) => item.str === "SERVE SIZE").sort((a, b) => b.y - a.y);
   return headers.map((header, i) => {
-    const near = (str: string) => onPage.find((item) => item.str === str && item.y <= header.y + ROW_TOLERANCE && item.y >= header.y - 22);
+    // Exactly one heading of each name in the band: a repeated word would make the column a guess.
+    const near = (str: string) => {
+      const found = onPage.filter((item) => item.str === str && item.y <= header.y + ROW_TOLERANCE && item.y >= header.y - 22);
+      if (found.length > 1) throw new Error(`Guzman y Gomez: table at page ${header.page} has ${found.length} ${str} headings`);
+      return found[0];
+    };
     const column = (str: string): number => {
       const found = near(str);
       if (!found) throw new Error(`Guzman y Gomez: table at page ${header.page} has no ${str} column`);

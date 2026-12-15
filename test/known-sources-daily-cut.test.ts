@@ -69,4 +69,10 @@ describe("Daily Cut macro calculator parser", () => {
     const page = `<input data-cal="1" data-protein="1" data-carbs="2" data-fat="3"><button></button></div><div><span>PESTO</span></div><div>Footer note</div>`;
     expect(() => parseDailyCut(page)).toThrow(/unreadable/i);
   });
+
+  it("reads only the input's own data attributes, and only plain decimals", () => {
+    const page = (attributes: string) => `<input ${attributes}><button></button></div><div>PESTO</div>`;
+    expect(parseDailyCut(page('data-cal="10" data-protein="1" data-carbs="2" data-fat="3" data-analytics-data-fat="99"'))[0]!.fat).toBe(3);
+    expect(() => parseDailyCut(page('data-cal="1e3" data-protein="1" data-carbs="2" data-fat="3"'))).toThrow(/unreadable/i);
+  });
 });
