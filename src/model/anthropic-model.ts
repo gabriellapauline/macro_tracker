@@ -94,6 +94,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
       /** Searched and fetched pages by URL, numbered in the order the search returned them. */
       const searched = new Map<string, { title?: string; citation: number }>();
+      /** The URLs the search itself returned, which a fetched page has to be on the site of. */
+      const resultUrls = new Set<string>();
       const answer: string[] = [];
       let budgetUsedUp = false;
       /** Each passage of Claude's answer, with the URLs of the searched pages it cites. */
@@ -149,6 +151,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           }
           if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
             for (const result of block.content) {
+              resultUrls.add(result.url);
               if (!searched.has(result.url)) {
                 searched.set(result.url, { title: result.title ?? undefined, citation: searched.size + 1 });
               }
@@ -159,7 +162,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
             const fetched = block.content;
             if (fetched.type === "web_fetch_tool_result_error") {
               console.warn(`Claude's web fetch for ${name} failed: ${fetched.error_code}`);
-            } else if (![...searched.keys()].some((url) => sameSite(url, fetched.url))) {
+            } else if (![...resultUrls].some((url) => sameSite(url, fetched.url))) {
               // Fetching can follow a link to anywhere, and a poisoned page can link to a site of its own: not an Official Source.
               console.warn(`Claude's web fetch for ${name} opened ${fetched.url}, a site no search result was on; ignored`);
             } else if (!matchSearchedUrl(fetched.url, searched.keys())) {
