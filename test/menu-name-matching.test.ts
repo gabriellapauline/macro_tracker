@@ -141,6 +141,11 @@ describe("only a Known Source's own seeded rows count", () => {
     expect(await find(db, "GYG chicken burrito")).toBeNull();
   });
 
+  it("ignores an unshared seeded row, as an exact match does", async () => {
+    const db = await store([[GYG, "Burrito Mild Grilled Chicken"]], { shared: false });
+    expect(await find(db, "GYG chicken burrito")).toBeNull();
+  });
+
   it("applies no sub-name matching to a brand that is not a Known Source", async () => {
     const db = await store([["Quest", "Chocolate Chip Cookie Dough Protein Bar"]]);
     expect(await find(db, "Quest chocolate chip cookie dough")).toBeNull();
@@ -213,13 +218,15 @@ describe("variant words lose a tie unless the name asks for them", () => {
   it("prefers the plain item over iced, sized, canister and mini variants", async () => {
     const db = await store([
       ["Ya Kun", "Iced Kopi 22 oz"], ["Ya Kun", "Kopi 12 oz"], ["Ya Kun", "Kopi 8 oz"], ["Ya Kun", "Kopi Canister"],
-      [GYG, "Burrito Mild Grilled Chicken"], [GYG, "Mini Burrito Mild Grilled Chicken"], [GYG, "Cali Burrito Mild Grilled Chicken"],
+      [GYG, "Burrito Mild Grilled Chicken"], [GYG, "Mini Burrito Mild Grilled Chicken"], [GYG, "Cali Burrito Mild Grilled Chicken"], [GYG, "Breakfast Burrito Mild Grilled Chicken"],
     ]);
+    expect((await find(db, "GYG brekfast chicken burrito"))?.foodName).toBe("Guzman y Gomez Breakfast Burrito Mild Grilled Chicken");
     expect((await find(db, "yakun kopi"))?.foodName).toBe("Ya Kun Kopi 8 oz");
     expect((await find(db, "yakun kopi 12 oz"))?.foodName).toBe("Ya Kun Kopi 12 oz");
     expect((await find(db, "yakun iced kopi"))?.foodName).toBe("Ya Kun Iced Kopi 22 oz");
     expect((await find(db, "GYG chicken burrito"))?.foodName).toBe("Guzman y Gomez Burrito Mild Grilled Chicken");
     expect((await find(db, "GYG mini chicken burrito"))?.foodName).toBe("Guzman y Gomez Mini Burrito Mild Grilled Chicken");
+    expect((await find(db, "GYG minni chicken burrito"))).toBeNull(); // 4-letter words allow no typo
   });
 
   it("stays ambiguous when two sized variants are all that is left", async () => {

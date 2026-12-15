@@ -1,8 +1,8 @@
 import type { Db } from "../db/db.ts";
+import { knownSourceOf } from "../known-sources/registry.ts";
 import { isSameFood, nameWords, singular } from "./food-names.ts";
 import type { GovernmentDatabasePort, GovernmentFacts } from "./government-database-port.ts";
 import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts";
-import { knownSourceOf } from "../known-sources/registry.ts";
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";

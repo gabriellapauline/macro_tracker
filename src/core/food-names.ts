@@ -140,7 +140,7 @@ function wordsPair(a: string[], b: string[]): boolean {
  * words, where one letter often makes another variant ("Lite" vs "Lime", "Mild"
  * vs "Wild"). Words of 5 letters or more may differ by one typo, 8 or more by two.
  */
-function isSameWord(a: string, b: string): boolean {
+export function isSameWord(a: string, b: string): boolean {
   if (a === b) return true;
   if (/\p{N}/u.test(a) || /\p{N}/u.test(b)) return false;
   const shorter = Math.min(a.length, b.length);

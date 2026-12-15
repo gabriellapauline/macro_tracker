@@ -1,6 +1,6 @@
 import type { Queryable } from "../db/db.ts";
 import { knownSourceOf } from "../known-sources/registry.ts";
-import { brandSpellings, isSameFood, matchWords, nameWords, singular, subNameMatch } from "./food-names.ts";
+import { brandSpellings, isSameFood, isSameWord, matchWords, nameWords, singular, subNameMatch } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
 import { preferredSource, type SourceKind } from "./source-preference.ts";
 
@@ -138,11 +138,10 @@ async function findBySubName(db: Queryable, name: string): Promise<OfficialSourc
   const firsts = [...new Set(brandSpellings(name).map((words) => words[0]!))];
   if (!source || firsts.length === 0 || matchWords(name).length === 0) return null;
   const { rows } = await db.query<Row>(
-    `SELECT ${COLUMNS} FROM official_sources s
-      WHERE s.kind = 'brand' AND s.contributed_by IS NULL AND s.url = $1 AND s.review <> 'removed'
+    `SELECT DISTINCT ON (s.name_key) ${COLUMNS} FROM official_sources s
+      WHERE s.kind = 'brand' AND s.contributed_by IS NULL AND s.shared AND s.url = $1 AND s.review <> 'removed'
         AND split_part(s.name_key, ' ', 1) = ANY($2::text[])
-      ORDER BY s.id DESC
-      LIMIT 1000`,
+      ORDER BY s.name_key, s.id DESC`,
     [source.url, firsts],
   );
   const products = new Map<string, { words: string[]; sources: OfficialSource[] }>();
@@ -157,7 +156,7 @@ async function findBySubName(db: Queryable, name: string): Promise<OfficialSourc
   let groups = [...products.values()];
   if (groups.length > 1) {
     const asked = new Set(matchWords(name));
-    groups = groups.filter((group) => !ON_REQUEST_ONLY.some((word) => group.words.includes(word) && !asked.has(word)));
+    groups = groups.filter((group) => !ON_REQUEST_ONLY.some((word) => group.words.includes(word) && ![...asked].some((said) => isSameWord(said, word))));
   }
   return groups.length === 1 ? newestOf(groups[0]!.sources) : null;
 }
