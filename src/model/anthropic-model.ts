@@ -22,6 +22,15 @@ const MODEL = DEFAULT_ANTHROPIC_MODEL;
 /** Most web searches one search request may run. */
 const MAX_SEARCHES_PER_REQUEST = 3;
 
+/** Most pages or PDFs one search request may fetch. */
+const MAX_FETCHES_PER_REQUEST = 2;
+
+/**
+ * Most tokens of a fetched web page that reach the model. It doesn't apply to PDFs
+ * (Anthropic can't cap those), whose real tokens are still recorded and priced.
+ */
+const MAX_FETCH_CONTENT_TOKENS = 25_000;
+
 /** Tells the bot what a response used, so it can be recorded, priced and limited. */
 function reportUsage(usage: Anthropic.Usage): void {
   reportModelUsage({
@@ -70,16 +79,19 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
      * output doesn't accept them: (1) search and answer in prose, (2) read that
      * answer into JSON.
      *
-     * Search stays on Haiku with the basic web_search_20250305 tool. Anthropic's
+     * Search stays on Haiku with the basic web_search_20250305 and web_fetch_20250910 tools. Anthropic's
      * docs list dynamic filtering (web_search_20260209 and later) for Claude 4.6
      * and later models, which should include Haiku 5.5, but it runs searches
      * inside code execution, so results can be filtered out of the response.
      * Called directly, every search result comes back for the URL check, and a
-     * lookup needs only a few short pages, so filtering saves little.
+     * lookup needs only a few short pages, so filtering saves little. The same
+     * goes for fetch: it can open a page or PDF the search found, and the URLs
+     * it opened count as searched ones for the URL check. Fetching has no fee,
+     * only the tokens of what it read, which the response reports as input.
      */
     async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
       const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
-      /** Searched pages by URL, numbered in the order the search returned them. */
+      /** Searched and fetched pages by URL, numbered in the order the search returned them. */
       const searched = new Map<string, { title?: string; citation: number }>();
       const answer: string[] = [];
       let budgetUsedUp = false;
@@ -87,7 +99,12 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       const cited: { text: string; urls: string[] }[] = [];
       for (let turn = 0; turn <= MAX_SEARCH_CONTINUATIONS; turn++) {
         // Asked for before every request, so a search budget used up mid-lookup stops the next one.
-        const permit = await beginPaidSearch({ model: MODEL, maxSearches: MAX_SEARCHES_PER_REQUEST, continuation: turn > 0 });
+        const permit = await beginPaidSearch({
+          model: MODEL,
+          maxSearches: MAX_SEARCHES_PER_REQUEST,
+          maxFetches: MAX_FETCHES_PER_REQUEST,
+          continuation: turn > 0,
+        });
         if (!permit) {
           budgetUsedUp = true;
           break;
@@ -105,6 +122,14 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
                 type: "web_search_20250305",
                 name: "web_search",
                 max_uses: MAX_SEARCHES_PER_REQUEST,
+                blocked_domains: THIRD_PARTY_NUTRITION_SITES,
+              },
+              // Opens the brand's own page or PDF when the search snippet has no numbers. Only URLs already in the conversation can be fetched.
+              {
+                type: "web_fetch_20250910",
+                name: "web_fetch",
+                max_uses: MAX_FETCHES_PER_REQUEST,
+                max_content_tokens: MAX_FETCH_CONTENT_TOKENS,
                 blocked_domains: THIRD_PARTY_NUTRITION_SITES,
               },
             ],
@@ -128,6 +153,14 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
               }
             }
           }
+          // A page or PDF the model opened counts like a searched one: facts may cite it (it still can't be a third-party site).
+          if (block.type === "web_fetch_tool_result") {
+            if (block.content.type === "web_fetch_tool_result_error") {
+              console.warn(`Claude's web fetch for ${name} failed: ${block.content.error_code}`);
+            } else if (!searched.has(block.content.url)) {
+              searched.set(block.content.url, { title: block.content.content.title ?? undefined, citation: searched.size + 1 });
+            }
+          }
           if (block.type === "text") {
             answer.push(block.text);
             const urls = (block.citations ?? []).flatMap((c) => (c.type === "web_search_result_location" ? [c.url] : []));
@@ -135,6 +168,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           }
         }
         if (response.stop_reason !== "pause_turn") break;
+        // Resuming sends the whole response back as input, fetched PDF included (100,000+ tokens, billed again).
+        if (response.content.some((block) => block.type === "web_fetch_tool_result")) break;
         messages.push({ role: "assistant", content: response.content });
       }
       if (searched.size === 0) {
