@@ -43,10 +43,12 @@ describe("the Meal split's grams", () => {
     it("splits add-ons off a named chain item, but keeps a single named item whole", () => {
       expect(SPLIT_MEAL_SYSTEM).toContain('"Guzman y Gomez Guacamole"');
       expect(SPLIT_MEAL_SYSTEM).toContain("a single named menu item stays one entry");
+      expect(SPLIT_MEAL_SYSTEM).toContain("never invent picks");
     });
 
     it("spells chains canonically and keeps generic dishes generic", () => {
-      expect(SPLIT_MEAL_SYSTEM).toContain('"The Daily Cut", "Guzman y Gomez" (for GYG), "Ya Kun" (for yakun)');
+      expect(SPLIT_MEAL_SYSTEM).toContain('"The Daily Cut", "Guzman y Gomez" (for GYG), "Ya Kun" (for yakun), "Salad Stop" (for saladstop)');
+      expect(SPLIT_MEAL_SYSTEM).toContain("any other chain by its official full name");
       expect(SPLIT_MEAL_SYSTEM).toContain("not a chain");
     });
   });
