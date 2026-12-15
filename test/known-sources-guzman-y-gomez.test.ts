@@ -44,6 +44,10 @@ describe("Guzman y Gomez nutritional guide parser", () => {
     expect(named("Guzman y Gomez Mini Salad Mild Grilled Chicken")).toBeDefined();
   });
 
+  it("reads 'less than 0.1' g as a trace of 0", () => {
+    expect(named("Guzman y Gomez Extra Smokey Chipotle Salsa")).toMatchObject({ servingSize: { amount: 10, unit: "g" }, calories: 9, protein: 0.1, fat: 0, carbohydrate: 2.0 });
+  });
+
   it("leaves out the 'for spicy add' rows, which only add to another item", () => {
     expect(rows.filter((r) => /spicy add/i.test(r.foodName))).toEqual([]);
   });

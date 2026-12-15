@@ -57,6 +57,9 @@ try {
 const now = new Date();
 const next = mergeSnapshot(previous, fresh, now, KNOWN_SOURCES.map((source) => source.brand));
 const added = next.rows.filter((row) => row.retrievedAt === now.toISOString()).length;
+const kept = new Set(next.rows.map((row) => row.foodName));
+const gone = previous.rows.filter((row) => !kept.has(row.foodName)).map((row) => row.foodName);
+if (gone.length > 0) console.warn(`${gone.length} rows are no longer listed (their stored rows stay): ${gone.slice(0, 20).join("; ")}${gone.length > 20 ? "; ..." : ""}`);
 // One row per line, so a refresh's diff shows exactly which items changed.
 writeFileSync(SNAPSHOT_URL, `{\n  "version": 1,\n  "rows": [\n${next.rows.map((row) => `    ${JSON.stringify(row)}`).join(",\n")}\n  ]\n}\n`);
 console.log(`Wrote ${next.rows.length} rows (${added} new or changed) to src/known-sources/snapshot.json`);

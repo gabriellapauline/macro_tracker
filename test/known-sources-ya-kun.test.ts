@@ -34,10 +34,10 @@ describe("Ya Kun nutrition PDF parser", () => {
     expect({ ...plain, foodName: "", product: "" }).toEqual({ ...named("Ya Kun Kopi 8 oz")!, foodName: "", product: "" });
   });
 
-  it("names iced drinks with 'Iced' and defaults them to their smallest size", () => {
-    // PDF: Coffee, 12oz, Iced: 89.25 kcal per 100 ml. 12 oz = 355 ml.
-    expect(named("Ya Kun Iced Kopi 12 oz")).toMatchObject({ servingSize: { amount: 355, unit: "ml" }, calories: 316.8 });
-    expect(named("Ya Kun Iced Kopi")).toMatchObject({ servingSize: { amount: 355, unit: "ml" }, calories: 316.8 });
+  it("keeps iced drinks per 100 ml, since a cup's volume includes ice", () => {
+    // PDF: Coffee, 12oz, Iced: 89.25 kcal, protein 1.55 g, fat 2.78 g, carbohydrate 14.49 g per 100 ml.
+    expect(named("Ya Kun Iced Kopi 12 oz")).toMatchObject({ basis: "per_100", servingSize: null, calories: 89.25, protein: 1.55, fat: 2.78, carbohydrate: 14.49 });
+    expect(named("Ya Kun Iced Kopi")).toMatchObject({ basis: "per_100", calories: 89.25 });
   });
 
   it("calls coffee and tea by the names Ya Kun's customers use", () => {

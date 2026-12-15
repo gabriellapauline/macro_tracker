@@ -41,7 +41,7 @@ describe("seeding the knowledge store from the Known Sources snapshot", () => {
     expect(found).toMatchObject({
       kind: "brand",
       foodName: "The Daily Cut Roast Chicken Breast",
-      product: "Roast Chicken Breast",
+      product: "The Daily Cut Roast Chicken Breast",
       serving: "1 portion",
       basis: "serving",
       calories: 235.4,
@@ -96,5 +96,11 @@ describe("seeding the knowledge store from the Known Sources snapshot", () => {
     expect(await findOfficialSource(db, chicken.foodName)).toMatchObject({ calories: 235.4 });
     // And a restart after that adds nothing.
     expect(await seedKnownSources(db, snapshot({ ...chicken, retrievedAt: "2027-02-01T00:00:00.000Z" }))).toBe(0);
+  });
+
+  it("does not match a bare product name without its brand", async () => {
+    const db = await freshDb();
+    await seedKnownSources(db, snapshot(chicken));
+    expect(await findOfficialSource(db, "Roast Chicken Breast")).toBeNull();
   });
 });

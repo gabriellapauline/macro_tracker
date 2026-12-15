@@ -24,7 +24,8 @@ export async function seedKnownSources(db: Db, snapshot: Snapshot = loadSnapshot
       const saved = await saveOfficialSource(tx, {
         kind: "brand",
         foodName: row.foodName,
-        product: row.product,
+        // The full name, so a bare "Milo" or "Pesto" never matches a brand's row without the brand being named.
+        product: row.foodName,
         serving: row.serving,
         basis: row.basis,
         servingSize: row.servingSize,

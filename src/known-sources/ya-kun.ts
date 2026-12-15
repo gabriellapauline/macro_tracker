@@ -28,8 +28,8 @@ const DRINK_NAMES: Record<string, string> = {
 
 /**
  * Ya Kun's nutrition PDF: drinks only, one card each per cup size, hot or iced, with Calories and Macros per
- * 100 ml. Cups are turned into the facts of a whole cup (per 100 ml times the cup's volume) so "1 kopi"
- * resolves; a canister stays per 100 ml. The plain name ("Ya Kun Kopi") is the usual cup: hot 8 oz, or the
+ * 100 ml. Hot cups are turned into the facts of a whole cup (per 100 ml times the cup's volume) so "1 kopi"
+ * resolves; a canister and an iced cup stay per 100 ml, since an iced cup's volume includes ice. The plain name ("Ya Kun Kopi") is the usual cup: hot 8 oz, or the
  * smallest iced cup for an iced drink. Drinks the PDF states twice with different facts are left out as
  * ambiguous. Throws when the text has no drink cards.
  */
@@ -56,8 +56,10 @@ export function parseYaKun(items: TextItem[], warn: (message: string) => void = 
     byKey.set(key, [...(byKey.get(key) ?? []), variant]);
   }
   // Dine in and takeaway cups of a size have the same facts; the same drink and size twice with different facts is ambiguous.
+  const left: Variant[] = [];
   const variants = [...byKey.values()].flatMap((same) => {
     if (same.every((v) => JSON.stringify(v.per100) === JSON.stringify(same[0]!.per100))) return [same[0]!];
+    left.push(same[0]!);
     warn(`Ya Kun: left out ${same[0]!.iced ? "iced " : ""}${same[0]!.drink} ${same[0]!.size}, which the PDF states ${same.length} times with different facts`);
     return [];
   });
@@ -71,13 +73,19 @@ export function parseYaKun(items: TextItem[], warn: (message: string) => void = 
     const best = usual.get(key);
     if (!best || isUsualer(v.size, best.size, v.iced)) usual.set(key, v);
   }
-  for (const v of usual.values()) rows.push(rowOf(v, false));
+  for (const v of usual.values()) {
+    // If the cup that would be the usual one was left out as ambiguous, no other cup stands in for it under the plain name.
+    const moved = left.some((d) => d.drink === v.drink && d.iced === v.iced && d.size !== "Canister" && isUsualer(d.size, v.size, v.iced));
+    if (moved) warn(`Ya Kun: no plain "${v.iced ? "Iced " : ""}${v.drink}" row, because its usual cup was left out`);
+    else rows.push(rowOf(v, false));
+  }
   return withoutRepeats(YA_KUN_BRAND, rows);
 
   function rowOf(v: Variant, withSize: boolean): KnownRow {
     const name = [v.iced ? "Iced" : "", v.drink, withSize ? sizeWords(v.size) : ""].filter(Boolean).join(" ");
     const base = { brand: YA_KUN_BRAND, foodName: `${YA_KUN_BRAND} ${name}`, product: name, url: YA_KUN_URL };
-    if (v.size === "Canister") return { ...base, serving: "100 ml", basis: "per_100", servingSize: null, ...v.per100 };
+    // A canister, and an iced cup (whose nominal volume includes ice, so its liquid is unknown), stay per 100 ml.
+    if (v.size === "Canister" || v.iced) return { ...base, serving: "100 ml", basis: "per_100", servingSize: null, ...v.per100 };
     const ml = CUP_ML[v.size]!;
     const oz = v.size.replace("oz", "");
     const scale = (per100: number) => Math.round(((per100 * ml) / 100) * 10) / 10;

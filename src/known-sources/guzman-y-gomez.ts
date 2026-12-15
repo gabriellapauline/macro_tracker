@@ -68,7 +68,10 @@ function rowsOf(onPage: TextItem[], section: Section, pageTitle: string, warn: (
   const inSection = onPage.filter((item) => item.y < section.top && item.y > section.bottom);
   const valueAt = (y: number, x: number): number | null => {
     const item = inSection.find((candidate) => Math.abs(candidate.y - y) <= ROW_TOLERANCE && Math.abs(candidate.x - x) <= COLUMN_TOLERANCE);
-    return item && /^\d+(\.\d+)?$/.test(item.str) ? Number(item.str) : null;
+    if (!item) return null;
+    // "less than 0.1" g is a trace: stored as 0.
+    if (/^less than \d+(\.\d+)?$/i.test(item.str)) return 0;
+    return /^\d+(\.\d+)?$/.test(item.str) ? Number(item.str) : null;
   };
   // A row is a line of numbers: its Calories are a plain number ("For spicy add" has "+ 17").
   const numberLines = inSection
@@ -76,6 +79,11 @@ function rowsOf(onPage: TextItem[], section: Section, pageTitle: string, warn: (
     .map((item) => item.y);
   const names = inSection.filter((item) => item.x < NAME_COLUMN_MAX_X);
   const result: KnownRow[] = [];
+  // Text in the name column that no row claims (a footnote, a sub-heading) is reported, so a layout change is noticed.
+  for (const item of names) {
+    const claimed = numberLines.length > 0 && Math.abs(item.y - nearestLine(numberLines, item.y)) <= NAME_TOLERANCE;
+    if (!claimed && !/^for (added )?spicy/i.test(item.str) && !/^\d+$/.test(item.str)) warn(`Guzman y Gomez: text "${item.str}" (page ${section.page}) belongs to no row`);
+  }
   for (const y of numberLines) {
     const lines = names
       .filter((item) => nearestLine(numberLines, item.y) === y && Math.abs(item.y - y) <= NAME_TOLERANCE)
