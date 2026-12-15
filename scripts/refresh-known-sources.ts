@@ -26,14 +26,15 @@ async function download(url: string): Promise<Uint8Array> {
   return bytes;
 }
 
+const warn = (message: string) => console.warn(`  ${message}`);
 const fresh: KnownRow[] = [];
 for (const source of KNOWN_SOURCES) {
   const rows =
     source.fetch === "html"
-      ? source.parse(new TextDecoder().decode(await download(source.url)))
+      ? source.parse(new TextDecoder().decode(await download(source.url)), warn)
       : await download(source.pdfUrl).then(async (bytes) => {
           if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") throw new Error(`${source.pdfUrl}: not a PDF`);
-          return source.parse(await extractPdfText(bytes));
+          return source.parse(await extractPdfText(bytes), warn);
         });
   const { kept, rejected } = withPlausibleCalories(rows);
   console.log(`${source.brand}: ${kept.length} rows from ${source.url}`);

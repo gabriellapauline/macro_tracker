@@ -11,15 +11,18 @@ export const DAILY_CUT_URL = "https://www.thedailycut.sg/macro-calculator/";
  */
 export function parseDailyCut(html: string): KnownRow[] {
   const rows: KnownRow[] = [];
-  for (const match of html.matchAll(/<input\b([^>]*\bdata-cal=[^>]*)>[\s\S]*?<div[^>]*>\s*([^<]*?)\s*<\/div>/g)) {
-    const attributes = Object.fromEntries([...match[1]!.matchAll(/\b(data-[a-z]+)="([^"]*)"/g)].map((m) => [m[1]!, Number(m[2])]));
-    const name = titleCase(decodeEntities(match[2]!));
+  // Each input's name must come before the next input, so a missing name is an error, not the next one's name.
+  const parts = html.split(/(?=<input\b)/).filter((part) => /^<input\b[^>]*\bdata-cal=/.test(part));
+  for (const part of parts) {
+    const match = /^<input\b([^>]*)>[\s\S]*?<div[^>]*>\s*([^<]*?)\s*<\/div>/.exec(part);
+    const attributes = Object.fromEntries([...(match?.[1] ?? "").matchAll(/\b(data-[a-z]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!.trim() === "" ? NaN : Number(m[2])]));
+    const name = titleCase(decodeEntities(match?.[2] ?? ""));
     const calories = attributes["data-cal"];
     const protein = attributes["data-protein"];
     const carbohydrate = attributes["data-carbs"];
     const fat = attributes["data-fat"];
-    if (name === "" || [calories, protein, carbohydrate, fat].some((n) => n === undefined || !Number.isFinite(n) || n < 0)) {
-      throw new Error(`Daily Cut: unreadable ingredient "${match[2]}"`);
+    if (!match || name === "" || [calories, protein, carbohydrate, fat].some((n) => n === undefined || !Number.isFinite(n) || n < 0)) {
+      throw new Error(`Daily Cut: unreadable ingredient "${match?.[2] ?? part.slice(0, 60)}"`);
     }
     rows.push({
       brand: DAILY_CUT_BRAND,

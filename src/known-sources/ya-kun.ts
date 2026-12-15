@@ -32,7 +32,7 @@ const DRINK_NAMES: Record<string, string> = {
  * smallest iced cup for an iced drink. Drinks the PDF states twice with different facts are left out as
  * ambiguous. Throws when the text has no drink cards.
  */
-export function parseYaKun(items: TextItem[]): KnownRow[] {
+export function parseYaKun(items: TextItem[], warn: (message: string) => void = () => {}): KnownRow[] {
   const cards = cardsOf(items);
   if (cards.length === 0) throw new Error("Ya Kun: no drinks found in the PDF text");
   type Variant = { drink: string; size: string; iced: boolean; per100: { calories: number; protein: number; fat: number; carbohydrate: number } };
@@ -55,7 +55,11 @@ export function parseYaKun(items: TextItem[]): KnownRow[] {
     byKey.set(key, [...(byKey.get(key) ?? []), variant]);
   }
   // Dine in and takeaway cups of a size have the same facts; the same drink and size twice with different facts is ambiguous.
-  const variants = [...byKey.values()].flatMap((same) => (same.every((v) => JSON.stringify(v.per100) === JSON.stringify(same[0]!.per100)) ? [same[0]!] : []));
+  const variants = [...byKey.values()].flatMap((same) => {
+    if (same.every((v) => JSON.stringify(v.per100) === JSON.stringify(same[0]!.per100))) return [same[0]!];
+    warn(`Ya Kun: left out ${same[0]!.iced ? "iced " : ""}${same[0]!.drink} ${same[0]!.size}, which the PDF states ${same.length} times with different facts`);
+    return [];
+  });
 
   const rows: KnownRow[] = [];
   const usual = new Map<string, Variant>();

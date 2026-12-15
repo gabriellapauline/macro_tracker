@@ -9,8 +9,8 @@ import { YA_KUN_BRAND, YA_KUN_PDF_URL, YA_KUN_URL, parseYaKun } from "./ya-kun.t
  * the bot seeds its knowledge store from.
  */
 export type KnownSource =
-  | { brand: string; url: string; fetch: "html"; parse: (html: string) => KnownRow[] }
-  | { brand: string; url: string; fetch: "pdf"; /** Where the PDF is, when the page `url` only links it. */ pdfUrl: string; parse: (text: TextItem[]) => KnownRow[] };
+  | { brand: string; url: string; fetch: "html"; parse: (html: string, warn: (message: string) => void) => KnownRow[] }
+  | { brand: string; url: string; fetch: "pdf"; /** Where the PDF is, when the page `url` only links it. */ pdfUrl: string; parse: (text: TextItem[], warn: (message: string) => void) => KnownRow[] };
 
 export const KNOWN_SOURCES: readonly KnownSource[] = [
   { brand: DAILY_CUT_BRAND, url: DAILY_CUT_URL, fetch: "html", parse: parseDailyCut },

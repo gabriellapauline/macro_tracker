@@ -15,7 +15,8 @@ function keyOf(row: KnownRow): string {
  */
 export function mergeSnapshot(previous: Snapshot, fresh: KnownRow[], now: Date): Snapshot {
   const dates = new Map(previous.rows.map((row) => [keyOf(row), row.retrievedAt]));
-  for (const brand of new Set(previous.rows.map((row) => row.brand))) {
+  // Only brands still being read are checked, so the owner can retire one from the registry.
+  for (const brand of new Set(fresh.map((row) => row.brand))) {
     const before = previous.rows.filter((row) => row.brand === brand).length;
     const after = fresh.filter((row) => row.brand === brand).length;
     if (after < before * MIN_KEPT_SHARE) throw new Error(`${brand}: the page now has ${after} rows, down from ${before}; not writing the snapshot`);

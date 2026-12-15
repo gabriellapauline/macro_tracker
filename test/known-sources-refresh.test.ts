@@ -43,6 +43,11 @@ describe("refreshing the Known Sources snapshot", () => {
     expect(() => mergeSnapshot(many, [parsed("Item 0", 100)], now)).toThrow(/down from 10/);
   });
 
+  it("lets a brand leave the registry", () => {
+    const other: KnownRow = { ...parsed("Pesto", 142), brand: "Ya Kun", foodName: "Ya Kun Pesto" };
+    expect(mergeSnapshot(previous, [other], now).rows.map((r) => r.brand)).toEqual(["Ya Kun"]);
+  });
+
   it("accepts a first snapshot", () => {
     expect(mergeSnapshot({ version: 1, rows: [] }, [parsed("Pesto", 142)], now).rows).toHaveLength(1);
   });

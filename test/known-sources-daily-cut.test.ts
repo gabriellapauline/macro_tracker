@@ -38,4 +38,20 @@ describe("Daily Cut macro calculator parser", () => {
   it("refuses a page that no longer has the calculator", () => {
     expect(() => parseDailyCut("<html><body>Not found</body></html>")).toThrow(/no ingredients/i);
   });
+
+  it("does not give an ingredient the next one's name when its own name is missing", () => {
+    const input = (cal: number) => `<input class="qty" data-cal="${cal}" data-protein="1" data-carbs="2" data-fat="3">`;
+    const page = `<div>${input(10)}</div><div>${input(20)}<div class="n">PESTO</div></div>`;
+    expect(() => parseDailyCut(page)).toThrow(/unreadable/i);
+  });
+
+  it("refuses an empty number rather than reading it as zero", () => {
+    const page = `<input data-cal="" data-protein="1" data-carbs="2" data-fat="3"><div>PESTO</div>`;
+    expect(() => parseDailyCut(page)).toThrow(/unreadable/i);
+  });
+
+  it("decodes an escaped ampersand once", () => {
+    const page = `<input data-cal="10" data-protein="1" data-carbs="2" data-fat="3"><div>A &amp;amp;lt; B</div>`;
+    expect(parseDailyCut(page)[0]!.product).toBe("A &amp;lt; B");
+  });
 });
