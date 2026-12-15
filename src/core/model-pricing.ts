@@ -104,8 +104,23 @@ export function costMicros(usage: ModelUsage, overrides: Partial<Prices> = {}): 
  */
 export const SEARCH_TOKEN_ALLOWANCE_MICROS = toMicros(0.02);
 
+/**
+ * Tokens reserved for each page a search request may fetch. Web pages are capped
+ * (max_content_tokens), but Anthropic can't cap a PDF's tokens: a big one costs
+ * more than this, and is recorded at what it really cost.
+ */
+export const FETCH_TOKENS_ALLOWANCE = 40_000;
+
 /** The most one search request can cost: every search it may run, plus the token allowance. */
-export function searchWorstCaseMicros(request: { model: string; maxSearches: number }, overrides: Partial<Prices> = {}): number {
+export function searchWorstCaseMicros(
+  request: { model: string; maxSearches: number; maxFetches?: number },
+  overrides: Partial<Prices> = {},
+): number {
   const searches = costMicros({ provider: "anthropic", model: request.model, webSearches: request.maxSearches }, overrides);
-  return searches + SEARCH_TOKEN_ALLOWANCE_MICROS;
+  // Fetching has no fee of its own: what a fetch costs is the tokens of the page it reads, billed as input.
+  const fetched = costMicros(
+    { provider: "anthropic", model: request.model, inputTokens: (request.maxFetches ?? 0) * FETCH_TOKENS_ALLOWANCE },
+    overrides,
+  );
+  return searches + fetched + SEARCH_TOKEN_ALLOWANCE_MICROS;
 }
