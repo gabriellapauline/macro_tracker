@@ -27,4 +27,27 @@ describe("the Meal split's grams", () => {
     expect(SPLIT_MEAL_SYSTEM).toContain("typicalServingGrams");
     expect(MealEstimate.shape.foodEntries.element.shape.typicalServingGrams.description).toContain("ONE typical serving");
   });
+
+  describe("build-your-own chain bowls", () => {
+    it("keeps the chain's name first on every component, as a restaurant Food", () => {
+      expect(SPLIT_MEAL_SYSTEM).toContain("build-your-own");
+      expect(SPLIT_MEAL_SYSTEM).toContain('"The Daily Cut Brown Rice"');
+      expect(SPLIT_MEAL_SYSTEM).toContain('"The Daily Cut Onsen Egg"');
+      expect(SPLIT_MEAL_SYSTEM).toContain('kind "restaurant"');
+    });
+
+    it("counts one serving per scoop or portion named", () => {
+      expect(SPLIT_MEAL_SYSTEM).toContain('"double chicken" is 2');
+    });
+
+    it("splits add-ons off a named chain item, but keeps a single named item whole", () => {
+      expect(SPLIT_MEAL_SYSTEM).toContain('"Guzman y Gomez Guacamole"');
+      expect(SPLIT_MEAL_SYSTEM).toContain("a single named menu item stays one entry");
+    });
+
+    it("spells chains canonically and keeps generic dishes generic", () => {
+      expect(SPLIT_MEAL_SYSTEM).toContain('"The Daily Cut", "Guzman y Gomez" (for GYG), "Ya Kun" (for yakun)');
+      expect(SPLIT_MEAL_SYSTEM).toContain("not a chain");
+    });
+  });
 });
