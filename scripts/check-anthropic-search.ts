@@ -1,5 +1,6 @@
 // Manual live check of the Anthropic Official Source search (web search + web fetch).
 // It spends real money (about a cent or more per name), so run it sparingly.
+// It sends no budget limits (every request is permitted).
 // Prints what each search found and what it cost, with the prices the bot uses.
 // Run: node --env-file-if-exists=.env --experimental-strip-types scripts/check-anthropic-search.ts ["Ya Kun Kopi" "Guzman y Gomez Burrito Mild Grilled Chicken" ...]
 import Anthropic from "@anthropic-ai/sdk";
