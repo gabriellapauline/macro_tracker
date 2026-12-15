@@ -127,15 +127,15 @@ const ON_REQUEST_ONLY = ["spicy"];
  * Null when none or several qualify, unless all but one are variants the name didn't ask for.
  */
 async function findBySubName(db: Queryable, name: string, condition: string, who: number | null): Promise<OfficialSource | null> {
-  const first = matchWords(name)[0];
-  if (first === undefined) return null;
+  const firsts = [...new Set(brandSpellings(name).map((words) => words[0]!))];
+  if (firsts.length === 0 || matchWords(name).length === 0) return null;
   const { rows } = await db.query<Row>(
     // $2 and $3 are unused: `condition` expects the viewer as $5, as in matchingSources. The brand's first word must be spelled right.
     `SELECT ${COLUMNS} FROM official_sources s
-      WHERE s.kind = ANY($4::text[]) AND split_part(s.name_key, ' ', 1) = $1 AND ($2::int IS NULL OR true) AND ($3::int IS NULL OR true) AND ${condition}
+      WHERE s.kind = ANY($4::text[]) AND split_part(s.name_key, ' ', 1) = ANY($1::text[]) AND ($2::int IS NULL OR true) AND ($3::int IS NULL OR true) AND ${condition}
       ORDER BY s.id DESC
       LIMIT 1000`,
-    [first, null, null, ["brand"], who],
+    [firsts, null, null, ["brand"], who],
   );
   const products = new Map<string, { words: string[]; sources: OfficialSource[] }>();
   for (const row of rows) {
@@ -198,9 +198,8 @@ async function matchingSources(
 ): Promise<OfficialSource[]> {
   if (matchWords(name).length === 0) return [];
   const byId = new Map<string, Row>();
-  for (const words of brandSpellings(name)) {
-    for (const row of await rowsSimilarTo(db, words, kinds, condition, who)) byId.set(String(row.id), row);
-  }
+  const perSpelling = await Promise.all(brandSpellings(name).map((words) => rowsSimilarTo(db, words, kinds, condition, who)));
+  for (const row of perSpelling.flat()) byId.set(String(row.id), row);
   // Newest id first, so of two sources equal in every way the later stored wins.
   return [...byId.values()]
     .filter((row) => isSameName(name, row))

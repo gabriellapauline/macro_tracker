@@ -50,6 +50,12 @@ describe("brand aliases", () => {
     expect((await findOfficialSource(db, "Guzman y Gomez burrito", ["brand"]))?.foodName).toBe("GYG Burrito");
   });
 
+  it("sub-name matches a source stored under the alias spelling", async () => {
+    const db = await store([["GYG", "Burrito Mild Grilled Chicken"]]);
+    expect((await find(db, "GYG chicken burrito"))?.foodName).toBe("GYG Burrito Mild Grilled Chicken");
+    expect((await find(db, "Guzman y Gomez chicken burrito"))?.foodName).toBe("GYG Burrito Mild Grilled Chicken");
+  });
+
   it("finds an exact menu name through an alias, without sub-name matching", async () => {
     const db = await store(menu());
     const found = await findOfficialSource(db, "yakun kopi", ["brand"]);
