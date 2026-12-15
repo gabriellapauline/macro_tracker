@@ -116,7 +116,7 @@ export function matchSearchedUrl(claimed: string, searchedUrls: Iterable<string>
 }
 
 /** Second-level labels that are part of a public suffix ("com" in "yakun.com.sg"), so the site's own name is the label before them. */
-const SUFFIX_LABELS = new Set(["com", "co", "net", "org", "gov", "edu", "ac"]);
+const SUFFIX_LABELS = new Set(["com", "co", "net", "org", "gov", "edu", "ac", "me", "ltd", "plc", "sch", "id", "go", "gob"]);
 
 /** Hosting domains where each tenant has its own subdomain, so two subdomains are two unrelated sites. */
 const SHARED_HOSTING = [
