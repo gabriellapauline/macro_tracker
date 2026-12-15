@@ -37,13 +37,14 @@ describe("the Meal split's grams", () => {
     });
 
     it("counts one serving per scoop or portion named", () => {
-      expect(SPLIT_MEAL_SYSTEM).toContain('"double chicken" is 2');
+      expect(SPLIT_MEAL_SYSTEM).toContain('"double chicken" is 2, "2 onsen eggs" is 2, otherwise 1');
     });
 
     it("splits add-ons off a named chain item, but keeps a single named item whole", () => {
       expect(SPLIT_MEAL_SYSTEM).toContain('"Guzman y Gomez Guacamole"');
       expect(SPLIT_MEAL_SYSTEM).toContain("a single named menu item stays one entry");
       expect(SPLIT_MEAL_SYSTEM).toContain("never invent picks");
+      expect(SPLIT_MEAL_SYSTEM).toContain("signature item named without its parts being listed");
     });
 
     it("spells chains canonically and keeps generic dishes generic", () => {
