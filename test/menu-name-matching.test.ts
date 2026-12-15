@@ -111,11 +111,12 @@ describe("unique sub-name matches within a brand", () => {
   });
 
   it("never applies to government sources or label photos", async () => {
-    const db = await store(menu().slice(0, 0));
+    const db = await store();
     await saveOfficialSource(db, { kind: "hpb", foodName: "Guzman y Gomez Burrito Mild Grilled Chicken", product: "Burrito Mild Grilled Chicken", serving: "100 g", basis: "per_100", protein: 1, carbohydrate: 1, fat: 1, calories: 17, url: null, retrievedAt: new Date() });
     await saveOfficialSource(db, { kind: "label_photo", foodName: "Guzman y Gomez Burrito Mild Grilled Chicken", product: "Burrito Mild Grilled Chicken", serving: "1", protein: 1, carbohydrate: 1, fat: 1, calories: 17, url: null, retrievedAt: new Date() });
     expect(await findOfficialSource(db, "GYG chicken burrito", ["hpb", "usda"], undefined, { subName: true })).toBeNull();
     expect(await find(db, "GYG chicken burrito")).toBeNull();
+    expect(await findOfficialSource(db, "GYG chicken burrito", ["brand", "label_photo"], undefined, { subName: true })).toBeNull();
   });
 
   it("prefers the mild default over a spicy variant, and nothing else", async () => {

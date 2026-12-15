@@ -25,8 +25,6 @@ const BRANDS: readonly { brand: string; aliases: readonly string[] }[] = [
   { brand: "The Daily Cut", aliases: ["daily cut", "dailycut", "the dailycut"] },
 ];
 
-const brandWords = (brand: string) => nameWords(brand);
-
 /** A name as words for matching, with a brand alias at its start written as the brand's own name ("gyg burrito" becomes "guzman y gomez burrito"). */
 export function matchWords(name: string): string[] {
   return expandBrandAlias(nameWords(name));
@@ -41,7 +39,7 @@ export function brandSpellings(name: string): string[][] {
   const full = expandBrandAlias(said);
   const spellings = [full, said];
   for (const { brand, aliases } of BRANDS) {
-    const known = brandWords(brand);
+    const known = nameWords(brand);
     if (!known.every((word, i) => full[i] === word)) continue;
     for (const alias of aliases) spellings.push([...nameWords(alias), ...full.slice(known.length)]);
   }
@@ -53,7 +51,7 @@ function expandBrandAlias(words: string[]): string[] {
   for (const { brand, aliases } of BRANDS) {
     for (const alias of aliases) {
       const aliasWords = nameWords(alias);
-      if (aliasWords.every((word, i) => words[i] === word)) return [...brandWords(brand), ...words.slice(aliasWords.length)];
+      if (aliasWords.every((word, i) => words[i] === word)) return [...nameWords(brand), ...words.slice(aliasWords.length)];
     }
   }
   return words;
@@ -87,7 +85,7 @@ export function isSameFood(name: string, food: { fullName: string; product: stri
 /** The brand's words at the start of a stored name: a known brand, else what comes before the product name. Empty when it has none. */
 function brandOf(fullWords: string[], productWords: string[]): string[] {
   for (const { brand } of BRANDS) {
-    const known = brandWords(brand);
+    const known = nameWords(brand);
     if (known.every((word, i) => fullWords[i] === word)) return known;
   }
   const brandLength = fullWords.length - productWords.length;
