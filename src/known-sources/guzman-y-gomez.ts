@@ -22,13 +22,13 @@ type Section = { page: number; top: number; bottom: number; title: string; colum
  * header row (SERVE SIZE (g), ENERGY (Cal), PROTEIN, TOTAL FAT, CARBOHYDRATE ...) and one row per item, per
  * serve. "For spicy add" rows are left out: they only add to another item. Throws when no table is found.
  */
-export function parseGuzmanYGomez(items: TextItem[]): KnownRow[] {
+export function parseGuzmanYGomez(items: TextItem[], warn: (message: string) => void = () => {}): KnownRow[] {
   const rows: KnownRow[] = [];
   const pages = [...new Set(items.map((item) => item.page))].sort((a, b) => a - b);
   for (const page of pages) {
     const onPage = items.filter((item) => item.page === page);
     const pageTitle = onPage.find((item) => item.y > 700 && item.x < 60 && /^[A-Z’' ]+$/.test(item.str) && item.str !== "NUTRITIONAL")?.str ?? "";
-    for (const section of sectionsOf(onPage)) rows.push(...rowsOf(onPage, section, pageTitle));
+    for (const section of sectionsOf(onPage)) rows.push(...rowsOf(onPage, section, pageTitle, warn));
   }
   if (rows.length === 0) throw new Error("Guzman y Gomez: no nutrition tables found in the PDF text");
   return withoutRepeats(GYG_BRAND, rows);
@@ -63,7 +63,7 @@ function sectionsOf(onPage: TextItem[]): Section[] {
   });
 }
 
-function rowsOf(onPage: TextItem[], section: Section, pageTitle: string): KnownRow[] {
+function rowsOf(onPage: TextItem[], section: Section, pageTitle: string, warn: (message: string) => void): KnownRow[] {
   const { columns } = section;
   const inSection = onPage.filter((item) => item.y < section.top && item.y > section.bottom);
   const valueAt = (y: number, x: number): number | null => {
@@ -86,7 +86,10 @@ function rowsOf(onPage: TextItem[], section: Section, pageTitle: string): KnownR
     const protein = valueAt(y, columns.protein);
     const fat = valueAt(y, columns.fat);
     const carbohydrate = valueAt(y, columns.carbohydrate);
-    if (lines.length === 0 || grams === null || grams <= 0 || calories === null || protein === null || fat === null || carbohydrate === null) continue;
+    if (lines.length === 0 || grams === null || grams <= 0 || calories === null || protein === null || fat === null || carbohydrate === null) {
+      warn(`Guzman y Gomez: left out "${lines.join(" ") || "an unnamed row"}" (page ${section.page}), whose serve size or Macros are not plain numbers`);
+      continue;
+    }
     const product = productName(sectionLabel(section.title, pageTitle), lines.join(" "));
     result.push({
       brand: GYG_BRAND,

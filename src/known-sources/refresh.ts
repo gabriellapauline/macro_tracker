@@ -1,4 +1,4 @@
-import type { Snapshot, SnapshotRow } from "./snapshot.ts";
+import { parseSnapshot, type Snapshot, type SnapshotRow } from "./snapshot.ts";
 import type { KnownRow } from "./types.ts";
 
 /** A refresh that keeps less than this share of a brand's rows is a broken page or parser, not a menu change. */
@@ -22,7 +22,8 @@ export function mergeSnapshot(previous: Snapshot, fresh: KnownRow[], now: Date, 
     if (after < before * MIN_KEPT_SHARE) throw new Error(`${brand}: the page now has ${after} rows, down from ${before}; not writing the snapshot`);
   }
   const rows: SnapshotRow[] = fresh.map((row) => ({ ...row, retrievedAt: dates.get(keyOf(row)) ?? now.toISOString() }));
-  return { version: 1, rows };
+  // The same checks as when the bot loads it, so a bad snapshot is never written.
+  return parseSnapshot({ version: 1, rows });
 }
 
 /** The same tolerance as a label photo's Calories check (label-photo.ts): within 20% of 4/4/9, plus 10 kcal. */

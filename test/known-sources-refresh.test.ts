@@ -53,6 +53,15 @@ describe("refreshing the Known Sources snapshot", () => {
     expect(() => mergeSnapshot(previous, [other], now, ["The Daily Cut", "Ya Kun"])).toThrow(/The Daily Cut.*0 rows/);
   });
 
+  it("refuses names with control or bidi characters, which the bot never stores or shows", () => {
+    expect(() => mergeSnapshot({ version: 1, rows: [] }, [parsed("Pesto\u202e", 142)], now)).toThrow();
+    expect(() => mergeSnapshot({ version: 1, rows: [] }, [parsed("Pesto\n", 142)], now)).toThrow();
+  });
+
+  it("refuses two rows with one name", () => {
+    expect(() => mergeSnapshot({ version: 1, rows: [] }, [parsed("Pesto", 142), parsed("Pesto", 150)], now)).toThrow();
+  });
+
   it("accepts a first snapshot", () => {
     expect(mergeSnapshot({ version: 1, rows: [] }, [parsed("Pesto", 142)], now).rows).toHaveLength(1);
   });

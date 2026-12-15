@@ -12,10 +12,10 @@ export const DAILY_CUT_URL = "https://www.thedailycut.sg/macro-calculator/";
  */
 export function parseDailyCut(html: string): KnownRow[] {
   const rows: KnownRow[] = [];
-  // Each input's name must come before the next input, so a missing name is an error, not the next one's name.
+  // The name is the text of the element right after the input's own (the + button and the closing of its cell), so a changed layout is an error, not another element's text.
   const parts = html.split(/(?=<input\b)/).filter((part) => /^<input\b[^>]*\bdata-cal=/.test(part));
   for (const part of parts) {
-    const match = /^<input\b([^>]*)>[\s\S]*?<div[^>]*>\s*([^<]*?)\s*<\/div>/.exec(part);
+    const match = /^<input\b([^>]*)>\s*<button[^>]*>\s*<\/button>\s*<\/div>\s*<div[^>]*>\s*([^<]*?)\s*<\/div>/.exec(part);
     const attributes = Object.fromEntries([...(match?.[1] ?? "").matchAll(/\b(data-[a-z]+)="([^"]*)"/g)].map((m) => [m[1]!, m[2]!.trim() === "" ? NaN : Number(m[2])]));
     const name = titleCase(decodeEntities(match?.[2] ?? ""));
     const calories = attributes["data-cal"];

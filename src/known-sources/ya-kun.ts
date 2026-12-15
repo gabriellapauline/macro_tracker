@@ -1,3 +1,4 @@
+import { withoutRepeats } from "./repeats.ts";
 import type { KnownRow, TextItem } from "./types.ts";
 
 export const YA_KUN_BRAND = "Ya Kun";
@@ -71,7 +72,7 @@ export function parseYaKun(items: TextItem[], warn: (message: string) => void = 
     if (!best || isUsualer(v.size, best.size, v.iced)) usual.set(key, v);
   }
   for (const v of usual.values()) rows.push(rowOf(v, false));
-  return rows;
+  return withoutRepeats(YA_KUN_BRAND, rows);
 
   function rowOf(v: Variant, withSize: boolean): KnownRow {
     const name = [v.iced ? "Iced" : "", v.drink, withSize ? sizeWords(v.size) : ""].filter(Boolean).join(" ");
