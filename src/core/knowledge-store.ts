@@ -1,5 +1,5 @@
 import type { Queryable } from "../db/db.ts";
-import { isSameFood, nameWords, singular } from "./food-names.ts";
+import { isSameFood, matchWords, nameWords, singular, subNameMatch } from "./food-names.ts";
 import type { Macros } from "./nutrition.ts";
 import { preferredSource, type SourceKind } from "./source-preference.ts";
 
@@ -97,10 +97,59 @@ export async function findOfficialSource(
    * without a viewer only shared ones match. A removed source never matches.
    */
   viewer?: number,
+  options: {
+    /**
+     * With no exact match, accept the one brand product whose name contains the words given ("GYG chicken
+     * burrito" for "Guzman y Gomez Burrito Mild Grilled Chicken"). Only for a chain's own (brand) menu, within
+     * the brand named, and only when no other product qualifies too.
+     */
+    subName?: boolean;
+  } = {},
 ): Promise<OfficialSource | null> {
-  const matches = await matchingSources(db, name, kinds, `s.review <> 'removed' AND (s.shared OR s.contributed_by = $5::bigint)`, viewer ?? null);
+  const visible = `s.review <> 'removed' AND (s.shared OR s.contributed_by = $5::bigint)`;
+  const matches = await matchingSources(db, name, kinds, visible, viewer ?? null);
   // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
-  return preferredSource(matches.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
+  const exact = newestOf(matches);
+  if (exact || !options.subName || !kinds.includes("brand")) return exact;
+  return findBySubName(db, name, visible, viewer ?? null);
+}
+
+function newestOf(sources: OfficialSource[]): OfficialSource | null {
+  return preferredSource(sources.map((source) => ({ kind: source.kind, date: source.retrievedAt, source })))?.source ?? null;
+}
+
+/** Variants that stand in for a product only when asked for by name, so "GYG chicken burrito" means the mild one. */
+const ON_REQUEST_ONLY = ["spicy"];
+
+/**
+ * The one brand product (of the brand `name` starts with) whose name has all of `name`'s other words, with
+ * the same visibility rules as an exact match: hidden sources neither match nor make a match ambiguous.
+ * Null when none or several qualify, unless all but one are variants the name didn't ask for.
+ */
+async function findBySubName(db: Queryable, name: string, condition: string, who: number | null): Promise<OfficialSource | null> {
+  const first = matchWords(name)[0];
+  if (first === undefined) return null;
+  const { rows } = await db.query<Row>(
+    `SELECT ${COLUMNS} FROM official_sources s
+      WHERE s.kind = ANY($4::text[]) AND split_part(s.name_key, ' ', 1) = $1 AND ($2::int IS NULL OR true) AND ($3::int IS NULL OR true) AND ${condition}
+      LIMIT 1000`,
+    [first, null, null, ["brand"], who],
+  );
+  const products = new Map<string, { words: string[]; sources: OfficialSource[] }>();
+  for (const row of rows) {
+    const match = subNameMatch(name, { fullName: row.food_name, product: row.product });
+    if (!match) continue;
+    const key = match.productWords.map(singular).join(" ");
+    const group = products.get(key) ?? { words: match.productWords, sources: [] };
+    group.sources.push(fromRow(row));
+    products.set(key, group);
+  }
+  let groups = [...products.values()];
+  if (groups.length > 1) {
+    const asked = new Set(matchWords(name));
+    groups = groups.filter((group) => !ON_REQUEST_ONLY.some((word) => group.words.includes(word) && !asked.has(word)));
+  }
+  return groups.length === 1 ? newestOf(groups[0]!.sources) : null;
 }
 
 /**
@@ -145,7 +194,7 @@ async function matchingSources(
   condition: string,
   who: number | null,
 ): Promise<OfficialSource[]> {
-  const words = nameWords(name);
+  const words = matchWords(name);
   if (words.length === 0) return [];
   const { rows } = await db.query<Row>(
     `WITH scored AS (

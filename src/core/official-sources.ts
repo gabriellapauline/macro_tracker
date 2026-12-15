@@ -62,7 +62,14 @@ export async function resolveFoodEntries(
       // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
       // stand in for the one eaten.
       const source = await save(db, facts, { userId: deps.userId, credible });
-      if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(key, source);
+      if (!source) return;
+      if (isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(key, source);
+      else {
+        // A longer menu name ("Guzman y Gomez Burrito Mild Grilled Chicken" for "GYG chicken burrito") counts
+        // when it is the one product the name fits among the sources this User may use.
+        const unique = await lookUp(db, name, deps.userId);
+        if (unique?.id === source.id) sources.set(key, source);
+      }
     }),
   );
 
@@ -171,7 +178,8 @@ async function lookUp(db: Db, name: string, userId?: number): Promise<OfficialSo
   try {
     // Label photos are per serving like a brand's own facts; the newest wins, then the order of ADR-0001.
     // The User's own sources that aren't shared yet count for them.
-    return await findOfficialSource(db, name, ["brand", "label_photo"], userId);
+    // A chain's menu name can be longer than the name said ("GYG chicken burrito"), when only one item fits it.
+    return await findOfficialSource(db, name, ["brand", "label_photo"], userId, { subName: true });
   } catch (error) {
     console.error(`Looking up the Official Source for ${name} failed`, error);
     return null;
