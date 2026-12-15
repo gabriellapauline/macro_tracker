@@ -81,10 +81,31 @@ describe("Official Source search with web fetch", () => {
     expect((await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" }))?.url).toBe(PAGE);
   });
 
-  it("doesn't resume a paused search after a fetch, which would send the fetched PDF (and pay for it) again", async () => {
-    const { client, created } = fake([searchResult(PAGE), fetchResult(PDF)], null, {}, "pause_turn");
-    await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" });
+  it("accepts a fetched PDF on a sibling subdomain of a searched page", async () => {
+    const pdf = "https://cdn.yakun.com/nutrition.pdf";
+    const { client } = fake([searchResult(PAGE), fetchResult(pdf)], { ...FACTS, url: pdf });
 
+    expect((await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" }))?.url).toBe(pdf);
+  });
+
+  it("rejects a fetched page on a site no searched page is on, such as one a poisoned page linked to", async () => {
+    const url = "https://evil.example/nutrition.pdf";
+    const { client } = fake([searchResult(PAGE), fetchResult(url)], { ...FACTS, url });
+
+    expect(await createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" })).toBeNull();
+  });
+
+  it("resumes a paused search after a fetch, asking the budget for permission first", async () => {
+    const { client, created } = fake([searchResult(PAGE), fetchResult(PDF)], null, {}, "pause_turn");
+    const asked: unknown[] = [];
+    const context: ModelCallContext = {
+      record: () => {},
+      beginPaidSearch: async (request) => (asked.push(request), asked.length > 1 ? null : { release: async () => {} }),
+    };
+    await modelCallContext.run(context, () => createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" }));
+
+    // The budget, used up by the first request, refuses the resumed one before it is sent.
+    expect(asked).toHaveLength(2);
     expect(created).toHaveLength(1);
   });
 

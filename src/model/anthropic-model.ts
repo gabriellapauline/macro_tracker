@@ -4,6 +4,7 @@ import type { LabelReading, MealReading, EditReading, ModelPort, OfficialFacts }
 import {
   findOfficialFactsPrompt,
   matchSearchedUrl,
+  sameSite,
   OfficialFactsAnswer,
   READ_RESEARCH_NOTES_SYSTEM,
   researchNotesPrompt,
@@ -155,10 +156,14 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           }
           // A page or PDF the model opened counts like a searched one: facts may cite it (it still can't be a third-party site).
           if (block.type === "web_fetch_tool_result") {
-            if (block.content.type === "web_fetch_tool_result_error") {
-              console.warn(`Claude's web fetch for ${name} failed: ${block.content.error_code}`);
-            } else if (!searched.has(block.content.url)) {
-              searched.set(block.content.url, { title: block.content.content.title ?? undefined, citation: searched.size + 1 });
+            const fetched = block.content;
+            if (fetched.type === "web_fetch_tool_result_error") {
+              console.warn(`Claude's web fetch for ${name} failed: ${fetched.error_code}`);
+            } else if (![...searched.keys()].some((url) => sameSite(url, fetched.url))) {
+              // Fetching can follow a link to anywhere, and a poisoned page can link to a site of its own: not an Official Source.
+              console.warn(`Claude's web fetch for ${name} opened ${fetched.url}, a site no search result was on; ignored`);
+            } else if (!matchSearchedUrl(fetched.url, searched.keys())) {
+              searched.set(fetched.url, { title: fetched.content.title ?? undefined, citation: searched.size + 1 });
             }
           }
           if (block.type === "text") {
@@ -168,8 +173,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
           }
         }
         if (response.stop_reason !== "pause_turn") break;
-        // Resuming sends the whole response back as input, fetched PDF included (100,000+ tokens, billed again).
-        if (response.content.some((block) => block.type === "web_fetch_tool_result")) break;
+        // Resuming sends the response back as input, a fetched PDF included (billed again): the budget is asked before each request.
         messages.push({ role: "assistant", content: response.content });
       }
       if (searched.size === 0) {

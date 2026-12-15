@@ -115,6 +115,28 @@ export function matchSearchedUrl(claimed: string, searchedUrls: Iterable<string>
   return null;
 }
 
+/** Second-level labels that are part of a public suffix ("com" in "yakun.com.sg"), so the site's own name is the label before them. */
+const SUFFIX_LABELS = new Set(["com", "co", "net", "org", "gov", "edu", "ac"]);
+
+/** The site's own name and suffix, e.g. "yakun.com.sg" for "app.yakun.com.sg". A rough rule: the full public suffix list isn't needed to tell a brand's subdomains from a stranger's site. */
+function siteOf(raw: string): string | null {
+  let host: string;
+  try {
+    host = new URL(raw).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  const labels = host.split(".");
+  const keep = labels.length >= 3 && SUFFIX_LABELS.has(labels[labels.length - 2]!) ? 3 : 2;
+  return labels.slice(-keep).join(".");
+}
+
+/** Whether two URLs are on the same site: the same host, or subdomains of the same registered name. */
+export function sameSite(a: string, b: string): boolean {
+  const site = siteOf(a);
+  return site !== null && site === siteOf(b);
+}
+
 function isThirdPartyNutritionSite(raw: string): boolean {
   const host = new URL(raw).hostname.toLowerCase();
   return THIRD_PARTY_NUTRITION_SITES.some((site) => host === site || host.endsWith(`.${site}`));
