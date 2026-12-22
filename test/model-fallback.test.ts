@@ -7,7 +7,7 @@ import type { ModelPort } from "../src/core/model-port.ts";
 import { reportModelUsage } from "../src/core/model-usage-report.ts";
 import { modelFromEnv, type ModelProviders } from "../src/model/model-from-env.ts";
 import { APOLOGY, eventually, fakeTelegramBot, textUpdate } from "./fake-telegram.ts";
-import { createRecordingTestBot, privateText } from "./harness.ts";
+import { createRecordingTestBot, privatePhoto, privateText } from "./harness.ts";
 
 const ALICE = 111;
 const now = new Date("2026-12-04T05:00:00Z");
@@ -230,5 +230,23 @@ describe("the fallback and the daily limits", () => {
     const text = String(telegram.sent()[0]!.text);
     expect(text).toMatch(/Gemini is busy/);
     expect(text).not.toBe(APOLOGY);
+  });
+});
+
+describe("review fixes", () => {
+  it("retries a body or headers timeout from the network layer", async () => {
+    const error = Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_BODY_TIMEOUT" } });
+    const model = modelFromEnv(ENV, providersOf(failing(error), answering("anthropic")));
+    expect(await mealFrom(model)).toBe("anthropic");
+  });
+
+  it("lets a skipped fallback in the label step reach the User as Gemini busy, not a second Gemini call", async () => {
+    const calls: string[] = [];
+    const model = modelFromEnv(ENV, providersOf(failing(apiError(503), calls), answering("anthropic", calls)));
+    const made = await createRecordingTestBot({}, { model, anthropicUsdPerUserPerDay: 0.001 });
+    await expect(
+      made.bot.handle(privatePhoto(ALICE, { mimeType: "image/jpeg", data: new Uint8Array([1]) }), now),
+    ).rejects.toBeInstanceOf(ModelBusyError);
+    expect(calls).toEqual(["gemini:readLabel"]);
   });
 });

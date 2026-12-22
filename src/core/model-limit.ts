@@ -469,7 +469,7 @@ class CallRecorder {
       };
       if (userSpent + others.user + worst > call.usdLimitMicros) {
         const real = userSpent + worst > call.usdLimitMicros;
-        if (!real && others.user > 0 && !request.continuation) {
+        if (!real && others.user > 0 && !request.continuation && !request.fallback) {
           await giveBack(false);
           return "busy";
         }
@@ -479,13 +479,14 @@ class CallRecorder {
       }
       if (totalSpent + others.total + worst > shared.limits.usdPerDayTotalMicros) {
         const real = totalSpent + worst > shared.limits.usdPerDayTotalMicros;
-        if (!real && others.total > 0 && !request.continuation) {
+        if (!real && others.total > 0 && !request.continuation && !request.fallback) {
           await giveBack(false);
           return "busy";
         }
         refuse("total", real);
         await giveBack(true);
-        if (!real) return null;
+        // A refused fallback isn't a skipped search: the owner's notice is about searches.
+        if (!real || request.fallback) return null;
         await tellOwnerOnce(shared, call.utcDay, {
           kind: "anthropic_usd_total",
           text: anthropicBudgetReachedNotice(shared.limits.usdPerDayTotalMicros),

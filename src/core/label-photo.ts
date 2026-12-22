@@ -4,6 +4,7 @@ import { nameWords } from "./food-names.ts";
 import { clearPendingLabel, findPendingLabel, startPendingLabel, takePendingLabel } from "./label-store.ts";
 import { isPlausible, logFoodEntries } from "./log-food-entries.ts";
 import { ModelLimitReached } from "./model-limit.ts";
+import { ModelBusyError } from "./model-usage-report.ts";
 import type { OfficialSource } from "./knowledge-store.ts";
 import { contributeSource, reportButtons } from "./shared-sources.ts";
 import type { FoodEntry } from "./meal-store.ts";
@@ -97,7 +98,7 @@ async function readLabel(model: ModelPort, input: { image: MealImage; text: stri
   try {
     return await model.readLabel(input);
   } catch (error) {
-    if (error instanceof ModelLimitReached) throw error;
+    if (error instanceof ModelLimitReached || error instanceof ModelBusyError) throw error;
     console.error("Reading the photo as a label failed", error);
     return null;
   }

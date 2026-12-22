@@ -3,7 +3,7 @@ import { DEFAULT_ANTHROPIC_MODEL } from "../core/model-pricing.ts";
 import { beginFallback, ModelBusyError } from "../core/model-usage-report.ts";
 
 /** Network error codes (on an error or its cause) that a second attempt can get past. */
-const NETWORK_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "ENOTFOUND", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]);
+const NETWORK_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "ENOTFOUND", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ECONNABORTED", "EHOSTUNREACH", "ENETUNREACH"]);
 
 /**
  * Why `error` is worth a second attempt on another provider, or null when it isn't: only a 5xx, a 429, a
