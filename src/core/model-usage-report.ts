@@ -26,10 +26,8 @@ export type FallbackRequest = {
  * can't cover its worst case. The User is told the model is busy, not that something broke.
  */
 export class ModelBusyError extends Error {
-  readonly cause: unknown;
   constructor(cause: unknown) {
-    super("The model is busy and the Anthropic fallback is over budget");
-    this.cause = cause;
+    super("The model is busy and the Anthropic fallback is over budget", { cause });
   }
 }
 

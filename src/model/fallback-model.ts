@@ -44,7 +44,8 @@ export function withFallback(primary: ModelPort, fallback: ModelPort, fallbackMo
         try {
           return await method(fallback).call(fallback, input);
         } finally {
-          await permit.release();
+          // Never lets a bookkeeping failure replace the fallback's answer.
+          await permit.release().catch((error: unknown) => console.error("Couldn't release the fallback's reservation", error));
         }
       }
     };
