@@ -16,7 +16,9 @@ export function parseDailyCut(html: string): KnownRow[] {
   const parts = html.split(/(?=<input\b)/).filter((part) => /^<input\b[^>]*\bdata-cal=/.test(part));
   for (const part of parts) {
     const match = /^<input\b([^>]*)>\s*<button[^>]*>\s*<\/button>\s*<\/div>\s*<div[^>]*>\s*([^<]*?)\s*<\/div>/.exec(part);
-    const attributes = Object.fromEntries([...(match?.[1] ?? "").matchAll(/(?:^|\s)(data-[a-z]+)="([^"]*)"/g)].map((m) => [m[1]!, /^\d+(\.\d+)?$/.test(m[2]!) ? Number(m[2]) : NaN]));
+    const pairs = [...(match?.[1] ?? "").matchAll(/(?:^|\s)(data-[a-z]+)="([^"]*)"/g)].map((m) => [m[1]!, /^\d+(\.\d+)?$/.test(m[2]!) ? Number(m[2]) : NaN] as const);
+    // A repeated attribute is ambiguous: reject the row rather than keep the last.
+    const attributes: Record<string, number> = pairs.length === new Set(pairs.map(([key]) => key)).size ? Object.fromEntries(pairs) : {};
     const name = titleCase(decodeEntities(match?.[2] ?? ""));
     const calories = attributes["data-cal"];
     const protein = attributes["data-protein"];

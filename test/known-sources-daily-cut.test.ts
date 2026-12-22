@@ -76,3 +76,11 @@ describe("Daily Cut macro calculator parser", () => {
     expect(() => parseDailyCut(page('data-cal="1e3" data-protein="1" data-carbs="2" data-fat="3"'))).toThrow(/unreadable/i);
   });
 });
+
+describe("Daily Cut duplicated attributes", () => {
+  it("rejects a row that repeats a data attribute instead of keeping the last", () => {
+    const doubled = html.replace(/<input\b([^>]*\bdata-cal="[^"]*")/, '<input$1 data-cal="1"');
+    expect(doubled).not.toBe(html);
+    expect(() => parseDailyCut(doubled)).toThrow(/unreadable ingredient/i);
+  });
+});

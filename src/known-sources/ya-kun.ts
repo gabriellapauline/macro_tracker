@@ -114,6 +114,8 @@ function isUsualer(size: string, than: string, iced: boolean): boolean {
 }
 
 function number(text: string | undefined): number | null {
+  // "<0.1" g is a trace: stored as 0.
+  if (text !== undefined && /^<\s*\d+(\.\d+)?$/.test(text)) return 0;
   return text !== undefined && /^\d+(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 
@@ -124,7 +126,6 @@ function cardsOf(items: TextItem[]): Card[] {
   for (let c = 0; c <= COLUMN_EDGES.length; c++) {
     const inColumn = items.filter((item) => column(item.x) === c).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x);
     let current: Card | null = null;
-    let currentItems: TextItem[] = [];
     const finish = () => {
       if (current) cards.push(current);
     };
@@ -132,10 +133,8 @@ function cardsOf(items: TextItem[]): Card[] {
       if (item.str === "Item") {
         finish();
         current = {};
-        currentItems = [];
       }
       if (!current) continue;
-      currentItems.push(item);
       if (!(LABELS as readonly string[]).includes(item.str)) continue;
       const value = inColumn.find((other) => other.page === item.page && Math.abs(other.y - item.y) <= ROW_TOLERANCE && other.x > item.x && !(LABELS as readonly string[]).includes(other.str));
       if (value) current[item.str as Label] = value.str;
