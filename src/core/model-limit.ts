@@ -372,21 +372,15 @@ class CallRecorder {
   }
 
   /**
-   * A failed call retried on Anthropic is a model call of its own (counted for the User and for everyone, so the
-   * failed attempt that came first counts too), and its real cost is recorded like any other. Skipped, with
-   * nothing counted, when the Anthropic budget can't cover its worst case; refused with ModelLimitReached
-   * when the User or everyone has no calls left.
+   * A failed call retried on Anthropic is still the one model call already counted for the User and for everyone:
+   * the failed Gemini attempt and its fallback are one logical action, so a User with a single call left is served.
+   * Its real cost is recorded like any other and counts towards the Anthropic budgets. Skipped when the Anthropic
+   * budget can't cover its worst case.
    */
   private async beginFallback(request: FallbackRequest): Promise<PaidSearchPermit | null> {
     const { shared, call } = this;
     const reserved = await this.reserve({ worst: fallbackWorstCaseMicros(request.model, shared.prices), fallback: true });
     if (!reserved) return null;
-    try {
-      await claimCall(shared, { ...call, now: this.message.now, limit: call.callsLimit });
-    } catch (error) {
-      await reserved.release();
-      throw error;
-    }
     this.fallbackCostMicros = 0;
     return {
       release: async () => {

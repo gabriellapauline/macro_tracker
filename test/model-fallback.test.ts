@@ -157,16 +157,18 @@ describe("the fallback and the daily limits", () => {
         `SELECT provider, kind, cost_micros::int FROM model_calls ORDER BY id`,
       ).then((r) => r.rows);
     const calls = () => made.db.query<{ calls: number }>(`SELECT calls FROM model_usage`).then((r) => r.rows.map((x) => x.calls));
-    return { ...made, rows, calls };
+    const totalCalls = () => made.db.query<{ calls: number }>(`SELECT calls FROM model_usage_total`).then((r) => r.rows.map((x) => x.calls));
+    return { ...made, rows, calls, totalCalls };
   }
 
-  it("counts a failed Gemini attempt and the fallback as two model calls, and records the fallback's real cost", async () => {
-    const { bot, rows, calls } = await botWith(failing(apiError(503)), answering("anthropic"));
+  it("counts a failed-over action as one model call, and records the fallback's real cost", async () => {
+    const { bot, rows, calls, totalCalls } = await botWith(failing(apiError(503)), answering("anthropic"));
 
     const replies = await bot.handle(privateText(ALICE, "a burger"), now);
 
     expect(replies[0]!.text).toContain("anthropic");
-    expect(await calls()).toEqual([2]);
+    expect(await calls()).toEqual([1]);
+    expect(await totalCalls()).toEqual([1]);
     // 1,000 in at $0.10/MTok (100) + 200 out at $0.50/MTok (100)
     expect(await rows()).toEqual([{ provider: "anthropic", kind: "meal", cost_micros: 200 }]);
   });
@@ -207,17 +209,15 @@ describe("the fallback and the daily limits", () => {
     expect(anthropicCalls).toEqual([]);
   });
 
-  it("gives the User the usual limit reply when the fallback would be over the daily call limit", async () => {
+  it("serves a User with exactly one call left from the fallback", async () => {
     const anthropicCalls: string[] = [];
     const { bot, calls } = await botWith(failing(apiError(503)), answering("anthropic", anthropicCalls), { calls: 1 });
     const replies = await bot.handle(privateText(ALICE, "a burger"), now);
-    expect(replies[0]!.text).toContain("used all 1 of today's AI requests");
-    expect(anthropicCalls).toEqual([]);
+    expect(replies[0]!.text).toContain("anthropic");
+    expect(anthropicCalls).toEqual(["anthropic:splitMeal"]);
     expect(await calls()).toEqual([1]);
   });
-});
 
-describe("review fixes", () => {
   it("retries a body or headers timeout from the network layer", async () => {
     const error = Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_BODY_TIMEOUT" } });
     const model = modelFromEnv(ENV, providersOf(failing(error), answering("anthropic")));

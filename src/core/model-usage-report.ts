@@ -35,8 +35,8 @@ export class ModelBusyError extends Error {
 export type ModelCallContext = {
   record(usage: ModelUsage): void;
   /**
-   * Asks to retry the call on Anthropic: counts it as a model call and reserves its worst-case cost.
-   * Null when the Anthropic budget can't cover it; throws ModelLimitReached when the call limit is used up.
+   * Asks to retry the call on Anthropic, within the model call already counted: reserves its worst-case cost.
+   * Null when the Anthropic budget can't cover it.
    */
   beginFallback(request: FallbackRequest): Promise<PaidSearchPermit | null>;
   /** Null when the User's or everyone's Anthropic budget can't cover the request's worst case. */
