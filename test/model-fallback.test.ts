@@ -1,12 +1,10 @@
-import { BotError } from "grammy";
 import { ApiError } from "@google/genai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ModelBusyError } from "../src/core/model-usage-report.ts";
+import { MODEL_BUSY } from "../src/core/replies.ts";
 import type { ModelPort } from "../src/core/model-port.ts";
 import { reportModelUsage } from "../src/core/model-usage-report.ts";
 import { modelFromEnv, type ModelProviders } from "../src/model/model-from-env.ts";
-import { APOLOGY, eventually, fakeTelegramBot, textUpdate } from "./fake-telegram.ts";
 import { createRecordingTestBot, privatePhoto, privateText } from "./harness.ts";
 
 const ALICE = 111;
@@ -186,7 +184,7 @@ describe("the fallback and the daily limits", () => {
     // A fallback's worst case is $0.004048: $0.0042 covers the first, but not the second once the first's $0.0002 is spent.
     const { bot, rows } = await botWith(failing(apiError(503)), answering("anthropic"), { usd: 0.0042 });
     await bot.handle(privateText(ALICE, "a burger"), now);
-    await expect(bot.handle(privateText(ALICE, "a burger"), now)).rejects.toBeInstanceOf(ModelBusyError);
+    expect((await bot.handle(privateText(ALICE, "a burger"), now))[0]!.text).toBe(MODEL_BUSY);
     expect((await rows()).filter((r) => r.provider === "anthropic")).toHaveLength(1);
   });
 
@@ -194,7 +192,7 @@ describe("the fallback and the daily limits", () => {
     const anthropicCalls: string[] = [];
     const { bot, rows, calls } = await botWith(failing(apiError(503)), answering("anthropic", anthropicCalls), { usd: 0.001 });
 
-    await expect(bot.handle(privateText(ALICE, "a burger"), now)).rejects.toBeInstanceOf(ModelBusyError);
+    expect((await bot.handle(privateText(ALICE, "a burger"), now))[0]!.text).toBe(MODEL_BUSY);
 
     expect(anthropicCalls).toEqual([]);
     // Only the failed Gemini attempt was counted, and it left a free row.
@@ -205,7 +203,7 @@ describe("the fallback and the daily limits", () => {
   it("skips the fallback when the global budget can't cover it", async () => {
     const anthropicCalls: string[] = [];
     const { bot } = await botWith(failing(apiError(503)), answering("anthropic", anthropicCalls), { usdTotal: 0.001 });
-    await expect(bot.handle(privateText(ALICE, "a burger"), now)).rejects.toBeInstanceOf(ModelBusyError);
+    expect((await bot.handle(privateText(ALICE, "a burger"), now))[0]!.text).toBe(MODEL_BUSY);
     expect(anthropicCalls).toEqual([]);
   });
 
@@ -216,20 +214,6 @@ describe("the fallback and the daily limits", () => {
     expect(replies[0]!.text).toContain("used all 1 of today's AI requests");
     expect(anthropicCalls).toEqual([]);
     expect(await calls()).toEqual([1]);
-  });
-
-  it("tells the User Gemini is busy when the fallback is skipped", async () => {
-    const { bot } = await botWith(failing(apiError(503)), answering("anthropic"), { usd: 0.001 });
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const telegram = fakeTelegramBot(bot);
-    await telegram.bot.init();
-    // As the update queue does: a failed update goes to the bot's error handler.
-    await telegram.bot.handleUpdate(textUpdate("a burger")).catch((error: BotError) => telegram.bot.errorHandler(error));
-    await eventually(() => expect(telegram.sent()).toHaveLength(1));
-    errors.mockRestore();
-    const text = String(telegram.sent()[0]!.text);
-    expect(text).toMatch(/Gemini is busy/);
-    expect(text).not.toBe(APOLOGY);
   });
 });
 
@@ -244,9 +228,8 @@ describe("review fixes", () => {
     const calls: string[] = [];
     const model = modelFromEnv(ENV, providersOf(failing(apiError(503), calls), answering("anthropic", calls)));
     const made = await createRecordingTestBot({}, { model, anthropicUsdPerUserPerDay: 0.001 });
-    await expect(
-      made.bot.handle(privatePhoto(ALICE, { mimeType: "image/jpeg", data: new Uint8Array([1]) }), now),
-    ).rejects.toBeInstanceOf(ModelBusyError);
+    const replies = await made.bot.handle(privatePhoto(ALICE, { mimeType: "image/jpeg", data: new Uint8Array([1]) }), now);
+    expect(replies[0]!.text).toBe(MODEL_BUSY);
     expect(calls).toEqual(["gemini:readLabel"]);
   });
 });

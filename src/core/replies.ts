@@ -411,4 +411,4 @@ export function globalCapReachedNotice(limit: number): string {
 
 /** Said when a model call failed and its Anthropic fallback was skipped, as the Anthropic budget is used up. */
 export const MODEL_BUSY =
-  "⏳ Gemini is busy right now, and today's backup budget can't cover a retry. Please try again shortly.";
+  "⏳ Gemini is busy right now, and the backup can't take over at the moment (it is limited by today's Anthropic budget). Please try again shortly.";

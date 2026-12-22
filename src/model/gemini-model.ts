@@ -26,13 +26,17 @@ const MODEL = "gemini-3.5-flash-lite";
  */
 export const DEFAULT_SEARCH_MODEL = MODEL;
 
+/** The longest one Gemini request may take. */
+const REQUEST_TIMEOUT_MS = 90_000;
+
 const mealEstimateJsonSchema = z.toJSONSchema(MealEstimate);
 const officialFactsJsonSchema = z.toJSONSchema(OfficialFactsAnswer);
 const labelAnswerJsonSchema = z.toJSONSchema(LabelAnswer);
 const editOutputJsonSchema = z.toJSONSchema(EditOutput);
 
 export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH_MODEL } = {}): ModelPort {
-  const ai = new GoogleGenAI({ apiKey });
+  // A stalled request ends in an AbortError, which the Anthropic fallback can answer instead of hanging forever.
+  const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: REQUEST_TIMEOUT_MS } });
   /** Every request reports its tokens; Gemini's free tier costs nothing, but the bot counts and records the call. */
   const generate = async (params: Parameters<typeof ai.models.generateContent>[0]) => {
     const response = await ai.models.generateContent(params);

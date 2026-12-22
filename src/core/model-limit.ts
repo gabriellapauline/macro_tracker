@@ -7,6 +7,7 @@ import {
   type FallbackRequest,
   type ModelCallContext,
   modelCallContext,
+  ModelBusyError,
   type PaidSearchPermit,
   type PaidSearchRequest,
 } from "./model-usage-report.ts";
@@ -27,6 +28,7 @@ import {
   anthropicBudgetReachedNotice,
   globalCapReachedNotice,
   globalModelLimitReached,
+  MODEL_BUSY,
   modelLimitReached,
   searchBudgetUsedUp,
 } from "./replies.ts";
@@ -149,6 +151,7 @@ export function createModelLimit(deps: {
       try {
         replies = await flow({ db: deps.db, model });
       } catch (error) {
+        if (error instanceof ModelBusyError) return [{ text: MODEL_BUSY }];
         if (error instanceof ModelLimitReached) {
           const text =
             error.scope === "total" ? globalModelLimitReached(error.limit) : modelLimitReached(error.limit, error.timeZone);
