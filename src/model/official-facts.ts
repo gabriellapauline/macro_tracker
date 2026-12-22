@@ -149,7 +149,14 @@ export function toOfficialFacts(
   const thirdParty = isThirdPartyNutritionSite(url) || from === "third_party";
   if (!unofficial) return thirdParty ? null : { ...facts, url };
   // The snippet-only search never gives an official answer: no page was opened to check who published it.
-  return unofficial === "only" || thirdParty ? { ...facts, url, unofficial: true } : { ...facts, url };
+  // The model's "brand" is checked in code too: the page's host must carry the brand's name ("mcdonalds" in mcdonalds.com.sg).
+  return unofficial === "only" || thirdParty || !hostCarriesBrand(url, facts.brand) ? { ...facts, url, unofficial: true } : { ...facts, url };
+}
+
+function hostCarriesBrand(url: string, brand: string): boolean {
+  const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const name = squash(brand);
+  return name.length >= 2 && squash(new URL(url).hostname).includes(name);
 }
 
 /** The searched URL that `claimed` names, ignoring only trivial differences (case of the host, a trailing slash, a #fragment). */

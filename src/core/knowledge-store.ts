@@ -108,11 +108,15 @@ export async function findOfficialSource(
      * rows), and only when no other product qualifies too (variants not asked for aside).
      */
     subName?: boolean;
+    /** Also match the viewer's own unofficial source that is waiting for confirmation (to avoid storing it twice); never for using one. */
+    ownUnconfirmed?: boolean;
   } = {},
 ): Promise<OfficialSource | null> {
   // An unofficial source that failed the credibility check waits, unused by anyone, for a second User's source to
   // agree (ADR-0002); once reported, its contributor keeps using it like any other source.
-  const visible = `s.review <> 'removed' AND (s.shared OR (s.contributed_by = $5::bigint AND (s.kind <> 'unofficial' OR s.review <> 'none')))`;
+  const visible = options.ownUnconfirmed
+    ? `s.review <> 'removed' AND (s.shared OR s.contributed_by = $5::bigint)`
+    : `s.review <> 'removed' AND (s.shared OR (s.contributed_by = $5::bigint AND (s.kind <> 'unofficial' OR s.review <> 'none')))`;
   const matches = await matchingSources(db, name, kinds, visible, viewer ?? null);
   // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
   const exact = newestOf(matches);
@@ -249,6 +253,8 @@ function isSameName(name: string, row: Row): boolean {
   if (row.kind === "brand" || row.kind === "label_photo") return isSameFood(name, { fullName: row.food_name, product: row.product });
   const key = (text: string) => nameWords(text).map(singular).join(" ");
   // An unofficial source is stored under the name looked up, or a brand's full name: its name or the one without the brand.
+  // A brand Food's row (its full name has the brand in front) tolerates typos and aliases like a brand source's.
+  if (row.kind === "unofficial" && row.food_name !== row.product) return isSameFood(name, { fullName: row.food_name, product: row.product });
   if (row.kind === "unofficial") return key(name) === key(row.food_name) || key(name) === key(row.product);
   return key(name) === key(row.food_name);
 }

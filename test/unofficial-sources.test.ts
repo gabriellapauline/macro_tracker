@@ -239,14 +239,19 @@ describe("credibility and sharing of unofficial sources", () => {
     expect(await stored(db)).toEqual([expect.objectContaining({ kind: "unofficial", shared: false, contributed_by: ALICE })]);
   });
 
-  it("doesn't use its own unconfirmed source on the next Meal either, nor hand it to other Users", async () => {
+  it("doesn't use its own unconfirmed source on the next Meal either", async () => {
     const { bot, search } = await setup({ rice: [chickenRice] }, { search: { "chicken rice": wild } });
     await bot.handle(privateText(ALICE, "rice"), NOW);
     const [again] = await bot.handle(privateText(ALICE, "rice"), NOW);
     expect(again!.text).toContain("⚠️ Estimate");
-    const [other] = await bot.handle(privateText(BOB, "rice"), NOW);
-    expect(other!.text).toContain("⚠️ Estimate");
-    expect(search.searches).toHaveLength(3);
+    expect(search.searches).toHaveLength(2);
+  });
+
+  it("doesn't hand an unconfirmed source to another User without a search of their own", async () => {
+    const { bot } = await setup({ rice: [chickenRice] }, { search: { "chicken rice": wild } });
+    await bot.handle(privateText(ALICE, "rice"), NOW);
+    const bobs = await createRecordingTestBot({ rice: [chickenRice] }, { model: scriptedModel({ rice: [chickenRice] }, {}, fakeOfficialFacts({ "chicken rice": null })), packagedFoods: fakePackagedFoods({}) });
+    expect((await bobs.bot.handle(privateText(BOB, "rice"), NOW))[0]!.text).toContain("⚠️ Estimate");
   });
 
   it("shares both once a second User's source agrees, and then uses them", async () => {
@@ -299,5 +304,51 @@ describe("reporting an unofficial source", () => {
     await bot.handle(privateText(OWNER, "/sources remove 1"), NOW);
     const [bobs] = await bot.handle(privateText(BOB, "rice"), NOW);
     expect(bobs!.text).not.toContain("fatsecret");
+  });
+});
+
+describe("review fixes", () => {
+  const wild = thirdParty({ protein: 2, carbohydrate: 5, fat: 1, calories: 40 });
+
+  it("doesn't store another row each time the same User's unconfirmed facts are found again", async () => {
+    const { bot, db } = await setup({ rice: [chickenRice] }, { search: { "chicken rice": wild } });
+    await bot.handle(privateText(ALICE, "rice"), NOW);
+    await bot.handle(privateText(ALICE, "rice"), NOW);
+    expect(await stored(db)).toHaveLength(1);
+  });
+
+  it("finds a brand Food's stored unofficial source again under a tolerant spelling of its name", async () => {
+    const site = thirdParty({ brand: "McDonald's", product: "Big Mac", calories: 540, url: "https://www.eatsbible.com/big-mac" });
+    const { bot, search } = await setup({ big: [bigMac()], again: [{ ...bigMac(), name: "Mcdonalds big mac" }] }, { search: { "McDonald's Big Mac": site } });
+    await bot.handle(privateText(ALICE, "big"), NOW);
+    const [reply] = await bot.handle(privateText(BOB, "again"), NOW);
+    expect(search.searches).toHaveLength(1);
+    expect(reply!.text).toContain("eatsbible.com");
+  });
+
+  it("reads a serving's weight from the site's wording, to scale a stated weight", async () => {
+    const { bot } = await setup({ rice: [{ ...chickenRice, grams: 700 }] }, { search: { "chicken rice": thirdParty({ calories: 520, protein: 24, carbohydrate: 68, fat: 16 }) } });
+    const [reply] = await bot.handle(privateText(ALICE, "rice"), NOW);
+    expect(reply!.text).toContain("1040 kcal");
+  });
+
+  it("doesn't use a per-serving unofficial source for a stated weight it can't scale", async () => {
+    const { bot } = await setup({ rice: [{ ...chickenRice, grams: 350 }] }, { search: { "chicken rice": thirdParty({ serving: "1 plate" }) } });
+    const [reply] = await bot.handle(privateText(ALICE, "rice"), NOW);
+    expect(reply!.text).toContain("⚠️ Estimate: no source found");
+  });
+
+  it("uses a source that a second User's agreeing source just shared, even if it wasn't credible alone", async () => {
+    const { bot } = await setup({ rice: [chickenRice] }, { search: { "chicken rice": wild } });
+    await bot.handle(privateText(ALICE, "rice"), NOW);
+    const [bobs] = await bot.handle(privateText(BOB, "rice"), NOW);
+    expect(bobs!.text).toContain("🌐 fatsecret.com.sg");
+  });
+
+  it("still tries Open Food Facts when the brand search returns a different Food", async () => {
+    const other = brandFacts({ product: "Big Mac Meal", brand: "Nestle Milo Cereal Brand", url: "https://www.nestle.com.sg/x" });
+    const { bot } = await setup({ milo: [cereal] }, { search: { "Nestle Milo Cereal": other }, off: { "Nestle Milo Cereal": off() } });
+    const [reply] = await bot.handle(privateText(ALICE, "milo"), NOW);
+    expect(reply!.text).toContain("🌐 world.openfoodfacts.org");
   });
 });

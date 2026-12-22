@@ -137,19 +137,23 @@ async function findSource(
     // stand in for the one eaten.
     const { brand, product, unofficial: _, ...rest } = facts;
     const source = await save(db, { ...rest, ...foodNames(brand, product), retrievedAt: new Date() }, { userId, credible });
-    return source && isSameFood(name, { fullName: source.foodName, product: source.product }) ? source : null;
+    if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) return source;
+    // A related Food's page is no answer, but a packaged match may still be.
+    if (!packaged) return null;
   }
   const candidates: UnofficialRecord[] = [];
   if (packaged) candidates.push(fromPackagedFood(packaged));
-  if (facts) candidates.push(fromUnofficialFacts(facts, brandFood ? null : name));
+  if (facts && (facts.unofficial || !brandFood)) candidates.push(fromUnofficialFacts(facts, brandFood ? null : name));
   for (const record of candidates) {
     // Judged as eaten: the facts scaled to the Food Entry, against the Estimate.
     const eaten = fromOfficialSource({ ...record, ...defaults(record), id: "", kind: "unofficial" }, estimate);
-    const credible = eaten !== null && isCredible(eaten.calories, estimateCalories(estimate));
+    // A stated weight can only be scaled by a serving whose weight is known.
+    if (eaten === null || (gramsOf(estimate) !== null && record.basis !== "per_100" && !record.servingSize)) continue;
+    const credible = isCredible(eaten.calories, estimateCalories(estimate));
     if (!credible && userId === undefined) continue;
     const source = await save(db, record, { userId, credible });
     // Unshared facts wait for a second User's source to agree and are used by no one meanwhile.
-    if (source && credible && isSameFood(name, { fullName: source.foodName, product: source.product })) return source;
+    if (source && (credible || source.shared) && isSameFood(name, { fullName: source.foodName, product: source.product })) return source;
   }
   return null;
 }
@@ -165,7 +169,14 @@ function defaults(record: UnofficialRecord): Pick<OfficialSource, "basis" | "ser
 function fromUnofficialFacts(facts: OfficialFacts, genericName: string | null): UnofficialRecord {
   const { brand, product, unofficial: _, ...rest } = facts;
   const names = genericName === null ? foodNames(brand, product) : { foodName: genericName, product: genericName };
-  return { ...rest, ...names, kind: "unofficial", site: siteName(facts.url) ?? "", retrievedAt: new Date() };
+  return { ...rest, ...names, kind: "unofficial", site: siteName(facts.url) ?? "", servingSize: servingWeight(facts.serving), retrievedAt: new Date() };
+}
+
+/** The weight a site's serving wording states ("1 plate (350 g)"), so a stated weight can scale it; null when it states none. */
+function servingWeight(serving: string): { amount: number; unit: "g" | "ml" } | null {
+  const match = /(\d+(?:\.\d+)?)\s*(g|ml)\b/i.exec(serving);
+  const amount = match ? Number(match[1]) : 0;
+  return match && amount > 0 ? { amount, unit: match[2]!.toLowerCase() as "g" | "ml" } : null;
 }
 
 function fromPackagedFood(facts: PackagedFoodFacts): UnofficialRecord {
@@ -306,7 +317,7 @@ async function save(db: Db, source: UnofficialRecord, contributor: { userId?: nu
   const kind = source.kind ?? "brand";
   try {
     // Facts already stored (e.g. a related Food found again) aren't stored twice.
-    const stored = await findOfficialSource(db, source.foodName, [kind], contributor.userId);
+    const stored = await findOfficialSource(db, source.foodName, [kind], contributor.userId, { ownUnconfirmed: true });
     if (stored && isSameFacts(stored, source)) return stored;
     // A search made with no User behind it (no one to credit) is shared only if credible, as before.
     if (contributor.userId === undefined) return await saveOfficialSource(db, source);

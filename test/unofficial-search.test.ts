@@ -114,3 +114,11 @@ describe("the Anthropic search in unofficial mode", () => {
     expect(created).toHaveLength(0);
   });
 });
+
+describe("a brand claim from the model is checked against the site", () => {
+  it("in unofficial mode, a page whose host doesn't carry the brand's name is unofficial even when the model says brand", () => {
+    const blog = "https://www.recipes-and-delivery.example/big-mac";
+    expect(toOfficialFacts(answer(blog, "brand"), [blog], "fallback")).toMatchObject({ unofficial: true });
+    expect(toOfficialFacts(answer(OWN, "brand"), [OWN], "fallback")).not.toHaveProperty("unofficial");
+  });
+});

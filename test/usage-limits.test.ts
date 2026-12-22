@@ -29,7 +29,7 @@ function fact(brand: string, product: string, calories: number): OfficialFacts {
     carbohydrate: 40,
     fat: 20,
     calories,
-    url: `https://example.com/${product.toLowerCase().replace(/\W+/g, "-")}`,
+    url: `https://${brand.toLowerCase().replace(/\W+/g, "")}.example/${product.toLowerCase().replace(/\W+/g, "-")}`,
   };
 }
 
@@ -87,7 +87,7 @@ describe("recording what each model call costs", () => {
     const { bot, db } = await usageBot();
 
     const replies = await send(bot, ALICE, "a big mac");
-    expect(replies[0]!.text).toContain("(source: https://example.com/big-mac)");
+    expect(replies[0]!.text).toContain("(source: https://mcdonalds.example/big-mac)");
 
     const { rows } = await db.query<Record<string, string | number>>(
       `SELECT user_id::int, day::text, provider, kind, input_tokens, output_tokens, web_searches, cost_micros::int
@@ -223,7 +223,7 @@ describe("a User's daily Anthropic budget", () => {
 
     expect(alice[1]).toEqual({ text: SEARCH_BUDGET_NOTE });
     expect(bob).toHaveLength(1);
-    expect(bob[0]!.text).toContain("(source: https://example.com/whopper)");
+    expect(bob[0]!.text).toContain("(source: https://burgerking.example/whopper)");
     expect(requests.create).toBe(2);
   });
 
@@ -271,7 +271,7 @@ describe("a User's daily Anthropic budget", () => {
     const replies = await bot.handle(privateText(ALICE, "a big mac"), now);
 
     expect(replies).toHaveLength(1);
-    expect(replies[0]!.text).toContain("(source: https://example.com/big-mac)");
+    expect(replies[0]!.text).toContain("(source: https://mcdonalds.example/big-mac)");
   });
 });
 
@@ -342,7 +342,7 @@ describe("a lookup running over several requests", () => {
 
     expect(anthropic.requests).toEqual({ create: 1, parse: 1 });
     expect(replies).toHaveLength(1);
-    expect(replies[0]!.text).toContain("(source: https://example.com/big-mac)");
+    expect(replies[0]!.text).toContain("(source: https://mcdonalds.example/big-mac)");
   });
 
   it("counts a search cut off by the timeout as run, though no response said so", async () => {
