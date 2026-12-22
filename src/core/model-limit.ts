@@ -3,7 +3,7 @@ import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import type { ModelPort } from "./model-port.ts";
 import { costMicros, type ModelUsage, type Prices, searchWorstCaseMicros, toMicros } from "./model-pricing.ts";
-import { type ModelCallContext, modelCallContext, type PaidSearchPermit } from "./model-usage-report.ts";
+import { type ModelCallContext, modelCallContext, type PaidSearchPermit, type PaidSearchRequest } from "./model-usage-report.ts";
 import {
   claimModelCall,
   claimOwnerNotice,
@@ -332,7 +332,7 @@ class CallRecorder {
    * A search the budget could cover once the searches in flight are done (a Meal's lookups start together, and
    * each reserves its worst case) waits for one to finish and asks again, instead of being skipped for nothing.
    */
-  private async beginPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null> {
+  private async beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const seen = this.shared.givenBack.count;
       const result = await this.tryPaidSearch(request);
@@ -364,7 +364,7 @@ class CallRecorder {
     if (at >= 0) waiters.splice(at, 1);
   }
 
-  private async tryPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null | "busy"> {
+  private async tryPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null | "busy"> {
     const { shared, call } = this;
     const worst = searchWorstCaseMicros(request, shared.prices);
     // Reserved before the spend is read, with no await between reading the others' reservations and adding ours, so

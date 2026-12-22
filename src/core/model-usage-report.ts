@@ -4,11 +4,21 @@ import type { ModelUsage } from "./model-pricing.ts";
 /** Permission for one paid search request; give it back when the request is done and its usage reported. */
 export type PaidSearchPermit = { release(): Promise<void> };
 
+/** One paid search request, as asked for before it is sent. */
+export type PaidSearchRequest = {
+  model: string;
+  maxSearches: number;
+  /** Most pages or PDFs the request may fetch; their tokens are billed as input. */
+  maxFetches?: number;
+  /** True for a request that carries on a lookup already under way, which isn't a skipped search when refused. */
+  continuation?: boolean;
+};
+
 /** What the bot offers a model provider while it handles one call. */
 export type ModelCallContext = {
   record(usage: ModelUsage): void;
   /** Null when the User's or everyone's Anthropic budget can't cover the request's worst case. */
-  beginPaidSearch(request: { model: string; maxSearches: number; continuation?: boolean }): Promise<PaidSearchPermit | null>;
+  beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null>;
 };
 
 /**
@@ -28,12 +38,7 @@ export function reportModelUsage(usage: ModelUsage): void {
  * Asks for permission before a paid search request. Null means the budget
  * can't cover it, and the search must be skipped. Always `release` the permit.
  */
-export async function beginPaidSearch(request: {
-  model: string;
-  maxSearches: number;
-  /** True for a request that carries on a lookup already under way, which isn't a skipped search when refused. */
-  continuation?: boolean;
-}): Promise<PaidSearchPermit | null> {
+export async function beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null> {
   const context = modelCallContext.getStore();
   return context ? context.beginPaidSearch(request) : { release: async () => {} };
 }
