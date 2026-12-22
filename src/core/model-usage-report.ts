@@ -14,9 +14,31 @@ export type PaidSearchRequest = {
   continuation?: boolean;
 };
 
+/** A retry of a failed call on Anthropic, as asked for before it is sent. */
+export type FallbackRequest = {
+  model: string;
+  /** Why the first provider's attempt failed, e.g. "Gemini 503"; it goes in the log. */
+  reason: string;
+};
+
+/**
+ * Thrown when a call's fallback to Anthropic was skipped because the User's or everyone's Anthropic budget
+ * can't cover its worst case. The User is told the model is busy, not that something broke.
+ */
+export class ModelBusyError extends Error {
+  constructor(cause: unknown) {
+    super("The model is busy and the Anthropic fallback is over budget", { cause });
+  }
+}
+
 /** What the bot offers a model provider while it handles one call. */
 export type ModelCallContext = {
   record(usage: ModelUsage): void;
+  /**
+   * Asks to retry the call on Anthropic, within the model call already counted: reserves its worst-case cost.
+   * Null when the Anthropic budget can't cover it.
+   */
+  beginFallback(request: FallbackRequest): Promise<PaidSearchPermit | null>;
   /** Null when the User's or everyone's Anthropic budget can't cover the request's worst case. */
   beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null>;
 };
@@ -41,4 +63,13 @@ export function reportModelUsage(usage: ModelUsage): void {
 export async function beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null> {
   const context = modelCallContext.getStore();
   return context ? context.beginPaidSearch(request) : { release: async () => {} };
+}
+
+/**
+ * Asks for permission to retry a failed call on Anthropic. Null means the budget can't cover it, and the retry
+ * must be skipped. Always `release` the permit once the retry is done, which also logs it.
+ */
+export async function beginFallback(request: FallbackRequest): Promise<PaidSearchPermit | null> {
+  const context = modelCallContext.getStore();
+  return context ? context.beginFallback(request) : { release: async () => {} };
 }

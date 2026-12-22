@@ -2,8 +2,15 @@ import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import { dayOf } from "./days.ts";
 import type { ModelPort } from "./model-port.ts";
-import { costMicros, type ModelUsage, type Prices, searchWorstCaseMicros, toMicros } from "./model-pricing.ts";
-import { type ModelCallContext, modelCallContext, type PaidSearchPermit, type PaidSearchRequest } from "./model-usage-report.ts";
+import { costMicros, fallbackWorstCaseMicros, type ModelUsage, type Prices, searchWorstCaseMicros, toMicros } from "./model-pricing.ts";
+import {
+  type FallbackRequest,
+  type ModelCallContext,
+  modelCallContext,
+  ModelBusyError,
+  type PaidSearchPermit,
+  type PaidSearchRequest,
+} from "./model-usage-report.ts";
 import {
   claimModelCall,
   claimOwnerNotice,
@@ -21,6 +28,7 @@ import {
   anthropicBudgetReachedNotice,
   globalCapReachedNotice,
   globalModelLimitReached,
+  MODEL_BUSY,
   modelLimitReached,
   searchBudgetUsedUp,
 } from "./replies.ts";
@@ -143,6 +151,7 @@ export function createModelLimit(deps: {
       try {
         replies = await flow({ db: deps.db, model });
       } catch (error) {
+        if (error instanceof ModelBusyError) return [{ text: MODEL_BUSY }];
         if (error instanceof ModelLimitReached) {
           const text =
             error.scope === "total" ? globalModelLimitReached(error.limit) : modelLimitReached(error.limit, error.timeZone);
@@ -239,6 +248,8 @@ function countingModel(shared: Shared, message: Message): ModelPort {
           utcDay: dayOf(message.now, "UTC"),
           kind: CALL_KINDS[String(property)] ?? String(property),
           usdLimitMicros: overrides.usdLimitMicros ?? shared.limits.usdPerUserMicros,
+          timeZone,
+          callsLimit,
         });
         try {
           return await modelCallContext.run(call.context, () => value.apply(model, args));
@@ -253,7 +264,25 @@ function countingModel(shared: Shared, message: Message): ModelPort {
 /** The longest a search waits for others' reservations to be given back before asking again. */
 const MAX_WAIT_FOR_RESERVATION_MS = 5000;
 
-type CallInfo = { userId: number; day: string; utcDay: string; kind: string; usdLimitMicros: number };
+type CallInfo = {
+  userId: number;
+  day: string;
+  utcDay: string;
+  kind: string;
+  usdLimitMicros: number;
+  timeZone: string;
+  callsLimit: number;
+};
+
+/** What one paid request reserves of the Anthropic budget, and what a refusal does. */
+type Reservation = {
+  /** The most it can cost, in millionths of a dollar. */
+  worst: number;
+  /** A continuation of a lookup already under way: refused quietly, and never held up for others' reservations. */
+  continuation?: boolean;
+  /** A refusal isn't a skipped search: the User isn't told the search budget is used up. */
+  fallback?: boolean;
+};
 
 /**
  * Records what each response of one model call used and cost, and decides
@@ -264,6 +293,7 @@ class CallRecorder {
   readonly context: ModelCallContext = {
     record: (usage) => this.record(usage),
     beginPaidSearch: (request) => this.beginPaidSearch(request),
+    beginFallback: (request) => this.beginFallback(request),
   };
   private readonly writes: Promise<void>[] = [];
   private responses = 0;
@@ -280,8 +310,13 @@ class CallRecorder {
     this.call = call;
   }
 
+  /** What the fallback's responses cost so far, for the log; null while no fallback is running. */
+  private fallbackCostMicros: number | null = null;
+
   private record(usage: ModelUsage): void {
     this.responses++;
+    const cost = costMicros(usage, this.shared.prices);
+    if (this.fallbackCostMicros !== null) this.fallbackCostMicros += cost;
     this.write({
       provider: usage.provider,
       model: usage.model,
@@ -290,7 +325,7 @@ class CallRecorder {
       cacheCreationTokens: usage.cacheCreationTokens ?? 0,
       cacheReadTokens: usage.cacheReadTokens ?? 0,
       webSearches: usage.webSearches ?? 0,
-      costMicros: costMicros(usage, this.shared.prices),
+      costMicros: cost,
     });
   }
 
@@ -332,15 +367,42 @@ class CallRecorder {
    * A search the budget could cover once the searches in flight are done (a Meal's lookups start together, and
    * each reserves its worst case) waits for one to finish and asks again, instead of being skipped for nothing.
    */
-  private async beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null> {
+  private beginPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null> {
+    return this.reserve({ worst: searchWorstCaseMicros(request, this.shared.prices), continuation: request.continuation });
+  }
+
+  /**
+   * A failed call retried on Anthropic is still the one model call already counted for the User and for everyone:
+   * the failed Gemini attempt and its fallback are one logical action, so a User with a single call left is served.
+   * Its real cost is recorded like any other and counts towards the Anthropic budgets. Skipped when the Anthropic
+   * budget can't cover its worst case.
+   */
+  private async beginFallback(request: FallbackRequest): Promise<PaidSearchPermit | null> {
+    const { shared, call } = this;
+    const reserved = await this.reserve({ worst: fallbackWorstCaseMicros(request.model, shared.prices), fallback: true });
+    if (!reserved) return null;
+    this.fallbackCostMicros = 0;
+    return {
+      release: async () => {
+        const cost = (this.fallbackCostMicros ?? 0) / 1_000_000;
+        this.fallbackCostMicros = null;
+        console.warn(
+          `Model fallback: ${request.reason}, so ${call.kind} was retried on ${request.model} for $${cost.toFixed(6)}`,
+        );
+        await reserved.release();
+      },
+    };
+  }
+
+  private async reserve(reservation: Reservation): Promise<PaidSearchPermit | null> {
     for (let attempt = 0; attempt < 5; attempt++) {
       const seen = this.shared.givenBack.count;
-      const result = await this.tryPaidSearch(request);
+      const result = await this.tryReserve(reservation);
       if (result !== "busy") return result;
       // Unless one was given back while asking, wait for the next.
       if (this.shared.givenBack.count === seen) await this.waitForGivenBack();
     }
-    this.skippedSearch = true;
+    if (!reservation.fallback) this.skippedSearch = true;
     return null;
   }
 
@@ -364,9 +426,9 @@ class CallRecorder {
     if (at >= 0) waiters.splice(at, 1);
   }
 
-  private async tryPaidSearch(request: PaidSearchRequest): Promise<PaidSearchPermit | null | "busy"> {
+  private async tryReserve(request: Reservation): Promise<PaidSearchPermit | null | "busy"> {
     const { shared, call } = this;
-    const worst = searchWorstCaseMicros(request, shared.prices);
+    const { worst } = request;
     // Reserved before the spend is read, with no await between reading the others' reservations and adding ours, so
     // searches starting together see each other. A search that finishes meanwhile is then in the spend or still reserved
     // when the reservations were read, so it is counted at least once (at worst twice, which only errs on the safe side).
@@ -398,12 +460,13 @@ class CallRecorder {
       // together) is temporary, so it skips the search but isn't announced: the budget isn't used up.
       const refuse = (scope: "user" | "total", real: boolean) => {
         if (request.continuation) return; // a lookup already under way goes on with what it has
+        if (request.fallback) return; // not a search: nothing was skipped but the retry
         this.skippedSearch = true;
         if (real) this.message.skipped ??= { scope, userId: call.userId, day: call.day };
       };
       if (userSpent + others.user + worst > call.usdLimitMicros) {
         const real = userSpent + worst > call.usdLimitMicros;
-        if (!real && others.user > 0 && !request.continuation) {
+        if (!real && others.user > 0 && !request.continuation && !request.fallback) {
           await giveBack(false);
           return "busy";
         }
@@ -413,13 +476,14 @@ class CallRecorder {
       }
       if (totalSpent + others.total + worst > shared.limits.usdPerDayTotalMicros) {
         const real = totalSpent + worst > shared.limits.usdPerDayTotalMicros;
-        if (!real && others.total > 0 && !request.continuation) {
+        if (!real && others.total > 0 && !request.continuation && !request.fallback) {
           await giveBack(false);
           return "busy";
         }
         refuse("total", real);
         await giveBack(true);
-        if (!real) return null;
+        // A refused fallback isn't a skipped search: the owner's notice is about searches.
+        if (!real || request.fallback) return null;
         await tellOwnerOnce(shared, call.utcDay, {
           kind: "anthropic_usd_total",
           text: anthropicBudgetReachedNotice(shared.limits.usdPerDayTotalMicros),

@@ -408,3 +408,6 @@ export function anthropicBudgetReachedNotice(budgetMicros: number): string {
 export function globalCapReachedNotice(limit: number): string {
   return `🚦 The global cap of ${limit} AI requests is used up for today.\n• Every User is stopped until midnight UTC\n• Raise MODEL_CALLS_PER_DAY_TOTAL to allow more`;
 }
+
+/** Said when a model call failed and its Anthropic fallback was skipped, as the Anthropic budget is used up. */
+export const MODEL_BUSY = "⏳ Gemini is busy right now, so I couldn't handle that message.\n• The backup can't take over at the moment\n• Please try again shortly";

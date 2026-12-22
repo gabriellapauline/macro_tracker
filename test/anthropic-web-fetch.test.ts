@@ -100,6 +100,7 @@ describe("Official Source search with web fetch", () => {
     const asked: unknown[] = [];
     const context: ModelCallContext = {
       record: () => {},
+      beginFallback: async () => null,
       beginPaidSearch: async (request) => (asked.push(request), asked.length > 1 ? null : { release: async () => {} }),
     };
     await modelCallContext.run(context, () => createAnthropicModel(client).findOfficialFacts({ name: "Ya Kun Kopi" }));
@@ -127,6 +128,7 @@ describe("what a search with fetching costs", () => {
     const asked: { maxSearches: number; maxFetches?: number }[] = [];
     const context: ModelCallContext = {
       record: (u) => usages.push(u),
+      beginFallback: async () => null,
       beginPaidSearch: async (request) => {
         asked.push(request);
         return { release: async () => {} };
