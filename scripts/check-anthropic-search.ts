@@ -35,7 +35,7 @@ for (const name of names) {
   const started = Date.now();
   try {
     const facts = await modelCallContext.run(
-      { record: (u) => usages.push(u), beginPaidSearch: async () => ({ release: async () => {} }) },
+      { record: (u) => usages.push(u), beginPaidSearch: async () => ({ release: async () => {} }), beginFallback: async () => null },
       () => model.findOfficialFacts({ name, signal: AbortSignal.timeout(120_000) }),
     );
     const micros = usages.reduce((sum, u) => sum + costMicros(u), 0);

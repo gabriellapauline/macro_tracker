@@ -1,5 +1,6 @@
 import type { ModelPort } from "../core/model-port.ts";
 import { createAnthropicModel } from "./anthropic-model.ts";
+import { withFallback } from "./fallback-model.ts";
 import { createGeminiModel } from "./gemini-model.ts";
 
 type Env = Record<string, string | undefined>;
@@ -19,6 +20,9 @@ const realProviders: ModelProviders = {
  * MODEL_PROVIDER ("gemini", the default, or "anthropic") answers every model
  * call. SEARCH_PROVIDER, when set, takes over Official Source searches only,
  * e.g. Gemini's free tier for Meals with Anthropic's web search for sources.
+ *
+ * With Gemini answering and ANTHROPIC_API_KEY set, a Gemini call that fails with a
+ * retryable error is retried once on Anthropic (MODEL_FALLBACK=off turns it off).
  */
 export function modelFromEnv(env: Env = process.env, providers: ModelProviders = realProviders): ModelPort {
   const made = new Map<string, ModelPort>();
@@ -34,11 +38,23 @@ export function modelFromEnv(env: Env = process.env, providers: ModelProviders =
     return model;
   };
 
-  const model = make("MODEL_PROVIDER", setting(env.MODEL_PROVIDER) || "gemini");
+  const fallbackOff = fallbackSetting(env.MODEL_FALLBACK);
+  const providerName = setting(env.MODEL_PROVIDER) || "gemini";
+  let model = make("MODEL_PROVIDER", providerName);
+  if (providerName === "gemini" && !fallbackOff && env.ANTHROPIC_API_KEY) {
+    model = withFallback(model, make("MODEL_FALLBACK", "anthropic"));
+  }
   const searchProvider = setting(env.SEARCH_PROVIDER);
   if (!searchProvider) return model;
   const search = make("SEARCH_PROVIDER", searchProvider);
   return { ...model, findOfficialFacts: (input) => search.findOfficialFacts(input) };
+}
+
+/** MODEL_FALLBACK is "on" (the default) or "off". */
+function fallbackSetting(value: string | undefined): boolean {
+  const mode = setting(value) || "on";
+  if (mode !== "on" && mode !== "off") throw new Error(`Unknown MODEL_FALLBACK: ${mode}`);
+  return mode === "off";
 }
 
 /** "Anthropic " and "anthropic" name the same provider. */

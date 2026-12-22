@@ -2,6 +2,8 @@ import { type Api, Bot, type Context } from "grammy";
 import type { PhotoSize } from "grammy/types";
 import type { BotCore, Reply, Sender } from "../core/bot.ts";
 import type { MealImage } from "../core/model-port.ts";
+import { ModelBusyError } from "../core/model-usage-report.ts";
+import { MODEL_BUSY } from "../core/replies.ts";
 import { MENU_BUTTONS } from "../core/view-replies.ts";
 
 /**
@@ -92,7 +94,8 @@ export function createTelegramBot(token: string, core: BotCore): Bot {
 
   bot.catch((err) => {
     console.error("Error handling update", err.error);
-    void err.ctx.reply("Sorry, something went wrong. Please try again.").catch(() => {});
+    const text = err.error instanceof ModelBusyError ? MODEL_BUSY : "Sorry, something went wrong. Please try again.";
+    void err.ctx.reply(text).catch(() => {});
   });
 
   return bot;

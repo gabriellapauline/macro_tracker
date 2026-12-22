@@ -124,3 +124,15 @@ export function searchWorstCaseMicros(
   );
   return searches + fetched + SEARCH_TOKEN_ALLOWANCE_MICROS;
 }
+
+/** Tokens a fallback call is assumed to send (a prompt and a photo) and the most it may write (the readers' max_tokens). */
+const FALLBACK_INPUT_TOKENS_ALLOWANCE = 20_000;
+const FALLBACK_OUTPUT_TOKENS_ALLOWANCE = 4096;
+
+/** The most one fallback call to `model` is allowed to cost, reserved before it is made. It has no web search. */
+export function fallbackWorstCaseMicros(model: string, overrides: Partial<Prices> = {}): number {
+  return costMicros(
+    { provider: "anthropic", model, inputTokens: FALLBACK_INPUT_TOKENS_ALLOWANCE, outputTokens: FALLBACK_OUTPUT_TOKENS_ALLOWANCE },
+    overrides,
+  );
+}
