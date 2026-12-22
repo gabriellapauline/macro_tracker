@@ -140,3 +140,10 @@ describe("what counts as the brand's own site", () => {
     expect(brandAt(brand, url)).toMatchObject({ unofficial: true });
   });
 });
+
+describe("short host labels", () => {
+  it("a two-letter label that is only the start of the brand isn't the brand's site", () => {
+    const url = "https://mc.com/menu";
+    expect(toOfficialFacts({ facts: { ...facts(url, "brand").facts, brand: "McDonald's" } }, [url], "fallback")).toMatchObject({ unofficial: true });
+  });
+});

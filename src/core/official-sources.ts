@@ -101,7 +101,7 @@ export async function resolveFoodEntries(
     if (!source) return fromEstimate(estimate);
     const entry = fromOfficialSource(source, estimate);
     // A stored unofficial source was judged against the Estimate of whoever found it: for this Food Entry's amount it is judged again.
-    if (entry && source.kind === "unofficial" && !isCredible(entry.calories, estimateCalories(estimate))) return fromEstimate(estimate);
+    if (entry && source.kind === "unofficial" && (!isCredible(entry.calories, estimateCalories(estimate)) || !scalesToWeight(source, estimate))) return fromEstimate(estimate);
     const unscalable = source.kind === "label_photo" ? UNSCALABLE_LABEL : UNSCALABLE_FACTS;
     return (
       entry ?? {
@@ -148,13 +148,13 @@ async function findSource(
   }
   const candidates: UnofficialRecord[] = [];
   if (packaged) candidates.push(fromPackagedFood(packaged));
-  if (facts && (facts.unofficial || !brandFood)) candidates.push(fromUnofficialFacts(facts, brandFood ? null : name));
+  if (facts && (facts.unofficial || !brandFood) && (brandFood || isAskedFood(name, facts.product))) candidates.push(fromUnofficialFacts(facts, brandFood ? null : name));
   for (const record of candidates) {
     if (!record.site) continue; // No https site to name, so nothing the User could check.
     // Judged as eaten: the facts scaled to the Food Entry, against the Estimate.
     const eaten = fromOfficialSource({ ...record, ...defaults(record), id: "", kind: "unofficial" }, estimate);
     // A stated weight can only be scaled by a serving whose weight is known.
-    if (eaten === null || (gramsOf(estimate) !== null && record.basis !== "per_100" && !record.servingSize)) continue;
+    if (eaten === null || !scalesToWeight(record, estimate)) continue;
     const credible = isCredible(eaten.calories, estimateCalories(estimate));
     if (!credible && userId === undefined) continue;
     const source = await save(db, record, { userId, credible });
@@ -162,6 +162,18 @@ async function findSource(
     if (source && (credible || source.shared) && isSameFood(name, { fullName: source.foodName, product: source.product })) return source;
   }
   return null;
+}
+
+/** A stated weight can only be scaled by a per 100 g source or a serving whose weight is known, in grams. */
+function scalesToWeight(source: { basis?: "serving" | "per_100"; servingSize?: { unit: "g" | "ml" } | null }, estimate: FoodEntryEstimate): boolean {
+  return gramsOf(estimate) === null || source.basis === "per_100" || source.servingSize?.unit === "g";
+}
+
+/** Whether a site's product name is the Food asked for: it has all the asked words, and not many more ("laksa instant noodle cup" is not "laksa"). */
+function isAskedFood(name: string, product: string): boolean {
+  const asked = nameWords(name).map(singular);
+  const found = nameWords(product).map(singular);
+  return asked.length > 0 && asked.every((word) => found.includes(word)) && found.length <= asked.length + 2;
 }
 
 type UnofficialRecord = Parameters<typeof saveOfficialSource>[1];
@@ -213,7 +225,7 @@ async function lookUpPackaged(port: PackagedFoodPort, name: string): Promise<Pac
     const found = await Promise.race([port.lookUp({ name, signal: abort.signal }), timeout]);
     return found && withinCaps(found) && safeUrl(found.url) !== null && siteName(found.url) !== null ? found : null;
   } catch (error) {
-    console.error(`Open Food Facts lookup failed for ${name}`, error);
+    console.warn(`Open Food Facts lookup failed for ${name}: ${error instanceof Error ? error.message : error}`);
     return null;
   } finally {
     clearTimeout(timer);

@@ -164,7 +164,7 @@ function hostCarriesBrand(url: string, brand: string): boolean {
   const site = squash(labels.length >= 3 && SUFFIX_LABELS.has(labels[labels.length - 2]!) ? labels[labels.length - 3]! : (labels[labels.length - 2] ?? ""));
   const name = squash(brand);
   const initials = brand.split(/\s+/).map((word) => squash(word)[0] ?? "").join("");
-  return site.length >= 2 && name.length >= 2 && (name.startsWith(site) || site === initials);
+  return name.length >= 2 && (site === name || site === initials || (site.length >= 4 && name.startsWith(site)));
 }
 
 /** The searched URL that `claimed` names, ignoring only trivial differences (case of the host, a trailing slash, a #fragment). */

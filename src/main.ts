@@ -62,7 +62,7 @@ const model = modelFromEnv();
 const governmentDatabase = governmentDatabasesFromEnv();
 // Free and keyless, so always on; OPEN_FOOD_FACTS=off leaves packaged Foods to the web search alone.
 const packagedFoods = process.env.OPEN_FOOD_FACTS?.trim().toLowerCase() === "off" ? undefined : createOpenFoodFacts();
-if (!governmentDatabase) console.warn("USDA_API_KEY is not set: generic Foods will be Estimates");
+if (!governmentDatabase) console.warn("USDA_API_KEY is not set: generic Foods go straight to the snippet-only unofficial web search (paid with Anthropic), else stay Estimates");
 // Runs on every start, so a deploy migrates before it takes updates; the lock
 // makes two instances starting together safe.
 await migrate(db);

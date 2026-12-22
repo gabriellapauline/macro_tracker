@@ -392,3 +392,23 @@ describe("review fixes, round 3", () => {
     expect(search.searches).toHaveLength(1);
   });
 });
+
+describe("review fixes, round 4", () => {
+  it("doesn't scale a stated weight by a stored serving of unknown weight", async () => {
+    const { bot } = await setup({ plate: [chickenRice], grams: [{ ...chickenRice, grams: 350 }] }, { search: { "chicken rice": thirdParty({ serving: "1 plate" }) } });
+    await bot.handle(privateText(ALICE, "plate"), NOW);
+    expect((await bot.handle(privateText(BOB, "grams"), NOW))[0]!.text).toContain("⚠️ Estimate: no source found");
+  });
+
+  it("refuses a generic Food's snippet for a different product", async () => {
+    const laksa = { ...chickenRice, name: "laksa" };
+    const { bot, db } = await setup({ laksa: [laksa] }, { search: { laksa: thirdParty({ product: "Laksa Instant Noodle Cup" }) } });
+    expect((await bot.handle(privateText(ALICE, "laksa"), NOW))[0]!.text).toContain("⚠️ Estimate: no source found");
+    expect(await stored(db)).toEqual([]);
+  });
+
+  it("accepts a fuller name for the same Food", async () => {
+    const { bot } = await setup({ rice: [chickenRice] }, { search: { "chicken rice": thirdParty({ product: "Hainanese Chicken Rice" }) } });
+    expect((await bot.handle(privateText(ALICE, "rice"), NOW))[0]!.text).toContain("🌐 fatsecret.com.sg");
+  });
+});
