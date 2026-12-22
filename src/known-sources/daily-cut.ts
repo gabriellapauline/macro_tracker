@@ -18,14 +18,15 @@ export function parseDailyCut(html: string): KnownRow[] {
     const match = /^<input\b([^>]*)>\s*<button[^>]*>\s*<\/button>\s*<\/div>\s*<div[^>]*>\s*([^<]*?)\s*<\/div>/.exec(part);
     const pairs = [...(match?.[1] ?? "").matchAll(/(?:^|\s)(data-[a-z]+)="([^"]*)"/g)].map((m) => [m[1]!, /^\d+(\.\d+)?$/.test(m[2]!) ? Number(m[2]) : NaN] as const);
     // A repeated attribute is ambiguous: reject the row rather than keep the last.
-    const attributes: Record<string, number> = pairs.length === new Set(pairs.map(([key]) => key)).size ? Object.fromEntries(pairs) : {};
+    const repeated = pairs.length !== new Set(pairs.map(([key]) => key)).size;
+    const attributes: Record<string, number> = repeated ? {} : Object.fromEntries(pairs);
     const name = titleCase(decodeEntities(match?.[2] ?? ""));
     const calories = attributes["data-cal"];
     const protein = attributes["data-protein"];
     const carbohydrate = attributes["data-carbs"];
     const fat = attributes["data-fat"];
     if (!match || name === "" || /&[a-z#0-9]+;/i.test(name) || [calories, protein, carbohydrate, fat].some((n) => n === undefined || !Number.isFinite(n) || n < 0)) {
-      throw new Error(`Daily Cut: unreadable ingredient "${match?.[2] ?? part.slice(0, 60)}"`);
+      throw new Error(`Daily Cut: unreadable ingredient "${match?.[2] ?? part.slice(0, 60)}"${repeated ? " (repeats a data attribute)" : ""}`);
     }
     rows.push({
       brand: DAILY_CUT_BRAND,

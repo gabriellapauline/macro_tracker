@@ -43,9 +43,9 @@ export function parseYaKun(items: TextItem[], warn: (message: string) => void = 
     const size = card.Size;
     const temperature = card["Hot/Cold"];
     const calories = number(card["Energy (kcal)"]);
-    const protein = number(card["Protein (g)"]);
-    const fat = number(card["Fat (g)"]);
-    const carbohydrate = number(card["Carbohydrate (g)"]);
+    const protein = number(card["Protein (g)"], true);
+    const fat = number(card["Fat (g)"], true);
+    const carbohydrate = number(card["Carbohydrate (g)"], true);
     if (!item || !size || !temperature || calories === null || protein === null || fat === null || carbohydrate === null) {
       throw new Error(`Ya Kun: unreadable drink card ${JSON.stringify(card)}`);
     }
@@ -113,9 +113,9 @@ function isUsualer(size: string, than: string, iced: boolean): boolean {
   return CUP_ML[size]! < CUP_ML[than]!;
 }
 
-function number(text: string | undefined): number | null {
-  // "<0.1" g is a trace: stored as 0.
-  if (text !== undefined && /^<\s*\d+(\.\d+)?$/.test(text)) return 0;
+function number(text: string | undefined, traceAllowed = false): number | null {
+  // "<0.1" g is a trace of a macro: stored as 0. Calories have no such form, so "<1" kcal stays unreadable.
+  if (traceAllowed && text !== undefined && /^<\s*0?\.1$/.test(text)) return 0;
   return text !== undefined && /^\d+(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 

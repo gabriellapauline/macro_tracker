@@ -34,4 +34,14 @@ describe("refresh download", () => {
     const f = fakeFetch({ "https://a.example/x": () => page("0123456789") });
     await expect(download("https://a.example/x", "a.example", {}, 5, f)).rejects.toThrow(/more than 5 bytes/);
   });
+
+  it("treats a www. redirect as the same site", async () => {
+    const f = fakeFetch({ "https://a.example/x": () => redirect("https://www.a.example/x2"), "https://www.a.example/x2": () => page("ok") });
+    expect(new TextDecoder().decode(await download("https://a.example/x", "a.example", {}, 1000, f))).toBe("ok");
+  });
+
+  it("reports a 304 as its HTTP status, not a bad redirect", async () => {
+    const f = fakeFetch({ "https://a.example/x": () => new Response(null, { status: 304 }) });
+    await expect(download("https://a.example/x", "a.example", {}, 1000, f)).rejects.toThrow(/HTTP 304/);
+  });
 });

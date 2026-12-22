@@ -67,4 +67,10 @@ describe("Ya Kun trace values", () => {
     const rows = parseYaKun(traced);
     expect(rows.some((r) => r.fat === 0)).toBe(true);
   });
+
+  it("does not read a '<1' Calories figure as 0", () => {
+    const label = items.find((i) => i.str === "Energy (kcal)")!;
+    const value = items.find((i) => i.page === label.page && Math.abs(i.y - label.y) <= 2 && i.x > label.x && i.str !== "Energy (kcal)")!;
+    expect(() => parseYaKun(items.map((i) => (i === value ? { ...i, str: "<1" } : i)))).toThrow(/unreadable drink card/);
+  });
 });

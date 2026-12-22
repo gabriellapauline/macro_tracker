@@ -81,6 +81,6 @@ describe("Daily Cut duplicated attributes", () => {
   it("rejects a row that repeats a data attribute instead of keeping the last", () => {
     const doubled = html.replace(/<input\b([^>]*\bdata-cal="[^"]*")/, '<input$1 data-cal="1"');
     expect(doubled).not.toBe(html);
-    expect(() => parseDailyCut(doubled)).toThrow(/unreadable ingredient/i);
+    expect(() => parseDailyCut(doubled)).toThrow(/repeats a data attribute/i);
   });
 });
