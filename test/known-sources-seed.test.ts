@@ -104,3 +104,15 @@ describe("seeding the knowledge store from the Known Sources snapshot", () => {
     expect(await findOfficialSource(db, "Roast Chicken Breast")).toBeNull();
   });
 });
+
+describe("seeding reports a row it cannot save", () => {
+  it("warns with the row's name instead of skipping it silently", async () => {
+    const db = await freshDb();
+    const warnings: string[] = [];
+    const unsavable = { ...chicken, foodName: "!!!", product: "!!!" };
+    const added = await seedKnownSources(db, snapshot(unsavable, chicken), (m) => warnings.push(m));
+    expect(added).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("!!!");
+  });
+});

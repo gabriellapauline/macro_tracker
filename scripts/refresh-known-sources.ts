@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { download } from "../src/known-sources/download.ts";
 import { KNOWN_SOURCES } from "../src/known-sources/registry.ts";
 import { mergeSnapshot, withPlausibleCalories } from "../src/known-sources/refresh.ts";
 import { loadSnapshot, SNAPSHOT_URL, type Snapshot } from "../src/known-sources/snapshot.ts";
@@ -18,27 +19,16 @@ const BROWSER_HEADERS = {
 };
 const MAX_BYTES = 25 * 1024 * 1024;
 
-async function download(url: string): Promise<Uint8Array> {
-  const response = await fetch(url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  // Read as a stream and stopped at the cap, so an endless body can't fill memory.
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for await (const chunk of response.body ?? []) {
-    total += chunk.length;
-    if (total > MAX_BYTES) throw new Error(`${url}: more than ${MAX_BYTES} bytes`);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
 const warn = (message: string) => console.warn(`  ${message}`);
 const fresh: KnownRow[] = [];
 for (const source of KNOWN_SOURCES) {
+  // Redirects may only stay on the registry entry's own host.
+  const host = new URL(source.url).hostname;
+  const get = (url: string) => download(url, host, BROWSER_HEADERS, MAX_BYTES);
   const rows =
     source.fetch === "html"
-      ? source.parse(new TextDecoder().decode(await download(source.url)), warn)
-      : await download(source.pdfUrl).then(async (bytes) => {
+      ? source.parse(new TextDecoder().decode(await get(source.url)), warn)
+      : await get(source.pdfUrl).then(async (bytes) => {
           if (new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") throw new Error(`${source.pdfUrl}: not a PDF`);
           return source.parse(await extractPdfText(bytes), warn);
         });

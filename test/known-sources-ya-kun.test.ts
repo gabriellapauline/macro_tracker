@@ -58,3 +58,19 @@ describe("Ya Kun nutrition PDF parser", () => {
     expect(() => parseYaKun([{ page: 1, x: 10, y: 10, str: "Hello" }])).toThrow(/no drinks/i);
   });
 });
+
+describe("Ya Kun trace values", () => {
+  it("reads a trace such as '<0.1' as 0 instead of aborting the refresh", () => {
+    const label = items.find((i) => i.str === "Fat (g)")!;
+    const value = items.find((i) => i.page === label.page && Math.abs(i.y - label.y) <= 2 && i.x > label.x && i.str !== "Fat (g)")!;
+    const traced = items.map((i) => (i === value ? { ...i, str: "<0.1" } : i));
+    const rows = parseYaKun(traced);
+    expect(rows.some((r) => r.fat === 0)).toBe(true);
+  });
+
+  it("does not read a '<1' Calories figure as 0", () => {
+    const label = items.find((i) => i.str === "Energy (kcal)")!;
+    const value = items.find((i) => i.page === label.page && Math.abs(i.y - label.y) <= 2 && i.x > label.x && i.str !== "Energy (kcal)")!;
+    expect(() => parseYaKun(items.map((i) => (i === value ? { ...i, str: "<1" } : i)))).toThrow(/unreadable drink card/);
+  });
+});

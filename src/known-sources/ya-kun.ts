@@ -43,9 +43,9 @@ export function parseYaKun(items: TextItem[], warn: (message: string) => void = 
     const size = card.Size;
     const temperature = card["Hot/Cold"];
     const calories = number(card["Energy (kcal)"]);
-    const protein = number(card["Protein (g)"]);
-    const fat = number(card["Fat (g)"]);
-    const carbohydrate = number(card["Carbohydrate (g)"]);
+    const protein = number(card["Protein (g)"], true);
+    const fat = number(card["Fat (g)"], true);
+    const carbohydrate = number(card["Carbohydrate (g)"], true);
     if (!item || !size || !temperature || calories === null || protein === null || fat === null || carbohydrate === null) {
       throw new Error(`Ya Kun: unreadable drink card ${JSON.stringify(card)}`);
     }
@@ -113,7 +113,9 @@ function isUsualer(size: string, than: string, iced: boolean): boolean {
   return CUP_ML[size]! < CUP_ML[than]!;
 }
 
-function number(text: string | undefined): number | null {
+function number(text: string | undefined, traceAllowed = false): number | null {
+  // "<0.1" g is a trace of a macro: stored as 0. Calories have no such form, so "<1" kcal stays unreadable.
+  if (traceAllowed && text !== undefined && /^<\s*0?\.1$/.test(text)) return 0;
   return text !== undefined && /^\d+(\.\d+)?$/.test(text) ? Number(text) : null;
 }
 
@@ -124,7 +126,6 @@ function cardsOf(items: TextItem[]): Card[] {
   for (let c = 0; c <= COLUMN_EDGES.length; c++) {
     const inColumn = items.filter((item) => column(item.x) === c).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x);
     let current: Card | null = null;
-    let currentItems: TextItem[] = [];
     const finish = () => {
       if (current) cards.push(current);
     };
@@ -132,10 +133,8 @@ function cardsOf(items: TextItem[]): Card[] {
       if (item.str === "Item") {
         finish();
         current = {};
-        currentItems = [];
       }
       if (!current) continue;
-      currentItems.push(item);
       if (!(LABELS as readonly string[]).includes(item.str)) continue;
       const value = inColumn.find((other) => other.page === item.page && Math.abs(other.y - item.y) <= ROW_TOLERANCE && other.x > item.x && !(LABELS as readonly string[]).includes(other.str));
       if (value) current[item.str as Label] = value.str;

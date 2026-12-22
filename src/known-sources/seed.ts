@@ -13,7 +13,7 @@ const SEED_LOCK_KEY = 4_620_410_002;
  * a page that changes and changes back adds the original facts as the newest again), and a row the owner
  * removed does not come back. Returns how many rows it added.
  */
-export async function seedKnownSources(db: Db, snapshot: Snapshot = loadSnapshot()): Promise<number> {
+export async function seedKnownSources(db: Db, snapshot: Snapshot = loadSnapshot(), warn: (message: string) => void = console.warn): Promise<number> {
   if (snapshot.rows.length === 0) return 0;
   return db.transaction(async (tx) => {
     await tx.query(`SELECT pg_advisory_xact_lock($1)`, [SEED_LOCK_KEY]);
@@ -41,6 +41,8 @@ export async function seedKnownSources(db: Db, snapshot: Snapshot = loadSnapshot
       if (saved) {
         newest.set(nameOf(row), keyOf(row));
         added++;
+      } else {
+        warn(`Known Sources: could not save "${row.foodName}"`);
       }
     }
     return added;
