@@ -98,7 +98,7 @@ describe("the Anthropic search in unofficial mode", () => {
   it("snippet-only has no fetch tool, one cheap search request, and is always unofficial", async () => {
     const { client, created } = fake(searchResult(SITE), facts(SITE, "third_party").facts);
     const asked: any[] = [];
-    const context: ModelCallContext = { record: () => {}, beginPaidSearch: async (r) => (asked.push(r), { release: async () => {} }) };
+    const context: ModelCallContext = { record: () => {}, beginPaidSearch: async (r) => (asked.push(r), { release: async () => {} }), beginFallback: async () => null };
     const found = await modelCallContext.run(context, () => createAnthropicModel(client).findOfficialFacts({ name: "chicken rice", unofficial: "only" }));
     expect(created[0].tools.map((t: any) => t.name)).toEqual(["web_search"]);
     expect(created[0].tools[0].max_uses).toBeLessThanOrEqual(2);
@@ -108,7 +108,7 @@ describe("the Anthropic search in unofficial mode", () => {
 
   it("returns nothing, without a request, when the budget can't cover the search", async () => {
     const { client, created } = fake(searchResult(SITE), facts(SITE, "third_party").facts);
-    const context: ModelCallContext = { record: () => {}, beginPaidSearch: async () => null };
+    const context: ModelCallContext = { record: () => {}, beginPaidSearch: async () => null, beginFallback: async () => null };
     const found = await modelCallContext.run(context, () => createAnthropicModel(client).findOfficialFacts({ name: "chicken rice", unofficial: "only" }));
     expect(found).toBeNull();
     expect(created).toHaveLength(0);
