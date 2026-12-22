@@ -1,3 +1,4 @@
+import type { PackagedFoodPort } from "./packaged-food-port.ts";
 import type { Db, Queryable } from "../db/db.ts";
 import type { InlineButton, Reply } from "./bot.ts";
 import { budgetLines } from "./budget.ts";
@@ -73,6 +74,7 @@ export type EditContext = {
   /** For looking new Foods up as a new Meal's are. */
   model: ModelPort;
   governmentDatabase?: GovernmentDatabasePort;
+  packagedFoods?: PackagedFoodPort;
   userId: number;
   now: Date;
   /** The Food Entry whose Edit button was tapped. */

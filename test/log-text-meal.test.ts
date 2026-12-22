@@ -19,8 +19,8 @@ describe("logging a text Meal", () => {
     expect(replies[0]!.text).toBe(
       [
         "Logged:",
-        "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (estimate)",
-        "• Coke Zero (330 ml): 0p 0c 0f · 1 kcal (estimate)",
+        "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (⚠️ Estimate: no source found)",
+        "• Coke Zero (330 ml): 0p 0c 0f · 1 kcal (⚠️ Estimate: no source found)",
         "",
         "Day total: 30p 80c 20f · 621 kcal",
       ].join("\n"),
@@ -48,7 +48,7 @@ describe("logging a text Meal", () => {
     const replies = await bot.handle(privateText(111, "protein bar"), new Date("2026-12-04T05:00:00Z"));
 
     // 20×4 + 25×4 + 8×9 = 252
-    expect(replies[0]!.text).toContain("• Protein bar (1 bar): 20p 25c 8f · 252 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Protein bar (1 bar): 20p 25c 8f · 252 kcal (⚠️ Estimate: no source found)");
     expect(replies[0]!.text).toContain("Day total: 20p 25c 8f · 252 kcal");
   });
 

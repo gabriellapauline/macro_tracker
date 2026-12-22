@@ -81,7 +81,7 @@ describe("Official Source search results are untrusted", () => {
 
     const [reply] = await bot.handle(privateText(1, "a big mac"), now);
 
-    expect(reply!.text).toContain("(estimate)");
+    expect(reply!.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it.each(["javascript:alert(1)", "http://www.mcdonalds.com.sg/nutrition/big-mac", "data:text/html,<script>"])(
@@ -93,7 +93,7 @@ describe("Official Source search results are untrusted", () => {
       const [reply] = await bot.handle(privateText(1, "a big mac"), now);
 
       expect(reply!.text).not.toContain(url);
-      expect(reply!.text).toContain("(estimate)");
+      expect(reply!.text).toContain("(⚠️ Estimate: no source found)");
     },
   );
 

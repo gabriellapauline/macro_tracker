@@ -91,7 +91,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "a mystery"), now);
     await bot.handle(privateText(111, "again"), now);
 
-    expect(replies[0]!.text).toContain("• Mystery Dish (1 large): 1p 25c 0f · 100 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Mystery Dish (1 large): 1p 25c 0f · 100 kcal (⚠️ Estimate: no source found)");
     expect(database.lookups).toEqual(["Mystery Dish", "Mystery Dish"]);
   });
 
@@ -101,7 +101,7 @@ describe("Official Sources from government databases", () => {
 
     const replies = await bot.handle(privateText(111, "an apple"), now);
 
-    expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (⚠️ Estimate: no source found)");
   });
 
   it("looks up only generic Foods, not branded or restaurant ones", async () => {
@@ -115,7 +115,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "a big mac"), now);
 
     expect(database.lookups).toEqual([]);
-    expect(replies[0]!.text).toContain("(estimate)");
+    expect(replies[0]!.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it("keeps the Estimate when the database's facts are far from it, as with a weight or a match gone wrong", async () => {
@@ -128,7 +128,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "an apple"), now);
     const next = await bot.handle(privateText(222, "a real apple"), now);
 
-    expect(replies[0]!.text).toContain("(estimate)");
+    expect(replies[0]!.text).toContain("(⚠️ Estimate: no source found)");
     // The bad match for the first Meal wasn't stored for everyone: the next Meal looked up again.
     expect(database.lookups).toEqual(["Apple", "Apple"]);
     expect(next[0]!.text).toContain(`(source: ${USDA_URL})`);
@@ -156,7 +156,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "second"), now);
 
     expect(database.lookups).toHaveLength(12);
-    expect(replies[0]!.text).not.toContain("(estimate)");
+    expect(replies[0]!.text).not.toContain("(⚠️ Estimate: no source found)");
   });
 
   it("makes no model call beyond splitting the Meal", async () => {
@@ -173,7 +173,7 @@ describe("Official Sources from government databases", () => {
 
     const replies = await bot.handle(privateText(111, "an apple"), now);
 
-    expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Apple (1 large): 1p 25c 0f · 100 kcal (⚠️ Estimate: no source found)");
   });
 
   it("does not pass off a stored Official Source for a different Food", async () => {
@@ -187,7 +187,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "a pie"), now);
 
     expect(database.lookups).toEqual(["Apple", "Apple Pie"]);
-    expect(replies[0]!.text).toContain("• Apple Pie (1 large): 1p 25c 0f · 100 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Apple Pie (1 large): 1p 25c 0f · 100 kcal (⚠️ Estimate: no source found)");
   });
 
   it("reuses the stored Official Source when the same Food is named in plural", async () => {
@@ -225,7 +225,7 @@ describe("Official Sources from government databases", () => {
     const replies = await bot.handle(privateText(111, "a toast"), now);
 
     expect(database.lookups).toEqual(["Roast", "Toast"]);
-    expect(replies[0]!.text).toContain("(estimate)");
+    expect(replies[0]!.text).toContain("(⚠️ Estimate: no source found)");
   });
 });
 
@@ -268,7 +268,7 @@ describe("near matches and Foods without a weight", () => {
       const replies = await bot.handle(privateText(111, "2 eggs"), now);
 
       expect(replies[0]!.text).toContain(`(source: ${EGG_URL}, 🇺🇸 USDA: Egg, whole, cooked, hard-boiled)`);
-      expect(replies[0]!.text).not.toContain("(estimate)");
+      expect(replies[0]!.text).not.toContain("(⚠️ Estimate: no source found)");
     },
   );
 
@@ -298,7 +298,7 @@ describe("near matches and Foods without a weight", () => {
 
     const replies = await bot.handle(privateText(111, "2 eggs"), now);
 
-    expect(replies[0]!.text).toContain("(estimate)");
+    expect(replies[0]!.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it("scales a Food with no grams by the entry's common portion times the quantity", async () => {
@@ -362,7 +362,7 @@ describe("near matches and Foods without a weight", () => {
 
     const replies = await bot.handle(privateText(111, "an apple"), now);
 
-    expect(replies[0]!.text).toContain("(estimate)");
+    expect(replies[0]!.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it("checks the Calories of a weight worked out from a portion too", async () => {
@@ -372,7 +372,7 @@ describe("near matches and Foods without a weight", () => {
 
     const replies = await bot.handle(privateText(111, "2 eggs"), now);
 
-    expect(replies[0]!.text).toContain("(estimate)");
+    expect(replies[0]!.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it("still makes no model call beyond splitting the Meal", async () => {

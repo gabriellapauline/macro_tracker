@@ -42,6 +42,7 @@ function sourceName(entry: StoredFoodEntry): string {
   if (entry.provenance === "nutrition_correction") return `your numbers for ${entry.name}`;
   if (entry.provenance === "label_photo" || entry.sourceKind === "label_photo") return `label photo ${entry.name}`;
   if (entry.provenance === "official" && entry.sourceKind === "usda") return `USDA ${entry.name}`;
+  if (entry.provenance === "official" && entry.sourceKind === "unofficial") return `unofficial source for ${entry.name}`;
   if (entry.provenance === "official" && entry.sourceKind === "hpb") return `HPB ${entry.name}`;
   return entry.name;
 }

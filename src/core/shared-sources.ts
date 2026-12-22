@@ -14,7 +14,12 @@ import { escapeHtml } from "./view-replies.ts";
  */
 
 /** Kinds a User contributes; a government database is not a contribution. */
-const CONTRIBUTED_KINDS: readonly StoredKind[] = ["brand", "label_photo"];
+const CONTRIBUTED_KINDS: readonly StoredKind[] = ["brand", "label_photo", "unofficial"];
+
+/** Which kinds agree with each other: a third-party site's facts are confirmed by another such source, never by a brand's. */
+function agreeingKinds(kind: StoredKind | undefined): readonly StoredKind[] {
+  return kind === "unofficial" ? ["unofficial"] : ["brand", "label_photo"];
+}
 
 /** Two contributions agree when their Calories are within this share of each other, plus the slack. */
 const AGREEMENT_TOLERANCE = 0.2;
@@ -33,10 +38,10 @@ export async function contributeSource(
   contributor: { userId: number; credible: boolean },
 ): Promise<OfficialSource | null> {
   // Facts the owner already removed don't come back as a new source.
-  const removed = await findRemovedSources(db, source.foodName, CONTRIBUTED_KINDS);
+  const removed = await findRemovedSources(db, source.foodName, agreeingKinds(source.kind));
   if (removed.some((other) => agree(other, source))) return null;
   // Sources waiting for a second User that this one agrees with are confirmed by it, credible or not.
-  const waiting = (await findUnconfirmedSources(db, source.foodName, CONTRIBUTED_KINDS, contributor.userId)).filter((other) => agree(other, source));
+  const waiting = (await findUnconfirmedSources(db, source.foodName, agreeingKinds(source.kind), contributor.userId)).filter((other) => agree(other, source));
   const saved = await saveOfficialSource(db, { ...source, contributedBy: contributor.userId, shared: contributor.credible || waiting.length > 0 });
   // Saved first, so a failed save never shares a source nothing confirmed.
   if (saved && waiting.length > 0) await shareSources(db, waiting.map((other) => other.id));
@@ -87,7 +92,7 @@ export async function reportSource(
   // Only a User who logged a Food Entry with the source can report it.
   const { rows } = await db.query<{ review: OfficialSource["review"] }>(
     `SELECT s.review FROM official_sources s
-      WHERE s.id = $1::bigint AND s.kind IN ('brand', 'label_photo')
+      WHERE s.id = $1::bigint AND s.kind IN ('brand', 'label_photo', 'unofficial')
         AND EXISTS (SELECT 1 FROM food_entries e JOIN meals m ON m.id = e.meal_id WHERE e.official_source_id = s.id AND m.user_id = $2)`,
     [id, report.userId],
   );
@@ -124,7 +129,7 @@ async function reportTwins(db: Queryable, id: string, report: { userId: number; 
   const row = rows[0];
   if (!row) return;
   const facts = { basis: row.basis, calories: row.calories === null ? null : Number(row.calories), protein: Number(row.protein), carbohydrate: Number(row.carbohydrate), fat: Number(row.fat) };
-  const twins = (await findSharedSources(db, row.food_name, CONTRIBUTED_KINDS)).filter((other) => other.id !== id && agree(other, facts));
+  const twins = (await findSharedSources(db, row.food_name, agreeingKinds(row.kind))).filter((other) => other.id !== id && agree(other, facts));
   if (twins.length === 0) return;
   await db.query(
     `UPDATE official_sources SET shared = false, review = 'reported', reported_by = $2, reported_at = $3
@@ -160,6 +165,7 @@ const SOURCES_COMMAND = /^\/sources(?:@\w+)?(?:\s+(.*))?$/is;
 type ReportedRow = {
   id: string;
   kind: StoredKind;
+  site: string | null;
   food_name: string;
   calories: string | null;
   protein: string;
@@ -190,7 +196,7 @@ export async function ownerSources(db: Queryable, text: string): Promise<Reply |
 
 async function listReported(db: Queryable): Promise<Reply> {
   const { rows } = await db.query<ReportedRow>(
-    `SELECT s.id, s.kind, s.food_name, s.calories, s.protein, s.carbohydrate, s.fat, s.retrieved_at, s.contributed_by,
+    `SELECT s.id, s.kind, s.site, s.food_name, s.calories, s.protein, s.carbohydrate, s.fat, s.retrieved_at, s.contributed_by,
             u.first_name, u.username, s.reported_by
        FROM official_sources s LEFT JOIN users u ON u.telegram_id = s.contributed_by
       WHERE s.review = 'reported'
@@ -202,7 +208,7 @@ async function listReported(db: Queryable): Promise<Reply> {
   const more = rows.length > LIST_LIMIT;
   const lines = rows.slice(0, LIST_LIMIT).map((row) => {
     const calories = Math.round(row.calories === null ? caloriesFromMacros({ protein: Number(row.protein), carbohydrate: Number(row.carbohydrate), fat: Number(row.fat) }) : Number(row.calories));
-    const via = row.kind === "label_photo" ? "🏷️ label photo" : "🔎 web search";
+    const via = row.kind === "label_photo" ? "🏷️ label photo" : row.kind === "unofficial" ? `🌐 unofficial${row.site ? ` (${escapeHtml(row.site)})` : ""}` : "🔎 web search";
     return `• #${row.id} · ${escapeHtml(row.food_name)} · ${calories} kcal · ${via} by ${contributor(row)} on ${formatDay(dayOf(new Date(row.retrieved_at), "UTC")).replace(/^\w+ /, "")}${row.reported_by ? ` · reported by ${row.reported_by}` : ""}`;
   });
   return {

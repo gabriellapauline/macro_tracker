@@ -1,3 +1,4 @@
+import type { PackagedFoodPort } from "./packaged-food-port.ts";
 import type { Db, Queryable } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import {
@@ -92,7 +93,7 @@ export const EDIT_WINDOW_MS = 15 * 60_000;
 /** How late a reply in the Food Entry's own unit ("2 plates") is still taken as a late edit, not a Meal. */
 const LATE_REPLY_MS = 60 * 60_000;
 
-type Deps = { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort };
+type Deps = { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort; packagedFoods?: PackagedFoodPort };
 
 /** The User's message read as the edit. */
 type EditMessage = { userId: number; messageId: number; text: string; now: Date };
@@ -232,8 +233,8 @@ async function applyEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntr
 
 /** The state handlers plan against: the tapped Food Entry's Meal as it is now. */
 async function editContext(deps: Deps, message: { userId: number; now: Date }, entry: StoredFoodEntry): Promise<EditContext> {
-  const { db, model, governmentDatabase } = deps;
-  return { db, model, governmentDatabase, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, corrected: new Set(), created: new Map(), mealDeleted: false, added: new Set(), meal: await mealFoodEntries(db, message.userId, entry.mealId) };
+  const { db, model, governmentDatabase, packagedFoods } = deps;
+  return { db, model, governmentDatabase, packagedFoods, userId: message.userId, now: message.now, tappedId: entry.id, mealId: entry.mealId, day: entry.day, corrected: new Set(), created: new Map(), mealDeleted: false, added: new Set(), meal: await mealFoodEntries(db, message.userId, entry.mealId) };
 }
 
 /**
@@ -290,7 +291,7 @@ async function readEdit(deps: Deps, message: EditMessage, entry: StoredFoodEntry
         carbohydrate: entry.carbohydrate,
         fat: entry.fat,
         calories: entry.calories,
-        source: entry.provenance,
+        source: entry.provenance === "official" && entry.sourceKind === "unofficial" ? "unofficial" : entry.provenance,
       },
       otherFoodEntries: others.map((e) => e.name),
       mealDay: entry.day,

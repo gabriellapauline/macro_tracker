@@ -65,7 +65,7 @@ describe("a Food Correction", () => {
     const replies = await reply("it was tofu, not paneer");
 
     expect(replies[0]!.text).toBe(
-      ["🔄 Paneer curry → Tofu (1 plate): 12p 3c 7f · 120 kcal (estimate)", "", "Day total: 12p 3c 7f · 122 kcal"].join("\n"),
+      ["🔄 Paneer curry → Tofu (1 plate): 12p 3c 7f · 120 kcal (⚠️ Estimate: no source found)", "", "Day total: 12p 3c 7f · 122 kcal"].join("\n"),
     );
     const view = await today();
     expect(view).toContain("Tofu");
@@ -115,7 +115,7 @@ describe("a Food Correction", () => {
 
     const replies = await reply("it was 2 pieces of tofu, not paneer");
 
-    expect(replies[0]!.text).toContain("🔄 Paneer curry → Tofu (1 plate): 12p 3c 7f · 120 kcal (estimate)");
+    expect(replies[0]!.text).toContain("🔄 Paneer curry → Tofu (1 plate): 12p 3c 7f · 120 kcal (⚠️ Estimate: no source found)");
     expect(replies[0]!.text).toContain("⚖️ Updated the portion of Tofu to 2 pieces: 24p 6c 14f · 240 kcal");
     expect(replies[0]!.text).toContain("Day total: 24p 6c 14f · 242 kcal");
   });
@@ -128,8 +128,8 @@ describe("a Food Correction", () => {
     const replies = await reply("rice and egg, not fried rice");
 
     expect(replies[0]!.text).toContain("🔄 Paneer curry → Rice + Egg");
-    expect(replies[0]!.text).toContain("• Rice (1 plate): 4p 45c 0f · 200 kcal (estimate)");
-    expect(replies[0]!.text).toContain("• Egg (1 egg): 6p 0c 5f · 70 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Rice (1 plate): 4p 45c 0f · 200 kcal (⚠️ Estimate: no source found)");
+    expect(replies[0]!.text).toContain("• Egg (1 egg): 6p 0c 5f · 70 kcal (⚠️ Estimate: no source found)");
     expect(replies[0]!.text).toContain("Day total: 10p 45c 5f · 272 kcal");
     expect(replies[0]!.buttons!.map((b) => b[0]!.text)).toEqual(["Edit Rice", "Edit Egg"]);
     const view = await today();
@@ -146,7 +146,7 @@ describe("a Food Correction", () => {
 
     const [again] = await bot.handle(privateText(111, "paneer"), later(10));
 
-    expect(again!.text).toContain("• Paneer curry (1 plate): 20p 10c 25f · 345 kcal (estimate)");
+    expect(again!.text).toContain("• Paneer curry (1 plate): 20p 10c 25f · 345 kcal (⚠️ Estimate: no source found)");
   });
 
   it("applies together with other changes or not at all", async () => {

@@ -172,10 +172,12 @@ describe("the fallback and the daily limits", () => {
     const replies = await bot.handle(privateText(ALICE, "a burger"), now);
 
     expect(replies[0]!.text).toContain("anthropic");
-    expect(await calls()).toEqual([1]);
-    expect(await totalCalls()).toEqual([1]);
+    // One call for the failed-over Meal split (Gemini's failure and the fallback share it), and one for the
+    // Unofficial Source search the generic Food then gets (#80), which isn't part of the fallback.
+    expect(await calls()).toEqual([2]);
+    expect(await totalCalls()).toEqual([2]);
     // 1,000 in at $0.10/MTok (100) + 200 out at $0.50/MTok (100)
-    expect(await rows()).toEqual([{ provider: "anthropic", kind: "meal", cost_micros: 200 }]);
+    expect((await rows()).filter((r) => r.kind === "meal")).toEqual([{ provider: "anthropic", kind: "meal", cost_micros: 200 }]);
   });
 
   it("logs each fallback with its reason, model and cost", async () => {

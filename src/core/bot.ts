@@ -1,3 +1,4 @@
+import type { PackagedFoodPort } from "./packaged-food-port.ts";
 import type { Db } from "../db/db.ts";
 import { chooseCorrection, continueCorrectionChoice, continueEdit, isCorrectionButton, startEdit } from "./edit-food-entry.ts";
 import { continueLabel, isLabelButton, skipLabelName } from "./label-photo.ts";
@@ -98,6 +99,8 @@ export function createBotCore(deps: {
   modelCallsPerDay?: number;
   /** HPB and USDA lookups for generic Foods; without it they stay Estimates. */
   governmentDatabase?: GovernmentDatabasePort;
+  /** Open Food Facts lookups for packaged Foods (Unofficial Sources); without it they go straight to a web search. */
+  packagedFoods?: PackagedFoodPort;
   /** Model-port calls all Users together may make per UTC Day; defaults to DEFAULT_MODEL_CALLS_PER_DAY_TOTAL. */
   modelCallsPerDayTotal?: number;
   /**
@@ -138,7 +141,7 @@ export function createBotCore(deps: {
       }
       // Every model call a flow makes for this User counts against their daily limit.
       return modelLimit.run({ userId: incoming.from.id, now }, (counted) =>
-        route({ ...counted, governmentDatabase: deps.governmentDatabase }, incoming, now, logPhotoMeal, {
+        route({ ...counted, governmentDatabase: deps.governmentDatabase, packagedFoods: deps.packagedFoods }, incoming, now, logPhotoMeal, {
           ownerTelegramId: deps.ownerTelegramId,
           limits: usageLimits,
         }),
@@ -148,7 +151,7 @@ export function createBotCore(deps: {
 }
 
 async function route(
-  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort; packagedFoods?: PackagedFoodPort },
   incoming: Incoming,
   now: Date,
   logPhotoMeal: ReturnType<typeof createPhotoMealLogger>,

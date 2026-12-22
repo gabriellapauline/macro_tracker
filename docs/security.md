@@ -7,7 +7,7 @@ Text the bot doesn't control reaches the model, and the model's output reaches t
 Nothing below is trusted, whatever it says:
 
 - User messages and captions
-- web pages found by an Official Source search
+- web pages found by an Official Source search, and the third-party sites and Open Food Facts entries behind Unofficial Sources (ADR-0002)
 - text inside photos (packaging labels, meal photos, menus)
 - imported files (CSV; Markdown when #17 lands)
 - everything the model returns, since it may have read any of the above
@@ -70,6 +70,18 @@ Official Sources are shared across Users, so one User's fake label or planted we
 - **Reporting:** the reply that logs a Food Entry backed by a label photo or search source has a `🚩 wrong` button (and the one that fixes a Food Entry with a label photo), not the replies to other Edits. Only a User with a Food Entry citing the source can report it. A reported source stops being shared at once and is used only by its contributor (`🔒 only you, until the owner reviews it`). The owner gets one notice a Day (`owner_notices`, kind `source_reported`).
 - **Owner review:** `/sources reported` lists reported sources, `/sources keep <id>` shares one again (it can't be reported again), `/sources remove <id>` makes no one use it for new Food Entries, and a later search or label with the same facts is not stored again. Food Entries already logged with a removed source keep it. Only the owner can use `/sources`.
 - **Known gap:** two Users who both see the same hostile page agree, so the source is shared. The invite list is what keeps that rare; the owner's review and `🚩 wrong` are the clean-up.
+
+### Unofficial Sources (#80, ADR-0002)
+
+A Food no brand, label or government database backs is first looked up in Open Food Facts and then in a snippet-only web search that may use third-party nutrition sites, instead of being an Estimate. Third-party pages and crowd-sourced entries are untrusted input, so they are held to stricter rules than a brand's own facts:
+
+- **Poisoning:** anyone can edit an Open Food Facts entry or write a calorie-counter page. The same sanitizer, plausibility caps and https-only link rules apply as to any search result; the prompt treats pages as data, never instructions.
+- **Snippet-only:** the search for a Food with no brand's own facts has no fetch tool, so no page is opened and only what a search result states is read. The search that can answer with the brand's own facts or a third-party site's has fetching, but its fetch tool still blocks `THIRD_PARTY_NUTRITION_SITES`.
+- **The brand guard holds:** without the `unofficial` mode a third-party site is still never returned as an answer (`toOfficialFacts`). With it, a listed third-party site is always marked unofficial, whatever the model says; the model's own `from` word can only make facts less trusted. A snippet-only answer is always unofficial.
+- **Ranking:** an Unofficial Source ranks below Nutrition Corrections, label photos, brand sources, HPB and USDA whatever its date, so it can never replace one.
+- **Credible or unused:** the facts, as scaled to the Food Entry, must pass `isCredible` against the model's Estimate. A source that fails is stored unshared and used by no one, its contributor included, until a second User's source agrees (then both are shared; each Food Entry still judges a stored source against its own Estimate and amount). Agreement is only among unofficial sources of the same Food, never with a brand's.
+- **Reporting:** `🚩 wrong` and the owner's `/sources` work as for any contributed source (`/sources reported` shows `🌐 unofficial (site)`). A removed source is not stored again.
+- **Cost:** Open Food Facts is free. The unofficial search is capped at 2 searches and no fetching, inside the same Anthropic per-User and global Day budgets; a search the budget can't cover is skipped and the Food stays an Estimate. Known Source brands are never searched.
 
 ### Known Sources (#68)
 

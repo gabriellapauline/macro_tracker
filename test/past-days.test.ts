@@ -17,7 +17,7 @@ describe("logging a Meal for a past Day", () => {
       {
         text: [
           "Logged to yesterday, Thu 3 Dec:",
-          "• Egg (2 large): 12p 0c 10f · 140 kcal (estimate)",
+          "• Egg (2 large): 12p 0c 10f · 140 kcal (⚠️ Estimate: no source found)",
           "",
           "Day total (Thu 3 Dec): 18p 0c 15f · 210 kcal",
         ].join("\n"),

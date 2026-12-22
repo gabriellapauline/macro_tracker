@@ -4,6 +4,8 @@ import type { LabelReading, MealReading, EditReading, ModelPort, OfficialFacts }
 import { reportModelUsage } from "../core/model-usage-report.ts";
 import {
   findOfficialFactsPrompt,
+  findUnofficialFactsPrompt,
+  READ_UNOFFICIAL_NOTES_SYSTEM,
   OfficialFactsAnswer,
   READ_RESEARCH_NOTES_SYSTEM,
   researchNotesPrompt,
@@ -79,10 +81,10 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
      * are Google redirect links, so each is followed to its real URL before the
      * model's URL is checked against them.
      */
-    async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
+    async findOfficialFacts({ name, signal, unofficial }): Promise<OfficialFacts | null> {
       const search = await generate({
         model: searchModel,
-        contents: findOfficialFactsPrompt(name),
+        contents: unofficial ? findUnofficialFactsPrompt(name, unofficial) : findOfficialFactsPrompt(name),
         config: { tools: [{ googleSearch: {} }], abortSignal: signal },
       });
       const text = search.text;
@@ -121,7 +123,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
         model: MODEL,
         contents: researchNotesPrompt(name, notes, searchedPages),
         config: {
-          systemInstruction: READ_RESEARCH_NOTES_SYSTEM,
+          systemInstruction: unofficial ? READ_UNOFFICIAL_NOTES_SYSTEM : READ_RESEARCH_NOTES_SYSTEM,
           responseMimeType: "application/json",
           responseJsonSchema: officialFactsJsonSchema,
           abortSignal: signal,
@@ -131,7 +133,7 @@ export function createGeminiModel(apiKey: string, { searchModel = DEFAULT_SEARCH
       if (!output) return null;
       const answer = OfficialFactsAnswer.parse(JSON.parse(output));
       if (!answer.facts) return null;
-      const facts = toOfficialFacts(answer, searchedUrls);
+      const facts = toOfficialFacts(answer, searchedUrls, unofficial);
       if (!facts) console.warn(`Gemini's URL for ${name} wasn't among its search results`, answer.facts.url, searchedUrls);
       return facts;
     },

@@ -35,8 +35,8 @@ describe("logging a food photo", () => {
       {
         text: [
           "Logged:",
-          "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (estimate, assumed 1 standard hawker plate)",
-          "• Chilli sauce (1 tbsp): 0p 2c 1f · 15 kcal (estimate, assumed 1 tablespoon from the caption)",
+          "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (⚠️ Estimate: no source found, assumed 1 standard hawker plate)",
+          "• Chilli sauce (1 tbsp): 0p 2c 1f · 15 kcal (⚠️ Estimate: no source found, assumed 1 tablespoon from the caption)",
           "",
           "Day total: 30p 82c 21f · 635 kcal",
         ].join("\n"),
@@ -62,7 +62,7 @@ describe("logging a food photo", () => {
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
 
-    expect(replies[0]!.text).toContain("• Kaya toast (2 slices): 6p 40c 12f · 290 kcal (estimate, assumed 2 slices with butter)");
+    expect(replies[0]!.text).toContain("• Kaya toast (2 slices): 6p 40c 12f · 290 kcal (⚠️ Estimate: no source found, assumed 2 slices with butter)");
     expect(replies[0]!.text).toContain("Day total: 6p 40c 12f · 290 kcal");
   });
 
@@ -92,7 +92,7 @@ describe("logging a food photo", () => {
       {
         text: [
           "Logged:",
-          "• Laksa (1 bowl): 20p 60c 30f · 590 kcal (estimate, assumed 1 standard bowl)",
+          "• Laksa (1 bowl): 20p 60c 30f · 590 kcal (⚠️ Estimate: no source found, assumed 1 standard bowl)",
           "",
           "Day total: 20p 60c 30f · 590 kcal",
         ].join("\n"),
@@ -202,7 +202,7 @@ describe("logging a food photo", () => {
 
     const replies = await bot.handle(privateText(111, "egg"), now);
 
-    expect(replies[0]!.text).toContain("• Egg (1 large): 6p 0c 5f · 70 kcal (estimate)\n");
+    expect(replies[0]!.text).toContain("• Egg (1 large): 6p 0c 5f · 70 kcal (⚠️ Estimate: no source found)\n");
   });
 
   it("ignores photos in group chats", async () => {

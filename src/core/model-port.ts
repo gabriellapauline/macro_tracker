@@ -24,8 +24,16 @@ export interface ModelPort {
    * Facts for a Food, per serving as sold. Null when no Official Source turns
    * up. The URL is always one the search returned, never one the model wrote.
    * `signal` aborts the search, e.g. when it takes too long.
+   *
+   * `unofficial` lets one search also answer with a third-party nutrition site
+   * (ADR-0002), marked `unofficial` on the result:
+   * - "fallback": the brand's own facts when found, else a third-party site's
+   *   (a search that may open pages, as without it);
+   * - "only": a third-party site's facts from search snippets alone, with no page
+   *   opened, for a Food that has no brand's own facts to find.
+   * Without it a third-party site is never returned.
    */
-  findOfficialFacts(input: { name: string; signal?: AbortSignal }): Promise<OfficialFacts | null>;
+  findOfficialFacts(input: { name: string; signal?: AbortSignal; unofficial?: "fallback" | "only" }): Promise<OfficialFacts | null>;
   /**
    * Read a photo of a packaging nutrition label into its Nutrition Facts per
    * serving, and the product's name when the packaging shows it. Null when the
@@ -81,7 +89,7 @@ export type EditRequest = {
     name: string;
     quantity: string;
     /** Where its numbers come from. */
-    source: "official" | "label_photo" | "nutrition_correction" | "estimate" | "imported";
+    source: "official" | "unofficial" | "label_photo" | "nutrition_correction" | "estimate" | "imported";
   };
   /** The names of the other Food Entries of its Meal. */
   otherFoodEntries: string[];
@@ -171,4 +179,6 @@ export type OfficialFacts = Macros & {
   /** Calories per serving, or null when the source doesn't give them; then 4/4/9 applies. */
   calories: number | null;
   url: string;
+  /** True for a third-party site's facts (an Unofficial Source, ADR-0002); absent for the brand's own. */
+  unofficial?: boolean;
 };

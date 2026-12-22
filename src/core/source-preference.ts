@@ -5,7 +5,7 @@
  */
 
 /** Where Nutrition Facts come from, most trusted first. */
-export const SOURCE_ORDER = ["correction", "label_photo", "brand", "hpb", "usda"] as const;
+export const SOURCE_ORDER = ["correction", "label_photo", "brand", "hpb", "usda", "unofficial"] as const;
 
 /**
  * - correction: the User's own Nutrition Correction (private to them)
@@ -13,6 +13,7 @@ export const SOURCE_ORDER = ["correction", "label_photo", "brand", "hpb", "usda"
  * - brand: the brand's or restaurant's own published facts
  * - hpb: Singapore's Health Promotion Board database
  * - usda: USDA FoodData Central
+ * - unofficial: a third-party site or crowd-sourced database (ADR-0002); below every other kind whatever the date
  */
 export type SourceKind = (typeof SOURCE_ORDER)[number];
 
@@ -36,6 +37,8 @@ export function preferredSource<T extends Candidate>(candidates: readonly T[]): 
 }
 
 function beats(a: Candidate, b: Candidate): boolean {
+  // Unofficial facts never replace anything else, however new (ADR-0002).
+  if ((a.kind === "unofficial") !== (b.kind === "unofficial")) return b.kind === "unofficial";
   const dayA = Math.floor(a.date.getTime() / DAY_MS);
   const dayB = Math.floor(b.date.getTime() / DAY_MS);
   if (dayA !== dayB) return dayA > dayB;

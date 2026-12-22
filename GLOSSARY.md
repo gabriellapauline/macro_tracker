@@ -43,12 +43,16 @@ Nutrition Facts from the brand's or restaurant's own publication, a photo of the
 A web search result is **shared** with other Users only once it is credible against the Estimate, or a second User's agrees (a label photo is shared at once); until then, or once reported, only the User who added it uses it (docs/security.md).
 _Avoid_: Reference, citation
 
+**Unofficial Source**:
+Nutrition Facts from a third-party site (a calorie counter or nutrition database) or from a crowd-sourced database (Open Food Facts), used when no Official Source covers a Food. It always ranks below every Official Source and Nutrition Correction, and is used only when its Calories are credible against the Estimate; otherwise it is shared like a web search result (docs/security.md). The reply names its site and links it.
+_Avoid_: Third-party source, fallback source
+
 **Known Source**:
 A brand whose own page the owner has registered, with a parser written for that page (no model reads the numbers): The Daily Cut, Guzman y Gomez and Ya Kun. A refresh script reads the pages into a checked-in snapshot, and the bot seeds it at startup as shared Official Sources of the brand's own publication, found before any web search. A Food a Known Source doesn't publish (Ya Kun's food) stays an Estimate.
 _Avoid_: Scraper, catalogue
 
 **Estimate**:
-Macros and Calories that no Official Source backs.
+Macros and Calories that no source of any kind (Official or Unofficial) backs. The last resort, and flagged as such in every reply.
 _Avoid_: Guess, approximation
 
 **Imported**:

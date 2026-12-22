@@ -3,6 +3,8 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { LabelReading, MealReading, EditReading, ModelPort, OfficialFacts } from "../core/model-port.ts";
 import {
   findOfficialFactsPrompt,
+  findUnofficialFactsPrompt,
+  READ_UNOFFICIAL_NOTES_SYSTEM,
   matchSearchedUrl,
   sameSite,
   OfficialFactsAnswer,
@@ -25,6 +27,9 @@ const MAX_SEARCHES_PER_REQUEST = 3;
 
 /** Most pages or PDFs one search request may fetch. */
 const MAX_FETCHES_PER_REQUEST = 2;
+
+/** The snippet-only search for a Food with no brand's own facts (ADR-0002) is the cheap one: fewer searches, no fetching. */
+const MAX_SEARCHES_UNOFFICIAL_ONLY = 2;
 
 /**
  * Most tokens of a fetched web page that reach the model. It doesn't apply to PDFs
@@ -90,8 +95,13 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
      * it opened count as searched ones for the URL check. Fetching has no fee,
      * only the tokens of what it read, which the response reports as input.
      */
-    async findOfficialFacts({ name, signal }): Promise<OfficialFacts | null> {
-      const messages: Anthropic.MessageParam[] = [{ role: "user", content: findOfficialFactsPrompt(name) }];
+    async findOfficialFacts({ name, signal, unofficial }): Promise<OfficialFacts | null> {
+      // "only" is snippet-only: nothing is fetched, so no page is read that could carry a poisoned instruction past the snippet.
+      const maxSearches = unofficial === "only" ? MAX_SEARCHES_UNOFFICIAL_ONLY : MAX_SEARCHES_PER_REQUEST;
+      const maxFetches = unofficial === "only" ? 0 : MAX_FETCHES_PER_REQUEST;
+      const messages: Anthropic.MessageParam[] = [
+        { role: "user", content: unofficial ? findUnofficialFactsPrompt(name, unofficial) : findOfficialFactsPrompt(name) },
+      ];
       /** Searched and fetched pages by URL, numbered in the order the search returned them. */
       const searched = new Map<string, { title?: string; citation: number }>();
       /** The URLs the search itself returned, which a fetched page has to be on the site of. */
@@ -104,8 +114,8 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
         // Asked for before every request, so a search budget used up mid-lookup stops the next one.
         const permit = await beginPaidSearch({
           model: MODEL,
-          maxSearches: MAX_SEARCHES_PER_REQUEST,
-          maxFetches: MAX_FETCHES_PER_REQUEST,
+          maxSearches,
+          maxFetches,
           continuation: turn > 0,
         });
         if (!permit) {
@@ -124,23 +134,28 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
               {
                 type: "web_search_20250305",
                 name: "web_search",
-                max_uses: MAX_SEARCHES_PER_REQUEST,
-                blocked_domains: THIRD_PARTY_NUTRITION_SITES,
+                max_uses: maxSearches,
+                // A search that may answer with a third-party site (ADR-0002) has to be able to see one; fetching never opens one.
+                ...(unofficial ? {} : { blocked_domains: THIRD_PARTY_NUTRITION_SITES }),
               },
               // Opens the brand's own page or PDF when the search snippet has no numbers. Only URLs already in the conversation can be fetched.
-              {
-                type: "web_fetch_20250910",
-                name: "web_fetch",
-                max_uses: MAX_FETCHES_PER_REQUEST,
-                max_content_tokens: MAX_FETCH_CONTENT_TOKENS,
-                blocked_domains: THIRD_PARTY_NUTRITION_SITES,
-              },
+              ...(maxFetches > 0
+                ? [
+                    {
+                      type: "web_fetch_20250910" as const,
+                      name: "web_fetch" as const,
+                      max_uses: maxFetches,
+                      max_content_tokens: MAX_FETCH_CONTENT_TOKENS,
+                      blocked_domains: THIRD_PARTY_NUTRITION_SITES,
+                    },
+                  ]
+                : []),
             ],
           }, { signal });
           reportUsage(response.usage);
         } catch (error) {
           // Cut off by the timeout, the request may have run its searches without a response to say so: count them as run.
-          if (signal?.aborted && !abortedBefore) reportModelUsage({ provider: "anthropic", model: MODEL, webSearches: MAX_SEARCHES_PER_REQUEST });
+          if (signal?.aborted && !abortedBefore) reportModelUsage({ provider: "anthropic", model: MODEL, webSearches: maxSearches });
           throw error;
         } finally {
           await permit.release();
@@ -198,7 +213,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       const parsed = await client.messages.parse({
         model: MODEL,
         max_tokens: 1024,
-        system: READ_RESEARCH_NOTES_SYSTEM,
+        system: unofficial ? READ_UNOFFICIAL_NOTES_SYSTEM : READ_RESEARCH_NOTES_SYSTEM,
         messages: [
           {
             role: "user",
@@ -209,7 +224,7 @@ export function createAnthropicModel(client = new Anthropic()): ModelPort {
       }, { signal });
       reportUsage(parsed.usage);
       if (!parsed.parsed_output) return null;
-      return toOfficialFacts(parsed.parsed_output, searchedUrls);
+      return toOfficialFacts(parsed.parsed_output, searchedUrls, unofficial);
     },
 
     async readLabel({ image, text }): Promise<LabelReading | null> {

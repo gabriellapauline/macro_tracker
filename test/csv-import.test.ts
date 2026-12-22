@@ -310,7 +310,7 @@ describe("CSV import", () => {
     const [logged] = await bot.handle(privateText(1, "chicken rice"), wed);
 
     // Logging the same Food afterwards is still an Estimate from the model, not the imported numbers.
-    expect(logged!.text).toContain("Chicken rice (1 plate): 30p 80c 20f · 620 kcal (estimate)");
+    expect(logged!.text).toContain("Chicken rice (1 plate): 30p 80c 20f · 620 kcal (⚠️ Estimate: no source found)");
   });
 
   it("replacing a Day deletes nothing but its Meals: its Target stays", async () => {
