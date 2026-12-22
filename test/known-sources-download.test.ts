@@ -51,4 +51,9 @@ describe("refresh download", () => {
     await expect(download("https://a.example/x", "a.example", {}, 1000, f)).rejects.toThrow(/not https/);
     expect(seen).toEqual(["https://a.example/x"]);
   });
+
+  it("names the URL when a redirect's Location is malformed", async () => {
+    const f = fakeFetch({ "https://a.example/x": () => redirect("http://[") });
+    await expect(download("https://a.example/x", "a.example", {}, 1000, f)).rejects.toThrow(/https:\/\/a\.example\/x: bad redirect/);
+  });
 });

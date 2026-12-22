@@ -21,7 +21,11 @@ export async function download(url: string, host: string, headers: Record<string
       await response.body?.cancel();
       const location = response.headers.get("location");
       if (!location || hops >= MAX_REDIRECTS) throw new Error(`${current}: bad redirect`);
-      current = new URL(location, current).href;
+      try {
+        current = new URL(location, current).href;
+      } catch {
+        throw new Error(`${current}: bad redirect`);
+      }
       continue;
     }
     if (!response.ok) throw new Error(`${current}: HTTP ${response.status}`);
