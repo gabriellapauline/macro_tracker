@@ -41,8 +41,13 @@ export function modelFromEnv(env: Env = process.env, providers: ModelProviders =
   const fallbackOff = fallbackSetting(env.MODEL_FALLBACK);
   const providerName = setting(env.MODEL_PROVIDER) || "gemini";
   let model = make("MODEL_PROVIDER", providerName);
-  if (providerName === "gemini" && !fallbackOff && env.ANTHROPIC_API_KEY) {
-    model = withFallback(model, make("MODEL_FALLBACK", "anthropic"));
+  if (providerName === "gemini" && !fallbackOff) {
+    if (env.ANTHROPIC_API_KEY?.trim()) {
+      model = withFallback(model, make("MODEL_FALLBACK", "anthropic"));
+      console.log("Gemini calls that fail are retried once on Anthropic (MODEL_FALLBACK=off turns it off)");
+    } else {
+      console.log("No Anthropic fallback for Gemini: set ANTHROPIC_API_KEY to turn it on");
+    }
   }
   const searchProvider = setting(env.SEARCH_PROVIDER);
   if (!searchProvider) return model;

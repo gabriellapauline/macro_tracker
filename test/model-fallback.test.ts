@@ -61,14 +61,19 @@ async function mealFrom(model: ModelPort): Promise<string | undefined> {
 
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
-afterEach(() => warn.mockRestore());
+afterEach(() => {
+  warn.mockRestore();
+  vi.restoreAllMocks();
+});
 
 describe("falling back to Anthropic when Gemini fails", () => {
   it.each([
     ["a 503", apiError(503)],
     ["a 500", apiError(500)],
+    ["a 504", apiError(504)],
     ["a 429", apiError(429)],
     ["a timeout", Object.assign(new Error("timed out"), { name: "TimeoutError" })],
     ["an abort", Object.assign(new Error("aborted"), { name: "AbortError" })],
@@ -88,7 +93,7 @@ describe("falling back to Anthropic when Gemini fails", () => {
   });
 
   it("does not retry a 400, a 404, a schema error or an unknown error", async () => {
-    for (const error of [apiError(400), apiError(404), apiError(403), new z.ZodError([]), new SyntaxError("bad json"), new Error("no text")]) {
+    for (const error of [apiError(400), apiError(404), apiError(403), apiError(501), apiError(505), new z.ZodError([]), new SyntaxError("bad json"), new Error("no text")]) {
       const calls: string[] = [];
       const model = modelFromEnv(ENV, providersOf(failing(error, calls), answering("anthropic", calls)));
       await expect(mealFrom(model)).rejects.toBe(error);

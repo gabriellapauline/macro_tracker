@@ -15,7 +15,8 @@ export function retryableReason(error: unknown): string | null {
   const status = (error as { status?: unknown }).status;
   if (typeof status === "number") {
     if (status === 429) return "Gemini 429 (quota)";
-    if (status >= 500 && status <= 599) return `Gemini ${status}`;
+    // An outage or overload; 501 and 505 are mismatches Anthropic can't fix.
+    if (status === 408 || status === 500 || (status >= 502 && status <= 504)) return `Gemini ${status}`;
     return null;
   }
   if (error.name === "TimeoutError" || error.name === "AbortError") return "Gemini timed out";
