@@ -412,3 +412,15 @@ describe("review fixes, round 4", () => {
     expect((await bot.handle(privateText(ALICE, "rice"), NOW))[0]!.text).toContain("🌐 fatsecret.com.sg");
   });
 });
+
+describe("review fixes, round 5", () => {
+  it("never backs a generic Food with a brand's product that shares its name", async () => {
+    const laksa = { ...chickenRice, name: "laksa" };
+    const { bot, db, search } = await setup({ cup: [{ ...cereal, name: "Maggi Laksa" }], plain: [laksa] }, { search: { "Maggi Laksa": null, laksa: null }, off: { "Maggi Laksa": off({ brand: "Maggi", product: "Laksa" }) } });
+    await bot.handle(privateText(ALICE, "cup"), NOW);
+    expect((await stored(db)).length).toBe(1);
+    const [reply] = await bot.handle(privateText(BOB, "plain"), NOW);
+    expect(reply!.text).toContain("⚠️ Estimate: no source found");
+    expect(search.modes).toContainEqual({ name: "laksa", unofficial: "only" });
+  });
+});

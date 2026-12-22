@@ -55,7 +55,9 @@ export async function resolveFoodEntries(
   /** Looks up what is stored for one Food, and returns the search that should follow, if any. */
   const plan = async (key: string, estimate: FoodEntryEstimate): Promise<(() => Promise<void>) | null> => {
     const name = estimate.name;
-    const stored = await lookUp(db, name, deps.userId, isBrandFood(estimate));
+    const found = await lookUp(db, name, deps.userId, isBrandFood(estimate));
+    // A generic Food is never backed by a brand's product that merely shares its name ("Maggi Laksa" for "laksa").
+    const stored = found && !isBrandFood(estimate) && found.foodName !== found.product ? null : found;
     sources.set(key, stored);
     // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
     // A Known Source brand is never searched: its page is already in the store (the registry holds all of it), a
@@ -64,8 +66,8 @@ export async function resolveFoodEntries(
     // An unofficial per 100 g source (Open Food Facts) doesn't start a paid search either: its answer would not scale any better.
     if (stored && !(stored.basis === "per_100" && stored.kind !== "unofficial" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null))) return null;
     return async () => {
-      const found = await findSource(deps, estimate);
-      if (found) sources.set(key, found);
+      const result = await findSource(deps, estimate);
+      if (result) sources.set(key, result);
     };
   };
 
