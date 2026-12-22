@@ -96,7 +96,7 @@ describe("Official Sources from web search", () => {
     const replies = await bot.handle(privateText(111, "something else"), now);
 
     expect(search.searches).toEqual(["McDonald's Big Mac", name]);
-    expect(replies[0]!.text).toContain(`• ${name} (1 set): 20p 40c 20f · 500 kcal (estimate)`);
+    expect(replies[0]!.text).toContain(`• ${name} (1 set): 20p 40c 20f · 500 kcal (⚠️ Estimate: no source found)`);
   });
 
   it.each([
@@ -118,7 +118,7 @@ describe("Official Sources from web search", () => {
     const replies = await bot.handle(privateText(111, "second"), now);
 
     expect(search.searches).toEqual([stored, other]);
-    expect(replies[0]!.text).toContain(`• ${other} (1 cup): 20p 40c 20f · 500 kcal (estimate)`);
+    expect(replies[0]!.text).toContain(`• ${other} (1 cup): 20p 40c 20f · 500 kcal (⚠️ Estimate: no source found)`);
   });
 
   it("doesn't apply a search result for a different Food, but keeps it as that Food's Official Source", async () => {
@@ -132,7 +132,7 @@ describe("Official Sources from web search", () => {
     const meal = await bot.handle(privateText(111, "a big mac meal"), now);
     const burger = await bot.handle(privateText(222, "a big mac"), now);
 
-    expect(meal[0]!.text).toContain("• McDonald's Big Mac Meal (1 meal): 20p 40c 20f · 500 kcal (estimate)");
+    expect(meal[0]!.text).toContain("• McDonald's Big Mac Meal (1 meal): 20p 40c 20f · 500 kcal (⚠️ Estimate: no source found)");
     expect(search.searches).toEqual(["McDonald's Big Mac Meal"]);
     expect(burger[0]!.text).toContain(`• McDonald's Big Mac (1 burger): 26p 45c 28f · 563 kcal (source: ${BIG_MAC_URL})`);
   });
@@ -204,7 +204,7 @@ describe("Official Sources from web search", () => {
     const replies = await bot.handle(privateText(111, "a coke"), now);
 
     expect(search.searches).toEqual(["Coca-Cola Zero Sugar", "Coca-Cola"]);
-    expect(replies[0]!.text).toContain("• Coca-Cola (1 can): 0p 35c 0f · 140 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Coca-Cola (1 can): 0p 35c 0f · 140 kcal (⚠️ Estimate: no source found)");
   });
 
   it("searches for at most 3 Foods per Meal, logging the rest as Estimates", async () => {
@@ -218,7 +218,7 @@ describe("Official Sources from web search", () => {
     const replies = await bot.handle(privateText(111, "four bars"), now);
 
     expect(search.searches).toHaveLength(3);
-    expect(replies[0]!.text).toContain("• Brand D Bar (1 bar): 20p 40c 20f · 500 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Brand D Bar (1 bar): 20p 40c 20f · 500 kcal (⚠️ Estimate: no source found)");
   });
 
   it("never stores an Estimate: with no Official Source found, the next User's Meal searches again", async () => {
@@ -238,11 +238,11 @@ describe("Official Sources from web search", () => {
     const first = await bot.handle(privateText(111, "a curry puff"), now);
     await bot.handle(privateText(222, "a curry puff"), now);
 
-    expect(first[0]!.text).toContain("• Ah Seng Curry Puff (1 piece): 5p 30c 15f · 280 kcal (estimate)");
+    expect(first[0]!.text).toContain("• Ah Seng Curry Puff (1 piece): 5p 30c 15f · 280 kcal (⚠️ Estimate: no source found)");
     expect(search.searches).toEqual(["Ah Seng Curry Puff", "Ah Seng Curry Puff"]);
   });
 
-  it("doesn't search for generic Foods", async () => {
+  it("doesn't look for a brand's own facts for generic Foods, only a snippet-only unofficial search", async () => {
     const search = fakeOfficialFacts({});
     const bot = await createTestBot(
       { "an apple": [{ name: "Apple", quantity: "1 medium", protein: 0, carbohydrate: 25, fat: 0, calories: 95, kind: "generic" }] },
@@ -252,7 +252,8 @@ describe("Official Sources from web search", () => {
     const replies = await bot.handle(privateText(111, "an apple"), now);
 
     expect(search.searches).toEqual([]);
-    expect(replies[0]!.text).toContain("• Apple (1 medium): 0p 25c 0f · 95 kcal (estimate)");
+    expect(search.modes).toEqual([{ name: "Apple", unofficial: "only" }]);
+    expect(replies[0]!.text).toContain("• Apple (1 medium): 0p 25c 0f · 95 kcal (⚠️ Estimate: no source found)");
   });
 
   it("takes Calories from the Official Source, not from the Macros", async () => {
@@ -307,7 +308,7 @@ describe("Official Sources from web search", () => {
       { "a big mac": [bigMac("McDonald's Big Mac")] },
       {
         officialFacts: {
-          searches: [],
+          searches: [], modes: [],
           find: async () => {
             throw new Error("search is down");
           },
@@ -317,7 +318,7 @@ describe("Official Sources from web search", () => {
 
     const replies = await bot.handle(privateText(111, "a big mac"), now);
 
-    expect(replies[0]!.text).toContain("• McDonald's Big Mac (1 burger): 20p 40c 20f · 500 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• McDonald's Big Mac (1 burger): 20p 40c 20f · 500 kcal (⚠️ Estimate: no source found)");
   });
 
   it("ignores an Official Source with impossible Nutrition Facts, and doesn't store it", async () => {
@@ -327,7 +328,7 @@ describe("Official Sources from web search", () => {
     const first = await bot.handle(privateText(111, "a big mac"), now);
     await bot.handle(privateText(222, "a big mac"), now);
 
-    expect(first[0]!.text).toContain("(estimate)");
+    expect(first[0]!.text).toContain("(⚠️ Estimate: no source found)");
     expect(search.searches).toHaveLength(2);
   });
 });
@@ -378,7 +379,7 @@ describe("Official Sources alongside other flows", () => {
     const replies = await bot.handle(privateText(111, "a big mac"), now);
 
     expect(search.searches).toEqual([]);
-    expect(replies[0]!.text).toContain("• McDonald's Big Mac (1 burger): 20p 40c 20f · 500 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• McDonald's Big Mac (1 burger): 20p 40c 20f · 500 kcal (⚠️ Estimate: no source found)");
   });
 });
 

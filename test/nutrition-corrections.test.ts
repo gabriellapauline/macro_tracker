@@ -93,7 +93,7 @@ describe("a typed Nutrition Correction", () => {
 
     expect(again[0]!.text).toContain("• Quest bar (1 bar): 30p 22c 8f · 280 kcal (your Nutrition Correction, Fri 4 Dec)");
     expect(two[0]!.text).toContain("• Quest bar (2 bars): 60p 44c 16f · 560 kcal (your Nutrition Correction");
-    expect(other[0]!.text).toContain("• Quest bar (1 bar): 10p 22c 8f · 200 kcal (estimate");
+    expect(other[0]!.text).toContain("• Quest bar (1 bar): 10p 22c 8f · 200 kcal (⚠️ Estimate: no source found");
   });
 
   it("is replaced by the User's newer Nutrition Correction for the same Food", async () => {
@@ -124,7 +124,7 @@ describe("a typed Nutrition Correction", () => {
     const next = await bot.handle(privateText(111, "a quest bar"), DAY5);
 
     expect(replies[0]!.text).toContain("left Quest bar as it was");
-    expect(next[0]!.text).toContain("(estimate");
+    expect(next[0]!.text).toContain("(⚠️ Estimate: no source found");
   });
 });
 
@@ -174,7 +174,7 @@ describe("a reply that could be either kind of correction", () => {
 
     expect(replies[0]!.text).toContain("30 g");
     expect(replies[0]!.text).toContain("Day total: 5p 11c 4f · 100 kcal");
-    expect(later[0]!.text).toContain("(estimate");
+    expect(later[0]!.text).toContain("(⚠️ Estimate: no source found");
   });
 
   it("accepts the answer typed, too", async () => {
@@ -301,7 +301,7 @@ describe("a label photo sent as a correction", () => {
     expect(replies[0]!.text).toContain("Quest bar");
     expect(replies[0]!.text).toContain("Day total: 21p 22c 8f · 200 kcal");
     expect(replies[0]!.text).not.toContain("Official Source");
-    expect(other[0]!.text).toContain("(estimate");
+    expect(other[0]!.text).toContain("(⚠️ Estimate: no source found");
   });
 
   it("is an ordinary label photo when no Edit is waiting", async () => {
@@ -421,7 +421,7 @@ describe("review fixes", () => {
     const next = await b.handle(privateText(111, "a quest bar"), DAY5);
 
     expect(replies[0]!.text).toContain("left Quest bar as it was");
-    expect(next[0]!.text).toContain("(estimate");
+    expect(next[0]!.text).toContain("(⚠️ Estimate: no source found");
   });
 
   it("scales a label by the weight of the Food Entry it fixes", async () => {

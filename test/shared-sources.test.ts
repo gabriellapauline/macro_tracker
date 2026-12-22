@@ -56,6 +56,7 @@ function searchAnswering(...answers: (OfficialFacts | null)[]): FakeOfficialFact
   const searches: string[] = [];
   return {
     searches,
+    modes: [],
     async find({ name }) {
       searches.push(name);
       return answers[Math.min(searches.length, answers.length) - 1]!;
@@ -113,7 +114,7 @@ describe("a web search result", () => {
 
     expect(own.text).toContain("50 kcal (source: https://www.mcdonalds.com.sg/nutrition/big-mac · 🔒 only you, until confirmed)");
     expect(search.searches).toEqual(["McDonald's Big Mac", "McDonald's Big Mac"]);
-    expect(other.text).toContain("563 kcal (estimate)");
+    expect(other.text).toContain("563 kcal (⚠️ Estimate: no source found)");
   });
 
   it("becomes shared when a second User's search agrees", async () => {
@@ -166,7 +167,7 @@ describe("reporting a shared source", () => {
     const alice = await logBigMac(bot, ALICE, hoursLater(4));
 
     expect(reported[0]!.text).toContain("🚩 Thanks, reported");
-    expect(carol.text).toContain("(estimate)");
+    expect(carol.text).toContain("(⚠️ Estimate: no source found)");
     expect(alice.text).toContain("563 kcal (🏷️ label photo");
     expect(alice.text).toContain("🔒 only you, until the owner reviews it");
   });
@@ -198,8 +199,8 @@ describe("reporting a shared source", () => {
     const [removed] = await bot.handle(privateText(OWNER, "/sources remove 1"), hoursLater(3));
 
     expect(removed!.text).toContain("🗑️ Removed #1");
-    expect((await logBigMac(bot, ALICE, hoursLater(4))).text).toContain("(estimate)");
-    expect((await logBigMac(bot, CAROL, hoursLater(5))).text).toContain("(estimate)");
+    expect((await logBigMac(bot, ALICE, hoursLater(4))).text).toContain("(⚠️ Estimate: no source found)");
+    expect((await logBigMac(bot, CAROL, hoursLater(5))).text).toContain("(⚠️ Estimate: no source found)");
     const { rows } = await db.query(`SELECT 1 FROM food_entries WHERE official_source_id = 1`);
     expect(rows.length).toBeGreaterThan(0);
   });
@@ -214,8 +215,8 @@ describe("reporting a shared source", () => {
     const bobs = await logBigMac(bot, BOB, hoursLater(3));
     const carols = await logBigMac(bot, CAROL, hoursLater(4));
 
-    expect(bobs.text).toContain("(estimate)");
-    expect(carols.text).toContain("(estimate)");
+    expect(bobs.text).toContain("(⚠️ Estimate: no source found)");
+    expect(carols.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it("holds back the sources that were confirmed by agreeing with a reported one", async () => {
@@ -225,7 +226,7 @@ describe("reporting a shared source", () => {
 
     await bot.handle(buttonTap(BOB, reportTap(bobs!)), hoursLater(2));
 
-    expect((await logBigMac(bot, CAROL, hoursLater(3))).text).toContain("(estimate)");
+    expect((await logBigMac(bot, CAROL, hoursLater(3))).text).toContain("(⚠️ Estimate: no source found)");
     const [list] = await bot.handle(privateText(OWNER, "/sources reported"), hoursLater(4));
     expect(list!.text).toContain("🚩 2 reported:");
   });

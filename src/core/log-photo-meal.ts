@@ -1,3 +1,4 @@
+import type { PackagedFoodPort } from "./packaged-food-port.ts";
 import type { Db } from "../db/db.ts";
 import type { Reply } from "./bot.ts";
 import type { GovernmentDatabasePort } from "./government-database-port.ts";
@@ -34,7 +35,7 @@ export function createPhotoMealLogger() {
   const albumsSeen = new Map<string, number>();
 
   return async function logPhotoMeal(
-    deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort },
+    deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort; packagedFoods?: PackagedFoodPort },
     photo: PhotoMeal,
   ): Promise<Reply[]> {
     const caption = photo.caption?.trim() ?? "";

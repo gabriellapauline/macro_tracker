@@ -68,7 +68,7 @@ describe("invite-only access", () => {
     const replies = await bot.handle(privateText(OWNER, "egg"), NOW);
 
     expect(replies[0]!.text).toContain("Logged:");
-    expect(modelCalls).toHaveLength(1);
+    expect(modelCalls.filter((c) => c.method !== "findOfficialFacts")).toHaveLength(1);
   });
 
   it("ignores group chats", async () => {
@@ -139,7 +139,7 @@ describe("joining with a code", () => {
 
     expect(joined[0]!.text).toContain("You're in");
     expect(meal[0]!.text).toContain("Logged:");
-    expect(modelCalls).toHaveLength(1);
+    expect(modelCalls.filter((c) => c.method !== "findOfficialFacts")).toHaveLength(1);
   });
 
   it("just the code works too, in any case", async () => {
@@ -294,7 +294,7 @@ describe("the global daily model-call cap", () => {
     const { bot, modelCalls } = await createRecordingTestBot({ egg }, { modelCallsPerDayTotal: 1 });
     await bot.handle(privateText(STRANGER, "egg"), NOW);
     await bot.handle(privateText(STRANGER, "egg"), NOW);
-    expect(modelCalls).toHaveLength(1);
+    expect(modelCalls.filter((c) => c.method !== "findOfficialFacts")).toHaveLength(1);
   });
 
   it("doesn't touch the cap for messages that make no model call", async () => {

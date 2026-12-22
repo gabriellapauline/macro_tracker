@@ -37,7 +37,7 @@ describe("adding a forgotten Food in an Edit", () => {
 
     const [reply] = await edit(s, 0, "also had a coke");
 
-    expect(reply!.text).toBe(["➕ Coke · 0p 35c 0f · 140 kcal · estimate", "", "Day total: 30p 115c 20f · 742 kcal"].join("\n"));
+    expect(reply!.text).toBe(["➕ Coke · 0p 35c 0f · 140 kcal · ⚠️ Estimate: no source found", "", "Day total: 30p 115c 20f · 742 kcal"].join("\n"));
     const [today] = await s.bot.handle(privateText(111, "/today"), later(3));
     expect(today!.text).toContain("Coke");
   });
@@ -62,8 +62,8 @@ describe("adding a forgotten Food in an Edit", () => {
 
     expect(reply!.text).toBe(
       [
-        "➕ Coke · 0p 35c 0f · 140 kcal · estimate",
-        "➕ Egg · 12p 1c 10f · 140 kcal · estimate",
+        "➕ Coke · 0p 35c 0f · 140 kcal · ⚠️ Estimate: no source found",
+        "➕ Egg · 12p 1c 10f · 140 kcal · ⚠️ Estimate: no source found",
         "",
         "Day total: 42p 116c 30f · 882 kcal",
       ].join("\n"),

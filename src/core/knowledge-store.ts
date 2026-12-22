@@ -45,6 +45,8 @@ export type OfficialSource = Macros & {
   shared: boolean;
   /** The owner's review: 'reported' sources wait for it; 'removed' ones are used by no one. */
   review: "none" | "reported" | "kept" | "removed";
+  /** The site an unofficial source came from, e.g. "fatsecret.com"; null for every other kind. */
+  site: string | null;
 };
 
 export type StoredKind = Exclude<SourceKind, "correction">;
@@ -74,9 +76,10 @@ type Row = {
   contributed_by: string | null;
   shared: boolean;
   review: OfficialSource["review"];
+  site: string | null;
 };
 
-const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at, entry_name, near_match, portion_grams, portion_label, contributed_by, shared, review`;
+const COLUMNS = `id, kind, food_name, product, serving, basis, serving_size, serving_unit, protein, carbohydrate, fat, calories, url, retrieved_at, entry_name, near_match, portion_grams, portion_label, contributed_by, shared, review, site`;
 
 /**
  * The stored Official Source for the Food called `name`,
@@ -107,7 +110,9 @@ export async function findOfficialSource(
     subName?: boolean;
   } = {},
 ): Promise<OfficialSource | null> {
-  const visible = `s.review <> 'removed' AND (s.shared OR s.contributed_by = $5::bigint)`;
+  // An unofficial source that failed the credibility check waits, unused by anyone, for a second User's source to
+  // agree (ADR-0002); once reported, its contributor keeps using it like any other source.
+  const visible = `s.review <> 'removed' AND (s.shared OR (s.contributed_by = $5::bigint AND (s.kind <> 'unofficial' OR s.review <> 'none')))`;
   const matches = await matchingSources(db, name, kinds, visible, viewer ?? null);
   // Among the names that are this Food, the preferred source wins: the newest, then by kind (ADR-0001).
   const exact = newestOf(matches);
@@ -243,6 +248,8 @@ async function rowsSimilarTo(db: Queryable, words: string[], kinds: readonly Sto
 function isSameName(name: string, row: Row): boolean {
   if (row.kind === "brand" || row.kind === "label_photo") return isSameFood(name, { fullName: row.food_name, product: row.product });
   const key = (text: string) => nameWords(text).map(singular).join(" ");
+  // An unofficial source is stored under the name looked up, or a brand's full name: its name or the one without the brand.
+  if (row.kind === "unofficial") return key(name) === key(row.food_name) || key(name) === key(row.product);
   return key(name) === key(row.food_name);
 }
 
@@ -258,16 +265,16 @@ export async function saveOfficialSource(
    * `kind` is "brand" unless given: a label photo is stored as "label_photo", a government database's
    * facts as "hpb" or "usda". `basis` is "serving" and `servingSize` null unless given.
    */
-  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion" | "contributedBy" | "shared" | "review"> &
-    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion" | "contributedBy" | "shared">>,
+  source: Omit<OfficialSource, "id" | "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion" | "contributedBy" | "shared" | "review" | "site"> &
+    Partial<Pick<OfficialSource, "kind" | "basis" | "servingSize" | "entryName" | "nearMatch" | "portion" | "contributedBy" | "shared" | "site">>,
 ): Promise<OfficialSource | null> {
   const nameKey = nameWords(source.foodName).join(" ");
   if (nameKey === "") return null;
   const { rows } = await db.query<Row>(
     `INSERT INTO official_sources
        (kind, food_name, product, name_key, product_key, serving, protein, carbohydrate, fat, calories, url, retrieved_at,
-        basis, serving_size, serving_unit, entry_name, near_match, portion_grams, portion_label, contributed_by, shared)
-     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+        basis, serving_size, serving_unit, entry_name, near_match, portion_grams, portion_label, contributed_by, shared, site)
+     VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
      RETURNING ${COLUMNS}`,
     [
       source.foodName,
@@ -291,6 +298,7 @@ export async function saveOfficialSource(
       source.portion?.label ?? null,
       source.contributedBy ?? null,
       source.shared ?? true,
+      source.site ?? null,
     ],
   );
   return fromRow(rows[0]!);
@@ -317,5 +325,6 @@ function fromRow(row: Row): OfficialSource {
     contributedBy: row.contributed_by === null ? null : Number(row.contributed_by),
     shared: row.shared,
     review: row.review,
+    site: row.site,
   };
 }

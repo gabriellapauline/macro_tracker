@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { onTestFinished } from "vitest";
 import { createBotCore, type Incoming, type LocationShare } from "../src/core/bot.ts";
+import type { PackagedFoodFacts, PackagedFoodPort } from "../src/core/packaged-food-port.ts";
 import type { GovernmentDatabasePort, GovernmentFacts } from "../src/core/government-database-port.ts";
 import type {
   EditChange,
@@ -82,19 +83,45 @@ export function scriptedModel(
 
 export type FakeOfficialFacts = {
   find: ModelPort["findOfficialFacts"];
-  /** Every name the bot searched for, in order. */
+  /** Every name the bot searched for, in order, except an unscripted snippet-only unofficial search (see `modes`). */
   searches: string[];
+  /** Every search, scripted or not, with the unofficial mode each asked for with the unofficial mode each asked for (undefined: official only). */
+  modes: { name: string; unofficial?: "fallback" | "only" }[];
 };
 
 /** A fake web search for Official Sources, answering from a script keyed by Food name and recording each search. */
 export function fakeOfficialFacts(script: Record<string, OfficialFacts | null>): FakeOfficialFacts {
   const searches: string[] = [];
+  const modes: FakeOfficialFacts["modes"] = [];
   return {
     searches,
-    async find({ name }) {
+    modes,
+    async find({ name, unofficial }) {
+      modes.push({ name, unofficial });
+      // A snippet-only unofficial search of a Food nobody scripted (a generic Food of an unrelated test) finds nothing.
+      if (!(name in script) && unofficial === "only") return null;
       searches.push(name);
       if (!(name in script)) throw new Error(`No scripted Official Source search for: ${name}`);
       return script[name]!;
+    },
+  };
+}
+
+export type FakePackagedFoods = PackagedFoodPort & {
+  /** Every name the bot looked up, in order. */
+  lookups: string[];
+};
+
+/** A fake Open Food Facts port answering from a script keyed by Food name; a name without a script has no match, an `Error` fails the lookup. */
+export function fakePackagedFoods(script: Record<string, PackagedFoodFacts | Error | null>): FakePackagedFoods {
+  const lookups: string[] = [];
+  return {
+    lookups,
+    async lookUp({ name }) {
+      lookups.push(name);
+      const answer = script[name] ?? null;
+      if (answer instanceof Error) throw answer;
+      return answer;
     },
   };
 }
@@ -133,14 +160,15 @@ export function testDatabase() {
  */
 export async function createTestBot(
   script: Script,
-  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts; governmentDatabase?: GovernmentDatabasePort },
+  modelOrSearch?: ModelPort | { officialFacts?: FakeOfficialFacts; governmentDatabase?: GovernmentDatabasePort; packagedFoods?: PackagedFoodPort },
 ) {
   const model =
     modelOrSearch && "splitMeal" in modelOrSearch
       ? modelOrSearch
       : scriptedModel(script, {}, modelOrSearch?.officialFacts);
   const governmentDatabase = modelOrSearch && !("splitMeal" in modelOrSearch) ? modelOrSearch.governmentDatabase : undefined;
-  return (await createRecordingTestBot(script, { model, governmentDatabase })).bot;
+  const packagedFoods = modelOrSearch && !("splitMeal" in modelOrSearch) ? modelOrSearch.packagedFoods : undefined;
+  return (await createRecordingTestBot(script, { model, governmentDatabase, packagedFoods })).bot;
 }
 
 /**
@@ -162,6 +190,7 @@ export async function createRecordingTestBot(
     /** Makes every message to the owner fail, as when Telegram is down. */
     failOwnerNotices?: boolean;
     governmentDatabase?: GovernmentDatabasePort;
+    packagedFoods?: PackagedFoodPort;
   } = {},
 ) {
   const db = testDatabase();
@@ -185,6 +214,7 @@ export async function createRecordingTestBot(
         ownerNotices.push(text);
       },
       governmentDatabase: options.governmentDatabase,
+      packagedFoods: options.packagedFoods,
     }), modelCalls, ownerNotices, db };
 }
 

@@ -33,7 +33,7 @@ describe("every Edit is read by the model first", () => {
     const replies = await reply("half");
 
     expect(replies[0]!.text).toContain("Updated the portion of Chicken rice to 0.4 plate: 12p 32c 8f · 240 kcal");
-    expect(modelCalls.map((c) => c.method)).toEqual(["splitMeal", "readEdit"]);
+    expect(modelCalls.map((c) => c.method).filter((m) => m !== "findOfficialFacts")).toEqual(["splitMeal", "readEdit"]);
   });
 
   it("gives the model the tapped Food Entry, its Meal, and both Days", async () => {

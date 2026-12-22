@@ -48,3 +48,25 @@ describe("preferring one source of Nutrition Facts", () => {
     expect(preferredSource([early, late])).toBe(late);
   });
 });
+
+describe("unofficial sources rank last", () => {
+  it("ranks unofficial below every other kind of the same age", () => {
+    const order: SourceKind[] = ["correction", "label_photo", "brand", "hpb", "usda", "unofficial"];
+    for (let i = 0; i < order.length - 1; i++) {
+      const rest = order.slice(i);
+      expect(preferredSource([...rest].reverse().map((kind) => from(kind, at(4))))!.kind).toBe(order[i]);
+    }
+  });
+
+  it("never lets a newer unofficial source beat an older Official Source or correction", () => {
+    for (const kind of ["correction", "label_photo", "brand", "hpb", "usda"] as const) {
+      const older = from(kind, at(1));
+      expect(preferredSource([from("unofficial", at(9)), older])).toBe(older);
+    }
+  });
+
+  it("still prefers the newest among unofficial sources", () => {
+    const newer = from("unofficial", at(9));
+    expect(preferredSource([from("unofficial", at(1)), newer])).toBe(newer);
+  });
+});

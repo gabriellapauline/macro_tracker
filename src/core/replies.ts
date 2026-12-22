@@ -1,3 +1,4 @@
+import { siteName } from "./unofficial-sources.ts";
 import { DEFAULT_TIME_ZONE, dayOf } from "./days.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { Macros, Nutrition } from "./nutrition.ts";
@@ -79,11 +80,22 @@ export function foodEntryAdded(entry: FoodEntry, timeZone = DEFAULT_TIME_ZONE): 
   return `➕ ${entry.name} · ${formatNutrition(entry)} · ${provenance(entry, timeZone)}${entry.assumption ? ` · ${entry.assumption}` : ""}`;
 }
 
+/** What an Estimate is called wherever a number's origin is shown. */
+const ESTIMATE_LABEL = "⚠️ Estimate: no source found";
+
+/** "🌐 fatsecret.com (unofficial) · https://…" for a third-party site's facts: the site, and the link to check it. */
+function unofficialLabel(url: string | null): string {
+  const link = safeUrl(url);
+  const site = siteName(link);
+  return link && site ? `🌐 ${site} (unofficial) · ${link}` : "🌐 unofficial source (link not shown)";
+}
+
 /** Links the Official Source backing a Food Entry, cites its label photo and date, or marks it as an Estimate. */
 function provenance(entry: FoodEntry, timeZone: string): string {
   const photo = labelPhotoCitation(entry, timeZone) ?? correctionCitation(entry, timeZone);
   if (photo) return photo;
-  if (!entry.officialSource) return "estimate";
+  if (!entry.officialSource) return ESTIMATE_LABEL;
+  if (entry.officialSource.kind === "unofficial") return `${unofficialLabel(entry.officialSource.url)}${onlyYouNote(entry)}`;
   // Only https links are shown; an older source with any other kind of link keeps its place but not its link.
   const link = safeUrl(entry.officialSource.url);
   return `${link ? `source: ${link}` : "source: Official Source (link not shown)"}${onlyYouNote(entry)}`;
@@ -357,7 +369,8 @@ function answerSource(entry: FoodEntry, timeZone: string): string {
   if (photo) return `📎 Source: ${photo}`;
   const correction = correctionCitation(entry, timeZone);
   if (correction) return `📎 Source: ${correction}`;
-  if (!entry.officialSource) return "🤔 Estimate, no Official Source found";
+  if (!entry.officialSource) return `📎 Source: ${ESTIMATE_LABEL}`;
+  if (entry.officialSource.kind === "unofficial") return `📎 Source: ${unofficialLabel(entry.officialSource.url)}${onlyYouNote(entry)}`;
   const link = safeUrl(entry.officialSource.url);
   return `${link ? `📎 Source: ${link}` : "📎 Source: Official Source (link not shown)"}${onlyYouNote(entry)}`;
 }

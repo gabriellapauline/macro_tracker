@@ -34,7 +34,7 @@ describe("nutrition questions", () => {
         "🍞 Carbs: 2 g",
         "🧈 Fat: 5 g",
         "🔥 Calories: 76 kcal",
-        "🤔 Estimate, no Official Source found",
+        "📎 Source: ⚠️ Estimate: no source found",
         "",
         "📝 Nothing logged. Ate it? Tap below.",
       ].join("\n"),
@@ -49,7 +49,7 @@ describe("nutrition questions", () => {
 
     await bot.handle(privateText(111, "protein in tofu?"), now);
 
-    expect(modelCalls.map((call) => call.method)).toEqual(["splitMeal"]);
+    expect(modelCalls.map((call) => call.method).filter((m) => m !== "findOfficialFacts")).toEqual(["splitMeal"]);
   });
 
   it("cites the Official Source when there is one", async () => {
@@ -84,7 +84,7 @@ describe("nutrition questions", () => {
     const again = await bot.handle(buttonTap(111, logThis), now);
 
     expect(logged[0]!.text).toBe(
-      ["Logged:", "• Tofu (100 g): 8p 2c 5f · 76 kcal (estimate)", "", "Day total: 8p 2c 5f · 76 kcal"].join("\n"),
+      ["Logged:", "• Tofu (100 g): 8p 2c 5f · 76 kcal (⚠️ Estimate: no source found)", "", "Day total: 8p 2c 5f · 76 kcal"].join("\n"),
     );
     expect(logged[0]!.buttons).toHaveLength(1); // an Edit button
     expect(again).toEqual([{ text: "✅ Already logged, so nothing changed." }]);

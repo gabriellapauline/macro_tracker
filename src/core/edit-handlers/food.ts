@@ -32,7 +32,7 @@ export const foodHandler: Handler<{ kind: "food"; foods: FoodEntryEstimate[] }> 
     // Assumptions are only asked for on photos: this is text.
     const estimates = foods.map((food) => ({ ...food, assumption: null, ...(foods.length === 1 ? { quantity: entry.quantity } : {}) }));
     const resolved = await resolveFoodEntries(
-      { db: ctx.db, model: ctx.model, governmentDatabase: ctx.governmentDatabase, userId: ctx.userId },
+      { db: ctx.db, model: ctx.model, governmentDatabase: ctx.governmentDatabase, packagedFoods: ctx.packagedFoods, userId: ctx.userId },
       estimates,
     );
     const [first, ...rest] = resolved;

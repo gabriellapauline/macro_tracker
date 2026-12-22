@@ -150,7 +150,7 @@ describe("label photos", () => {
     // Not shared: another User's bar is still looked up and left an Estimate.
     const other = await bot.handle(privateText(222, "mystery bar"), now);
     expect(search.searches).toEqual(["Mystery Bar"]);
-    expect(other[0]!.text).toContain("(estimate)");
+    expect(other[0]!.text).toContain("(⚠️ Estimate: no source found)");
   });
 
   it("also takes a typed refusal to name the product", async () => {
@@ -252,7 +252,7 @@ describe("label photos", () => {
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
 
-    expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (⚠️ Estimate: no source found)");
   });
 
   it("still logs a food photo when reading it as a label fails", async () => {
@@ -264,7 +264,7 @@ describe("label photos", () => {
 
     const replies = await bot.handle(privatePhoto(111, photo), now);
 
-    expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (estimate)");
+    expect(replies[0]!.text).toContain("• Egg (1): 6p 0c 5f · 70 kcal (⚠️ Estimate: no source found)");
   });
 
   it("drops a label waiting for a name when the User sends another photo", async () => {
@@ -361,7 +361,7 @@ describe("label photos", () => {
 
       const replies = await bot.handle(privateText(222, "2 oat crunch bars"), now);
 
-      expect(replies[0]!.text).toContain("• Oat Crunch Bar (2 bars): 10p 10c 10f · 100 kcal (estimate, 🏷️ label has no serving size, so I couldn't scale it)");
+      expect(replies[0]!.text).toContain("• Oat Crunch Bar (2 bars): 10p 10c 10f · 100 kcal (⚠️ Estimate: no source found, 🏷️ label has no serving size, so I couldn't scale it)");
     });
 
     it("doesn't divide a weight in grams by a serving size in ml, and counts servings instead", async () => {

@@ -166,7 +166,7 @@ describe("/revoke", () => {
     expect(revoked.text).toContain("Revoked");
     expect(first).toEqual([{ text: INVITE_ONLY }]);
     expect(second).toEqual([]);
-    expect(modelCalls).toHaveLength(1);
+    expect(modelCalls.filter((c) => c.method !== "findOfficialFacts")).toHaveLength(1);
     expect(ownerNotices).toEqual([]);
     expect((await db.query("SELECT 1 FROM meals WHERE user_id = $1", [FRIEND])).rows).toHaveLength(1);
 

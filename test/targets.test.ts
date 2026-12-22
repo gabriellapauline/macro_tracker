@@ -218,7 +218,7 @@ describe("the Budget in Meal replies", () => {
     expect(replies[0]!.text).toBe(
       [
         "Logged:",
-        "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (estimate)",
+        "• Chicken rice (1 plate): 30p 80c 20f · 620 kcal (⚠️ Estimate: no source found)",
         "",
         "Day total: 30p 80c 20f · 620 kcal",
         "Budget: 130p 170c 50f · 1650 kcal",

@@ -109,7 +109,7 @@ describe("a Preparation Correction", () => {
 
     const [again] = await bot.handle(privateText(111, "chicken rice"), later(3));
 
-    expect(again!.text).toContain("Chicken rice (1 plate): 30p 80c 20f · 600 kcal (estimate)");
+    expect(again!.text).toContain("Chicken rice (1 plate): 30p 80c 20f · 600 kcal (⚠️ Estimate: no source found)");
     expect(again!.text).not.toContain("Nutrition Correction");
   });
 

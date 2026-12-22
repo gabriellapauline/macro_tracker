@@ -6,6 +6,8 @@ import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts"
 import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
+import type { PackagedFoodFacts, PackagedFoodPort } from "./packaged-food-port.ts";
+import { siteName } from "./unofficial-sources.ts";
 import { contributeSource } from "./shared-sources.ts";
 import { safeUrl } from "./sanitize.ts";
 import { caloriesFromMacros, type Macros, withinCaps } from "./nutrition.ts";
@@ -18,21 +20,25 @@ const MAX_GRAMS = 3000;
 const MAX_SEARCHES_PER_MEAL = 3;
 /** A search taking longer than this is abandoned, and its Food Entry stays an Estimate. */
 const SEARCH_TIMEOUT_MS = 45_000;
+/** Open Food Facts taking longer than this is left out. */
+const PACKAGED_LOOKUP_TIMEOUT_MS = 15_000;
 
 /**
- * Backs each branded or restaurant Food Entry with an Official Source: a
- * stored one if its name matches, otherwise the brand's or restaurant's own
- * published Nutrition Facts found by web search, which are then stored for
- * every User. Generic Foods, whose weight is known, are looked up in the
- * government databases instead (free, so no web search is spent on them).
- * Anything left is an Estimate, which is never stored (ADR-0001).
+ * Backs each Food Entry with a source, in this order (ADR-0001, ADR-0002):
+ * 1. a stored source of any kind, the best-ranked one;
+ * 2. for branded and restaurant Foods, one web search that answers with the brand's own facts when it finds
+ *    them, else a third-party site's; for generic Foods, the government databases (free);
+ * 3. for packaged (branded) Foods, Open Food Facts (free; asked while the search runs);
+ * 4. for the generic Foods left, an unofficial web search (snippets only);
+ * 5. an Estimate, flagged, which is never stored.
+ * A Known Source brand is never searched. Unofficial facts must be credible against the Estimate to be used.
  */
 export async function resolveFoodEntries(
   /** With `userId`, that User's Nutrition Corrections apply to the Food Entries. */
-  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort; userId?: number },
+  deps: { db: Db; model: ModelPort; governmentDatabase?: GovernmentDatabasePort; packagedFoods?: PackagedFoodPort; userId?: number },
   estimates: FoodEntryEstimate[],
 ): Promise<FoodEntry[]> {
-  const { db, model } = deps;
+  const { db } = deps;
   // Started first and awaited last, so a slow government database doesn't add to the web searches' time.
   const governmentLookups = lookUpGenericFoods(deps, estimates);
   // Keyed by the name reduced for matching, so spellings of one Food share a lookup.
@@ -40,42 +46,57 @@ export async function resolveFoodEntries(
   const searchable = new Map<string, FoodEntryEstimate>();
   for (const estimate of estimates) {
     const key = keyOf(estimate.name);
-    if (canHaveOfficialSource(estimate) && key !== "" && !searchable.has(key)) searchable.set(key, estimate);
+    if (canHaveSource(estimate) && key !== "" && !searchable.has(key)) searchable.set(key, estimate);
   }
-  const names = new Map([...searchable].map(([key, estimate]) => [key, estimate.name]));
-  await Promise.all([...names].map(async ([key, name]) => sources.set(key, await lookUp(db, name, deps.userId))));
-  // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
-  // A Known Source brand is never searched: its page is already in the store (the registry holds all of it), a
-  // newer web result would beat the seeded row, and a search costs the User's credit. No match stays an Estimate.
-  const toSearch = [...names].filter(([key, name]) => {
-    if (knownSourceOf(name)) return false;
-    const source = sources.get(key);
-    return !source || (source.basis === "per_100" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null));
-  });
+  /** Web searches this Meal may still start; the rest stay Estimates. Branded Foods claim theirs first. */
+  const searchesLeft = { count: MAX_SEARCHES_PER_MEAL };
+  const claim = () => searchesLeft.count-- > 0;
 
-  // Searches are slow and paid, so a Meal's searches run together and are capped.
-  await Promise.all(
-    toSearch.slice(0, MAX_SEARCHES_PER_MEAL).map(async ([key, name]) => {
-      const facts = await search(model, name);
-      if (!facts) return;
-      // A search result is untrusted: facts far from the model's own Estimate are used for this User only,
-      // until a second User's search agrees (shared-sources.ts). Without a User there is no one to give them to.
-      const credible = isCredibleSearch(facts, searchable.get(key)!);
-      if (!credible && deps.userId === undefined) return;
-      // Stored either way, since they are a brand's own facts; but a search can
-      // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
-      // stand in for the one eaten.
-      const source = await save(db, facts, { userId: deps.userId, credible });
-      if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) sources.set(key, source);
-    }),
-  );
+  /** Looks up what is stored for one Food, and returns the search that should follow, if any. */
+  const plan = async (key: string, estimate: FoodEntryEstimate): Promise<(() => Promise<void>) | null> => {
+    const name = estimate.name;
+    const stored = await lookUp(db, name, deps.userId, isBrandFood(estimate));
+    sources.set(key, stored);
+    // A per 100 g label can't answer a count of items, so it mustn't stop the search for the brand's per-serving facts.
+    // A Known Source brand is never searched: its page is already in the store (the registry holds all of it), a
+    // newer web result would beat the seeded row, and a search costs the User's credit. No match stays an Estimate.
+    if (knownSourceOf(name)) return null;
+    if (stored && !(stored.basis === "per_100" && gramsOf(estimate) === null)) return null;
+    return async () => {
+      const found = await findSource(deps, estimate);
+      if (found) sources.set(key, found);
+    };
+  };
 
-  const governmentSources = await governmentLookups;
+  const brandPlans = [...searchable].filter(([, e]) => isBrandFood(e)).map(([key, e]) => plan(key, e));
+  const genericPlans = [...searchable].filter(([, e]) => !isBrandFood(e));
+  // Claimed in the order Foods came, brand Foods first; each search then runs on its own.
+  const brandClaims = Promise.all(brandPlans).then((runs) => runs.map((run) => (run && claim() ? run : null)));
+  const brandSearches = brandClaims.then((runs) => Promise.all(runs.map((run) => run?.())));
+  const governmentSources = await Promise.all([
+    brandSearches,
+    // A generic Food is searched only when the databases had nothing credible for it.
+    (async () => {
+      const fromDatabases = await governmentLookups;
+      await brandClaims;
+      const runs = await Promise.all(
+        genericPlans.map(async ([key, estimate]) => {
+          const found = fromDatabases.get(governmentKeyOf(estimate.name));
+          if (canHaveGovernmentSource(estimate) && found && fromGovernmentSource(found, estimate)) return null;
+          const run = await plan(key, estimate);
+          return run && claim() ? run : null;
+        }),
+      );
+      await Promise.all(runs.map((run) => run?.()));
+      return fromDatabases;
+    })(),
+  ]).then(([, fromDatabases]) => fromDatabases);
+
   const resolved = estimates.map((estimate) => {
     const governmentFacts = governmentSources.get(governmentKeyOf(estimate.name));
     const fromDatabase = canHaveGovernmentSource(estimate) && governmentFacts ? fromGovernmentSource(governmentFacts, estimate) : null;
     if (fromDatabase) return fromDatabase;
-    const source = canHaveOfficialSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
+    const source = canHaveSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     if (!source) return fromEstimate(estimate);
     return (
       fromOfficialSource(source, estimate) ?? {
@@ -85,6 +106,98 @@ export async function resolveFoodEntries(
     );
   });
   return deps.userId === undefined ? resolved : applyNutritionCorrections({ db, userId: deps.userId }, estimates, resolved);
+}
+
+/**
+ * Searches for one Food that no stored source covers, and stores what it finds:
+ * - a branded or restaurant Food: one web search for the brand's own facts, else a third-party site's, and
+ *   Open Food Facts for a packaged (branded) one, asked at the same time since it is free;
+ * - a generic Food (the databases had nothing): an unofficial search, snippets only.
+ * The brand's own facts win; then Open Food Facts; then a third-party site. Unofficial facts are used only when
+ * credible against the Estimate (otherwise stored unshared, waiting for a second User's source to agree).
+ */
+async function findSource(
+  deps: { db: Db; model: ModelPort; packagedFoods?: PackagedFoodPort; userId?: number },
+  estimate: FoodEntryEstimate,
+): Promise<OfficialSource | null> {
+  const { db, model, userId } = deps;
+  const name = estimate.name;
+  const brandFood = isBrandFood(estimate);
+  const [facts, packaged] = await Promise.all([
+    search(model, name, brandFood ? "fallback" : "only"),
+    estimate.kind === "branded" && deps.packagedFoods ? lookUpPackaged(deps.packagedFoods, name) : null,
+  ]);
+  if (facts && !facts.unofficial && brandFood) {
+    // A search result is untrusted: facts far from the model's own Estimate are used for this User only,
+    // until a second User's search agrees (shared-sources.ts). Without a User there is no one to give them to.
+    const credible = isCredibleSearch(facts, estimate);
+    if (!credible && userId === undefined) return null;
+    // Stored either way, since they are a brand's own facts; but a search can
+    // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
+    // stand in for the one eaten.
+    const { brand, product, unofficial: _, ...rest } = facts;
+    const source = await save(db, { ...rest, ...foodNames(brand, product), retrievedAt: new Date() }, { userId, credible });
+    return source && isSameFood(name, { fullName: source.foodName, product: source.product }) ? source : null;
+  }
+  const candidates: UnofficialRecord[] = [];
+  if (packaged) candidates.push(fromPackagedFood(packaged));
+  if (facts) candidates.push(fromUnofficialFacts(facts, brandFood ? null : name));
+  for (const record of candidates) {
+    // Judged as eaten: the facts scaled to the Food Entry, against the Estimate.
+    const eaten = fromOfficialSource({ ...record, ...defaults(record), id: "", kind: "unofficial" }, estimate);
+    const credible = eaten !== null && isCredible(eaten.calories, estimateCalories(estimate));
+    if (!credible && userId === undefined) continue;
+    const source = await save(db, record, { userId, credible });
+    // Unshared facts wait for a second User's source to agree and are used by no one meanwhile.
+    if (source && credible && isSameFood(name, { fullName: source.foodName, product: source.product })) return source;
+  }
+  return null;
+}
+
+type UnofficialRecord = Parameters<typeof saveOfficialSource>[1];
+
+/** The parts of a stored source a record lacks until it is saved, so a candidate can be scaled and judged before it is stored. */
+function defaults(record: UnofficialRecord): Pick<OfficialSource, "basis" | "servingSize" | "shared" | "review" | "contributedBy" | "entryName" | "nearMatch" | "portion" | "site"> {
+  return { basis: record.basis ?? "serving", servingSize: record.servingSize ?? null, shared: true, review: "none", contributedBy: null, entryName: null, nearMatch: false, portion: null, site: record.site ?? null };
+}
+
+/** A third-party site's facts, as a source to store. A generic Food is stored under the name it was looked up by. */
+function fromUnofficialFacts(facts: OfficialFacts, genericName: string | null): UnofficialRecord {
+  const { brand, product, unofficial: _, ...rest } = facts;
+  const names = genericName === null ? foodNames(brand, product) : { foodName: genericName, product: genericName };
+  return { ...rest, ...names, kind: "unofficial", site: siteName(facts.url) ?? "", retrievedAt: new Date() };
+}
+
+function fromPackagedFood(facts: PackagedFoodFacts): UnofficialRecord {
+  const { brand, product, ...rest } = facts;
+  return { ...rest, ...foodNames(brand, product), kind: "unofficial", site: siteName(facts.url) ?? "", retrievedAt: new Date() };
+}
+
+/** Branded and restaurant Foods have a brand's own facts to search for; generic ones don't. */
+function isBrandFood(estimate: FoodEntryEstimate): boolean {
+  return estimate.kind === "branded" || estimate.kind === "restaurant";
+}
+
+/** A failed or slow lookup is no match, so the Food goes on to the next step. */
+async function lookUpPackaged(port: PackagedFoodPort, name: string): Promise<PackagedFoodFacts | null> {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(`timed out after ${PACKAGED_LOOKUP_TIMEOUT_MS} ms`);
+        abort.abort(error);
+        reject(error);
+      }, PACKAGED_LOOKUP_TIMEOUT_MS);
+    });
+    const found = await Promise.race([port.lookUp({ name, signal: abort.signal }), timeout]);
+    return found && withinCaps(found) && safeUrl(found.url) !== null && siteName(found.url) !== null ? found : null;
+  } catch (error) {
+    console.error(`Open Food Facts lookup failed for ${name}`, error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -123,9 +236,9 @@ async function lookUpGenericFoods(
   return sources;
 }
 
-/** Branded and restaurant Foods eaten in a countable number of servings as sold. */
-function canHaveOfficialSource(estimate: FoodEntryEstimate): boolean {
-  return (estimate.kind === "branded" || estimate.kind === "restaurant") && servingsOf(estimate) !== null;
+/** Foods eaten in a countable number of servings as sold; anything else can't be scaled from a source's serving. */
+function canHaveSource(estimate: FoodEntryEstimate): boolean {
+  return servingsOf(estimate) !== null;
 }
 
 /** Servings eaten, one when the model doesn't say; null when the model gave a nonsensical number. */
@@ -139,7 +252,7 @@ function servingsOf(estimate: FoodEntryEstimate): number | null {
  * That includes reaching the daily model-call limit: the Meal's split was already counted, so the
  * User gets their Meal as Estimates instead of the limit reply (an exception to ModelLimit's rule).
  */
-async function search(model: ModelPort, name: string): Promise<OfficialFacts | null> {
+async function search(model: ModelPort, name: string, unofficial: "fallback" | "only"): Promise<OfficialFacts | null> {
   let facts: OfficialFacts | null;
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -151,7 +264,7 @@ async function search(model: ModelPort, name: string): Promise<OfficialFacts | n
         reject(error);
       }, SEARCH_TIMEOUT_MS);
     });
-    facts = await Promise.race([model.findOfficialFacts({ name, signal: abort.signal }), timeout]);
+    facts = await Promise.race([model.findOfficialFacts({ name, signal: abort.signal, unofficial }), timeout]);
   } catch (error) {
     console.error(`Official Source search failed for ${name}`, error);
     return null;
@@ -171,12 +284,13 @@ function keyOf(name: string): string {
 }
 
 /** A failed lookup leaves the Food Entry to a search rather than failing the Meal. */
-async function lookUp(db: Db, name: string, userId?: number): Promise<OfficialSource | null> {
+async function lookUp(db: Db, name: string, userId: number | undefined, brandFood: boolean): Promise<OfficialSource | null> {
   try {
     // Label photos are per serving like a brand's own facts; the newest wins, then the order of ADR-0001.
     // The User's own sources that aren't shared yet count for them.
     // A Known Source brand's menu name can be longer than the name said ("GYG chicken burrito"), when only one item fits it.
-    return await findOfficialSource(db, name, ["brand", "label_photo"], userId, { subName: true });
+    // An unofficial source ranks below them all, whatever its date (ADR-0002); a generic Food's databases were asked before.
+    return await findOfficialSource(db, name, brandFood ? ["brand", "label_photo", "unofficial"] : ["unofficial"], userId, { subName: true });
   } catch (error) {
     console.error(`Looking up the Official Source for ${name} failed`, error);
     return null;
@@ -188,19 +302,17 @@ async function lookUp(db: Db, name: string, userId?: number): Promise<OfficialSo
  * Meal. Dated when the facts were retrieved, which after a backlog can be well
  * after the Meal's message was sent.
  */
-async function save(db: Db, facts: OfficialFacts, contributor: { userId?: number; credible: boolean }): Promise<OfficialSource | null> {
-  const { brand, product, ...rest } = facts;
-  const names = foodNames(brand, product);
+async function save(db: Db, source: UnofficialRecord, contributor: { userId?: number; credible: boolean }): Promise<OfficialSource | null> {
+  const kind = source.kind ?? "brand";
   try {
     // Facts already stored (e.g. a related Food found again) aren't stored twice.
-    const stored = await findOfficialSource(db, names.foodName, ["brand"], contributor.userId);
-    if (stored && isSameFacts(stored, facts)) return stored;
-    const source = { ...rest, ...names, retrievedAt: new Date() };
+    const stored = await findOfficialSource(db, source.foodName, [kind], contributor.userId);
+    if (stored && isSameFacts(stored, source)) return stored;
     // A search made with no User behind it (no one to credit) is shared only if credible, as before.
     if (contributor.userId === undefined) return await saveOfficialSource(db, source);
     return await contributeSource(db, source, { userId: contributor.userId, credible: contributor.credible });
   } catch (error) {
-    console.error(`Saving the Official Source for ${names.foodName} failed`, error);
+    console.error(`Saving the source for ${source.foodName} failed`, error);
     return null;
   }
 }
@@ -226,7 +338,7 @@ export function foodNames(brand: string, product: string): { foodName: string; p
   return { foodName: product, product: productWords.slice(brandWords.length).join(" ") || product };
 }
 
-function isSameFacts(source: OfficialSource, facts: OfficialFacts): boolean {
+function isSameFacts(source: OfficialSource, facts: { url: string | null; serving: string; calories: number | null } & Macros): boolean {
   return (
     source.url === facts.url &&
     source.serving === facts.serving &&
