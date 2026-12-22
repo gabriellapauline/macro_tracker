@@ -61,7 +61,7 @@ export async function resolveFoodEntries(
     // A Known Source brand is never searched: its page is already in the store (the registry holds all of it), a
     // newer web result would beat the seeded row, and a search costs the User's credit. No match stays an Estimate.
     if (knownSourceOf(name)) return null;
-    if (stored && !(stored.basis === "per_100" && gramsOf(estimate) === null)) return null;
+    if (stored && !(stored.basis === "per_100" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null))) return null;
     return async () => {
       const found = await findSource(deps, estimate);
       if (found) sources.set(key, found);
@@ -98,10 +98,14 @@ export async function resolveFoodEntries(
     if (fromDatabase) return fromDatabase;
     const source = canHaveSource(estimate) ? sources.get(keyOf(estimate.name)) : null;
     if (!source) return fromEstimate(estimate);
+    const entry = fromOfficialSource(source, estimate);
+    // A stored unofficial source was judged against the Estimate of whoever found it: for this Food Entry's amount it is judged again.
+    if (entry && source.kind === "unofficial" && !isCredible(entry.calories, estimateCalories(estimate))) return fromEstimate(estimate);
+    const unscalable = source.kind === "label_photo" ? UNSCALABLE_LABEL : UNSCALABLE_FACTS;
     return (
-      fromOfficialSource(source, estimate) ?? {
+      entry ?? {
         ...fromEstimate(estimate),
-        assumption: estimate.assumption ? `${estimate.assumption}; ${UNSCALABLE_LABEL}` : UNSCALABLE_LABEL,
+        assumption: estimate.assumption ? `${estimate.assumption}; ${unscalable}` : unscalable,
       }
     );
   });
@@ -131,12 +135,12 @@ async function findSource(
     // A search result is untrusted: facts far from the model's own Estimate are used for this User only,
     // until a second User's search agrees (shared-sources.ts). Without a User there is no one to give them to.
     const credible = isCredibleSearch(facts, estimate);
-    if (!credible && userId === undefined) return null;
+    if (!credible && userId === undefined && !packaged) return null;
     // Stored either way, since they are a brand's own facts; but a search can
     // turn up a related Food (the burger for "Big Mac Meal"), which mustn't
     // stand in for the one eaten.
     const { brand, product, unofficial: _, ...rest } = facts;
-    const source = await save(db, { ...rest, ...foodNames(brand, product), retrievedAt: new Date() }, { userId, credible });
+    const source = !credible && userId === undefined ? null : await save(db, { ...rest, ...foodNames(brand, product), retrievedAt: new Date() }, { userId, credible });
     if (source && isSameFood(name, { fullName: source.foodName, product: source.product })) return source;
     // A related Food's page is no answer, but a packaged match may still be.
     if (!packaged) return null;
@@ -174,8 +178,11 @@ function fromUnofficialFacts(facts: OfficialFacts, genericName: string | null): 
 
 /** The weight a site's serving wording states ("1 plate (350 g)"), so a stated weight can scale it; null when it states none. */
 function servingWeight(serving: string): { amount: number; unit: "g" | "ml" } | null {
-  const match = /(\d+(?:\.\d+)?)\s*(g|ml)\b/i.exec(serving);
-  const amount = match ? Number(match[1]) : 0;
+  // One weight, for the whole serving: "2 pieces (30 g each)" or "3 x 25 g" says a weight per piece instead.
+  const weights = [...serving.matchAll(/(\d+(?:\.\d+)?)\s*(g|ml)\b/gi)];
+  if (weights.length !== 1 || /\b(each|per)\b|\dx\b|\bx\s*\d|×/i.test(serving)) return null;
+  const match = weights[0]!;
+  const amount = Number(match[1]);
   return match && amount > 0 ? { amount, unit: match[2]!.toLowerCase() as "g" | "ml" } : null;
 }
 
@@ -378,6 +385,7 @@ function gramsOf(estimate: FoodEntryEstimate): number | null {
 }
 
 /** Why a label's per 100 g facts weren't used for a count of items. */
+const UNSCALABLE_FACTS = "📏 the source has no serving size, so I couldn't scale it";
 const UNSCALABLE_LABEL = "🏷️ label has no serving size, so I couldn't scale it";
 
 /**

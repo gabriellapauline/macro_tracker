@@ -8,7 +8,7 @@ BEGIN
   FOR c IN
     SELECT conname FROM pg_constraint
      WHERE conrelid = 'official_sources'::regclass AND contype = 'c'
-       AND (pg_get_constraintdef(oid) LIKE '%kind%')
+       AND (pg_get_constraintdef(oid) LIKE '%kind = ANY%' OR pg_get_constraintdef(oid) LIKE '%kind <> ''brand''%')
   LOOP
     EXECUTE format('ALTER TABLE official_sources DROP CONSTRAINT %I', c.conname);
   END LOOP;

@@ -259,8 +259,9 @@ describe("credibility and sharing of unofficial sources", () => {
     await bot.handle(privateText(ALICE, "rice"), NOW);
     await bot.handle(privateText(BOB, "rice"), NOW);
     expect((await stored(db)).map((row) => row.shared)).toEqual([true, true]);
+    // Shared, but each Food Entry still judges it against its own Estimate (it is still 40 kcal for 520).
     const [third] = await bot.handle(privateText(ALICE, "rice"), NOW);
-    expect(third!.text).toContain("🌐 fatsecret.com.sg");
+    expect(third!.text).toContain("⚠️ Estimate: no source found");
   });
 
   it("shares a credible one at once", async () => {
@@ -339,9 +340,10 @@ describe("review fixes", () => {
   });
 
   it("uses a source that a second User's agreeing source just shared, even if it wasn't credible alone", async () => {
-    const { bot } = await setup({ rice: [chickenRice] }, { search: { "chicken rice": wild } });
+    const light = { ...chickenRice, calories: 200, protein: 8, carbohydrate: 25, fat: 5 };
+    const { bot } = await setup({ rice: [chickenRice], light: [light] }, { search: { "chicken rice": wild } });
     await bot.handle(privateText(ALICE, "rice"), NOW);
-    const [bobs] = await bot.handle(privateText(BOB, "rice"), NOW);
+    const [bobs] = await bot.handle(privateText(BOB, "light"), NOW);
     expect(bobs!.text).toContain("🌐 fatsecret.com.sg");
   });
 
@@ -350,5 +352,24 @@ describe("review fixes", () => {
     const { bot } = await setup({ milo: [cereal] }, { search: { "Nestle Milo Cereal": other }, off: { "Nestle Milo Cereal": off() } });
     const [reply] = await bot.handle(privateText(ALICE, "milo"), NOW);
     expect(reply!.text).toContain("🌐 world.openfoodfacts.org");
+  });
+});
+
+describe("review fixes, round 2", () => {
+  it("judges a stored unofficial source again against each Food Entry's own amount", async () => {
+    const pizza: FoodEntryEstimate = { ...chickenRice, name: "pizza", quantity: "1 whole pizza", calories: 2000, protein: 80, carbohydrate: 250, fat: 80 };
+    const slices: FoodEntryEstimate = { ...pizza, quantity: "2 slices", calories: 570, protein: 24, carbohydrate: 70, fat: 20, servings: 2 };
+    const site = thirdParty({ product: "pizza", serving: "1 whole pizza (800 g)", calories: 2000, protein: 80, carbohydrate: 250, fat: 80 });
+    const { bot } = await setup({ whole: [pizza], two: [slices] }, { search: { pizza: site } });
+    await bot.handle(privateText(ALICE, "whole"), NOW);
+    const [reply] = await bot.handle(privateText(BOB, "two"), NOW);
+    expect(reply!.text).toContain("⚠️ Estimate: no source found");
+  });
+
+  it("takes no serving weight from per-piece or multipack wording", async () => {
+    for (const serving of ["2 pieces (30 g each)", "1 pack (3 x 25 g)"]) {
+      const { bot } = await setup({ rice: [{ ...chickenRice, grams: 350 }] }, { search: { "chicken rice": thirdParty({ serving }) } });
+      expect((await bot.handle(privateText(ALICE, "rice"), NOW))[0]!.text).toContain("⚠️ Estimate: no source found");
+    }
   });
 });
