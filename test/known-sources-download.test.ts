@@ -44,4 +44,11 @@ describe("refresh download", () => {
     const f = fakeFetch({ "https://a.example/x": () => new Response(null, { status: 304 }) });
     await expect(download("https://a.example/x", "a.example", {}, 1000, f)).rejects.toThrow(/HTTP 304/);
   });
+
+  it("refuses a redirect down to http on the same host", async () => {
+    const seen: string[] = [];
+    const f = fakeFetch({ "https://a.example/x": () => redirect("http://a.example/x") }, seen);
+    await expect(download("https://a.example/x", "a.example", {}, 1000, f)).rejects.toThrow(/not https/);
+    expect(seen).toEqual(["https://a.example/x"]);
+  });
 });

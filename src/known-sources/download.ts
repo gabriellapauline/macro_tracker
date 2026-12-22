@@ -14,6 +14,7 @@ export async function download(url: string, host: string, headers: Record<string
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let current = url;
   for (let hops = 0; ; hops++) {
+    if (new URL(current).protocol !== "https:") throw new Error(`${current}: not https`);
     if (bare(new URL(current).hostname) !== bare(host)) throw new Error(`${current}: not on ${host}`);
     const response = await fetchImpl(current, { headers, redirect: "manual", signal });
     if (REDIRECTS.has(response.status)) {
