@@ -373,3 +373,22 @@ describe("review fixes, round 2", () => {
     }
   });
 });
+
+describe("review fixes, round 3", () => {
+  it("shares the User's own waiting source once the same facts are found credible for a later Food Entry", async () => {
+    const small = { ...chickenRice, calories: 200, protein: 8, carbohydrate: 25, fat: 5 };
+    const wild = thirdParty({ protein: 2, carbohydrate: 5, fat: 1, calories: 40 });
+    const { bot, db } = await setup({ big: [chickenRice], small: [small] }, { search: { "chicken rice": wild } });
+    await bot.handle(privateText(ALICE, "big"), NOW);
+    await bot.handle(privateText(ALICE, "small"), NOW);
+    expect((await stored(db)).map((row) => row.shared)).toEqual([true]);
+  });
+
+  it("doesn't start another paid search because a stored Open Food Facts source is per 100 g", async () => {
+    const per100 = off({ basis: "per_100", servingSize: null, serving: "100 g", protein: 10, carbohydrate: 70, fat: 7, calories: 400 });
+    const { bot, search } = await setup({ milo: [cereal], weighed: [{ ...cereal, grams: 30 }] }, { search: { "Nestle Milo Cereal": null }, off: { "Nestle Milo Cereal": per100 } });
+    await bot.handle(privateText(ALICE, "weighed"), NOW);
+    await bot.handle(privateText(BOB, "milo"), NOW);
+    expect(search.searches).toHaveLength(1);
+  });
+});

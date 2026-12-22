@@ -21,4 +21,4 @@ ALTER TABLE official_sources ADD CONSTRAINT official_sources_linked
 -- The site an unofficial source came from, e.g. "fatsecret.com"; null for every other kind.
 ALTER TABLE official_sources ADD COLUMN site text;
 ALTER TABLE official_sources ADD CONSTRAINT official_sources_unofficial_has_site
-  CHECK (kind <> 'unofficial' OR site IS NOT NULL);
+  CHECK (kind <> 'unofficial' OR (site IS NOT NULL AND site <> ''));

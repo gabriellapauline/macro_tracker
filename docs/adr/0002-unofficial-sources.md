@@ -6,7 +6,7 @@ Order of precedence, for the same age or not: Nutrition Correction, label photo,
 
 Resolution order for a Food: a stored source of any kind; then a brand search for a branded or restaurant Food (one search that answers with the brand's own facts, else a third-party site's) or USDA for a generic one; then Open Food Facts for packaged Foods; then a snippet-only web search that may use third-party sites; then an Estimate. A Known Source brand never searches.
 
-An Unofficial Source is used only when credible against the Estimate (`isCredible`). One that fails is stored unshared and used by no one until a second User's unofficial source for the same Food agrees; it then becomes shared. It can be reported and reviewed like any other contributed source.
+An Unofficial Source is used only when credible against the Estimate (`isCredible`). One that fails is stored unshared and used by no one until a second User's unofficial source for the same Food agrees; it then becomes shared. Sharing does not skip the check: every Food Entry still judges a stored Unofficial Source against its own Estimate and amount, so an agreed source helps only the Users whose Estimate finds it credible. It can be reported and reviewed like any other contributed source.
 
 ## Considered Options
 

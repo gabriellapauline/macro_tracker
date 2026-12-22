@@ -3,7 +3,7 @@ import { knownSourceOf } from "../known-sources/registry.ts";
 import { isSameFood, nameWords, singular } from "./food-names.ts";
 import type { GovernmentDatabasePort, GovernmentFacts } from "./government-database-port.ts";
 import { governmentSource, MAX_LOOKUPS_PER_MEAL } from "./government-sources.ts";
-import { findOfficialSource, type OfficialSource, saveOfficialSource } from "./knowledge-store.ts";
+import { findOfficialSource, type OfficialSource, saveOfficialSource, shareSources } from "./knowledge-store.ts";
 import type { FoodEntry } from "./meal-store.ts";
 import type { FoodEntryEstimate, ModelPort, OfficialFacts } from "./model-port.ts";
 import type { PackagedFoodFacts, PackagedFoodPort } from "./packaged-food-port.ts";
@@ -61,7 +61,8 @@ export async function resolveFoodEntries(
     // A Known Source brand is never searched: its page is already in the store (the registry holds all of it), a
     // newer web result would beat the seeded row, and a search costs the User's credit. No match stays an Estimate.
     if (knownSourceOf(name)) return null;
-    if (stored && !(stored.basis === "per_100" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null))) return null;
+    // An unofficial per 100 g source (Open Food Facts) doesn't start a paid search either: its answer would not scale any better.
+    if (stored && !(stored.basis === "per_100" && stored.kind !== "unofficial" && !estimates.some((e) => keyOf(e.name) === key && gramsOf(e) !== null))) return null;
     return async () => {
       const found = await findSource(deps, estimate);
       if (found) sources.set(key, found);
@@ -149,6 +150,7 @@ async function findSource(
   if (packaged) candidates.push(fromPackagedFood(packaged));
   if (facts && (facts.unofficial || !brandFood)) candidates.push(fromUnofficialFacts(facts, brandFood ? null : name));
   for (const record of candidates) {
+    if (!record.site) continue; // No https site to name, so nothing the User could check.
     // Judged as eaten: the facts scaled to the Food Entry, against the Estimate.
     const eaten = fromOfficialSource({ ...record, ...defaults(record), id: "", kind: "unofficial" }, estimate);
     // A stated weight can only be scaled by a serving whose weight is known.
@@ -325,7 +327,14 @@ async function save(db: Db, source: UnofficialRecord, contributor: { userId?: nu
   try {
     // Facts already stored (e.g. a related Food found again) aren't stored twice.
     const stored = await findOfficialSource(db, source.foodName, [kind], contributor.userId, { ownUnconfirmed: true });
-    if (stored && isSameFacts(stored, source)) return stored;
+    if (stored && isSameFacts(stored, source)) {
+      // The viewer's own source that waited for confirmation, found credible now: shared like a credible first contribution.
+      if (!stored.shared && stored.review === "none" && contributor.credible && stored.contributedBy === contributor.userId) {
+        await shareSources(db, [stored.id]);
+        return { ...stored, shared: true };
+      }
+      return stored;
+    }
     // A search made with no User behind it (no one to credit) is shared only if credible, as before.
     if (contributor.userId === undefined) return await saveOfficialSource(db, source);
     return await contributeSource(db, source, { userId: contributor.userId, credible: contributor.credible });

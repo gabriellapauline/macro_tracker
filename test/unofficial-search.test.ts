@@ -122,3 +122,21 @@ describe("a brand claim from the model is checked against the site", () => {
     expect(toOfficialFacts(answer(OWN, "brand"), [OWN], "fallback")).not.toHaveProperty("unofficial");
   });
 });
+
+describe("what counts as the brand's own site", () => {
+  const brandAt = (brand: string, url: string) => toOfficialFacts({ facts: { ...facts(url, "brand").facts, brand } }, [url], "fallback");
+  it.each([
+    ["Guzman y Gomez", "https://www.gyg.com.au/menu"],
+    ["Ya Kun Kaya Toast", "https://app.yakun.com/nutritional-information"],
+    ["Burger King Singapore", "https://www.burgerking.com.sg/nutrition"],
+    ["McDonald's", "https://www.mcdonalds.com.sg/x"],
+  ])("accepts %s at %s", (brand, url) => {
+    expect(brandAt(brand, url)).not.toHaveProperty("unofficial");
+  });
+  it.each([
+    ["McDonald's", "https://mcdonalds-calorie-guide.blogspot.com/big-mac"],
+    ["McDonald's", "https://www.recipes.example/mcdonalds"],
+  ])("treats %s at %s as unofficial", (brand, url) => {
+    expect(brandAt(brand, url)).toMatchObject({ unofficial: true });
+  });
+});

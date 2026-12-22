@@ -153,10 +153,18 @@ export function toOfficialFacts(
   return unofficial === "only" || thirdParty || !hostCarriesBrand(url, facts.brand) ? { ...facts, url, unofficial: true } : { ...facts, url };
 }
 
+/**
+ * Whether the page's own site name (the registrable label of its host, "mcdonalds" in www.mcdonalds.com.sg) is the brand's:
+ * the brand's squashed name, the start of it ("yakun" for "Ya Kun Kaya Toast") or its initials ("gyg"). A lookalike such as
+ * mcdonalds-calorie-guide.blogspot.com is a different site name and doesn't pass.
+ */
 function hostCarriesBrand(url: string, brand: string): boolean {
   const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const labels = new URL(url).hostname.toLowerCase().replace(/\.$/, "").split(".");
+  const site = squash(labels.length >= 3 && SUFFIX_LABELS.has(labels[labels.length - 2]!) ? labels[labels.length - 3]! : (labels[labels.length - 2] ?? ""));
   const name = squash(brand);
-  return name.length >= 2 && squash(new URL(url).hostname).includes(name);
+  const initials = brand.split(/\s+/).map((word) => squash(word)[0] ?? "").join("");
+  return site.length >= 2 && name.length >= 2 && (name.startsWith(site) || site === initials);
 }
 
 /** The searched URL that `claimed` names, ignoring only trivial differences (case of the host, a trailing slash, a #fragment). */
